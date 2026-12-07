@@ -132,6 +132,9 @@ func TestEasynewsDistinguishesMissAndInvalidResponse(t *testing.T) {
 			if len(results) != 0 || (err != nil) != test.fail {
 				t.Fatalf("unexpected Easynews search status: %d results, %v", len(results), err)
 			}
+			if test.fail {
+				assertEngineFailure(t, err, "invalid_response", 0)
+			}
 			if err != nil && strings.Contains(err.Error(), "do-not-echo") {
 				t.Fatal("provider error included the response body")
 			}
@@ -160,10 +163,11 @@ func TestEasynewsRejectsRedirectAndOversizedResponse(t *testing.T) {
 			return nil, errors.New("unexpected request")
 		}
 	})
-	for _, path := range []string{"/redirect", "/large", "/stream"} {
-		if _, err := easy.request(t.Context(), http.MethodGet, path, "", "application/json", nil, 4); err == nil {
-			t.Errorf("unexpected success at %s", path)
-		}
+	_, err := easy.request(t.Context(), http.MethodGet, "/redirect", "", "application/json", nil, 4)
+	assertEngineFailure(t, err, "redirect", http.StatusTemporaryRedirect)
+	for _, path := range []string{"/large", "/stream"} {
+		_, err := easy.request(t.Context(), http.MethodGet, path, "", "application/json", nil, 4)
+		assertEngineFailure(t, err, "response_too_large", 0)
 	}
 	if calls != 3 {
 		t.Fatal("a redirect made an extra request")
@@ -189,9 +193,7 @@ func TestEasynewsKeepsCredentialsAndQueryOutOfTransportErrors(t *testing.T) {
 		return nil, errors.New("synthetic-user synthetic-password secret-query")
 	})
 	_, err := easy.Search(t.Context(), domain.Query{Header: "secret-query"}, nil)
-	if err == nil {
-		t.Fatal("transport failure was ignored")
-	}
+	assertEngineFailure(t, err, "transport_error", 0)
 	for _, secret := range []string{"synthetic-user", "synthetic-password", "secret-query"} {
 		if strings.Contains(err.Error(), secret) {
 			t.Fatal("transport error included request data")

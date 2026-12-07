@@ -86,6 +86,8 @@ curl -i 'http://127.0.0.1:8080/api/v1/jobs' \
 
 Append `/events` to the job's `Location` URL and use `curl -N` to read the live stream. It starts with a snapshot and stays open after search completion for later sends. Use `/api/v1/history` for persisted jobs and sends. Pass `limit`, `q`, and the returned `nextCursor` to page through filtered history.
 
+An engine can find a result before nzb-scout tries to download the NZB. The Settings test runs its own diagnostic query. Engine failures appear in the logs at warning level with an operation and a safe reason. Set `NZBSCOUT_LOG_LEVEL=debug` and restart to include successful searches, NZB fetches, parsing, and cache operations. Search terms, keys, and response bodies stay out of these diagnostics.
+
 ## M6 external acceptance
 
 On the deployed host, configure an NNTP provider and use **Test connection** in Settings. In Search, enter a known post header, its newsgroup, and its post date. Select **Direct search** under More options and confirm the sweep reports progress and returns the post. Download the generated NZB, then run a sample and a full check and review the percentage for each selected provider. NZBKing is off by default. Verify it separately with a known header when the service is available.

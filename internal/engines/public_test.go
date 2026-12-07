@@ -127,13 +127,16 @@ func TestPublicIndexerRejectsUnexpectedPageRedirectAndOversizedBody(t *testing.T
 			return nil, errors.New("unexpected request")
 		}
 	})
-	if _, err := index.Search(t.Context(), domain.Query{Header: "fixture"}, nil); err == nil || strings.Contains(err.Error(), "Private challenge") {
+	_, err := index.Search(t.Context(), domain.Query{Header: "fixture"}, nil)
+	assertEngineFailure(t, err, "unrecognized_page", 0)
+	if strings.Contains(err.Error(), "Private challenge") {
 		t.Fatalf("expected a safe unrecognized-page error, got %v", err)
 	}
-	for _, path := range []string{"/redirect", "/large", "/stream"} {
-		if _, err := index.get(t.Context(), path, "text/html", 4); err == nil {
-			t.Errorf("unexpected success for %s", path)
-		}
+	_, err = index.get(t.Context(), "/redirect", "text/html", 4)
+	assertEngineFailure(t, err, "redirect", http.StatusFound)
+	for _, path := range []string{"/large", "/stream"} {
+		_, err := index.get(t.Context(), path, "text/html", 4)
+		assertEngineFailure(t, err, "response_too_large", 0)
 	}
 }
 

@@ -3,7 +3,6 @@ package search
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"time"
 
@@ -21,7 +20,7 @@ func (s *Service) NZB(ctx context.Context, id string, includePassword bool) ([]b
 	}
 	normalized, err := s.loadNZB(ctx, result, query)
 	if err != nil {
-		return nil, "", &domain.Problem{Code: "nzb_unavailable", Message: "The result did not provide a usable NZB."}
+		return nil, "", &domain.Problem{Code: "nzb_unavailable", Message: err.Error()}
 	}
 	filename, err := nzb.Filename(query.Title, normalized.Password, includePassword)
 	if err != nil {
@@ -38,7 +37,7 @@ func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*do
 	}
 	normalized, err := s.loadNZB(ctx, result, query)
 	if err != nil {
-		return nil, &domain.Problem{Code: "nzb_unavailable", Message: "The result did not provide a usable NZB."}
+		return nil, &domain.Problem{Code: "nzb_unavailable", Message: err.Error()}
 	}
 	record, err := s.upload(ctx, result.ID, query, normalized, options)
 	if err != nil {
@@ -72,30 +71,40 @@ func (s *Service) resultAndQuery(ctx context.Context, id string) (*domain.Result
 }
 
 func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query domain.Query) (nzb.Normalized, error) {
+	started := time.Now()
 	if result.SHA256 != "" {
 		data, err := s.cache.Read(result.SHA256)
 		if err == nil {
 			password, err := nzb.Password(data)
-			return nzb.Normalized{Bytes: data, SHA256: result.SHA256, MsgsetHash: result.MsgsetHash, Password: password}, err
+			if err != nil {
+				return nzb.Normalized{}, s.logNZBOutcome(result, "read_nzb_cache", started, &domain.EngineFailure{Code: "nzb_invalid"})
+			}
+			s.logNZBOutcome(result, "read_nzb_cache", started, nil)
+			return nzb.Normalized{Bytes: data, SHA256: result.SHA256, MsgsetHash: result.MsgsetHash, Password: password}, nil
 		}
 		if !errors.Is(err, os.ErrNotExist) {
-			return nzb.Normalized{}, fmt.Errorf("read cached NZB: %w", err)
+			return nzb.Normalized{}, s.logNZBOutcome(result, "read_nzb_cache", started, &domain.EngineFailure{Code: "nzb_storage"})
 		}
 	}
 	data, err := s.fetchResult(ctx, *result)
 	if err != nil {
-		return nzb.Normalized{}, err
+		return nzb.Normalized{}, s.logNZBOutcome(result, "fetch_nzb", started, describeEngineFailure(ctx.Err(), err, "nzb_fetch_failed"))
 	}
+	s.logNZBOutcome(result, "fetch_nzb", started, nil)
+	started = time.Now()
 	normalized, err := nzb.Normalize(data, query.Title, query.Password)
 	if err != nil {
-		return nzb.Normalized{}, err
+		return nzb.Normalized{}, s.logNZBOutcome(result, "parse_nzb", started, &domain.EngineFailure{Code: "nzb_invalid"})
 	}
+	s.logNZBOutcome(result, "parse_nzb", started, nil)
+	started = time.Now()
 	if err := s.cache.Put(normalized.SHA256, normalized.Bytes); err != nil {
-		return nzb.Normalized{}, fmt.Errorf("cache NZB: %w", err)
+		return nzb.Normalized{}, s.logNZBOutcome(result, "write_nzb_cache", started, &domain.EngineFailure{Code: "nzb_storage"})
 	}
 	if err := s.indexCachedResult(ctx, *result, normalized); err != nil {
-		return nzb.Normalized{}, fmt.Errorf("save NZB cache reference: %w", err)
+		return nzb.Normalized{}, s.logNZBOutcome(result, "write_nzb_cache", started, describeEngineFailure(ctx.Err(), err, "nzb_storage"))
 	}
+	s.logNZBOutcome(result, "write_nzb_cache", started, nil)
 	result.SHA256, result.MsgsetHash, result.NZBReady = normalized.SHA256, normalized.MsgsetHash, true
 	return normalized, nil
 }
@@ -133,10 +142,14 @@ func (s *Service) fetchResult(ctx context.Context, result domain.Result) ([]byte
 		if registration, ok := s.registration(result.Engines[0]); ok {
 			fetchCtx, cancel := context.WithTimeout(ctx, registration.Timeout)
 			defer cancel()
-			return registration.Engine.FetchNZB(fetchCtx, result)
+			data, err := registration.Engine.FetchNZB(fetchCtx, result)
+			if err != nil || fetchCtx.Err() != nil {
+				return nil, describeEngineFailure(fetchCtx.Err(), err, "nzb_fetch_failed")
+			}
+			return data, nil
 		}
 	}
-	return nil, errors.New("the result engine is unavailable")
+	return nil, &domain.EngineFailure{Code: "engine_unavailable"}
 }
 
 func (s *Service) registration(name string) (Registration, bool) {

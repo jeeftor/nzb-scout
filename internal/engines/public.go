@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -114,14 +113,14 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 	}
 	document, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 	if err != nil {
-		return nil, fmt.Errorf("%s returned invalid HTML", index.label)
+		return nil, &domain.EngineFailure{Code: "unrecognized_page"}
 	}
 	var results []domain.Result
 	seen := make(map[string]struct{})
 	now := time.Now().UTC()
 	for _, row := range document.Find(index.selectors.rows).EachIter() {
 		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("%s search interrupted: %w", index.label, err)
+			return nil, engineHTTPFailure(ctx, err)
 		}
 		ref := index.resultRef(row)
 		subject := index.resultSubject(row)
@@ -147,7 +146,7 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 	if len(results) > 0 || index.isMiss(document) {
 		return results, nil
 	}
-	return nil, fmt.Errorf("%s search response has no recognizable result page", index.label)
+	return nil, &domain.EngineFailure{Code: "unrecognized_page"}
 }
 
 func (index *PublicIndexer) isMiss(document *goquery.Document) bool {
@@ -284,34 +283,9 @@ func (index *PublicIndexer) FetchNZB(ctx context.Context, result domain.Result) 
 func (index *PublicIndexer) get(ctx context.Context, path, accept string, maxSize int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, index.origin+path, nil)
 	if err != nil {
-		return nil, fmt.Errorf("could not build %s request", index.label)
+		return nil, engineHTTPFailure(ctx, err)
 	}
 	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", index.userAgent)
-	response, err := index.client.Do(request)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s request interrupted: %w", index.label, ctx.Err())
-		}
-		// Transport errors can contain the complete search URL.
-		return nil, fmt.Errorf("%s request failed", index.label)
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("%s returned HTTP %d", index.label, response.StatusCode)
-	}
-	if response.ContentLength > maxSize {
-		return nil, fmt.Errorf("%s response exceeds the size limit", index.label)
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("%s response interrupted: %w", index.label, ctx.Err())
-		}
-		return nil, fmt.Errorf("could not read %s response", index.label)
-	}
-	if int64(len(body)) > maxSize {
-		return nil, fmt.Errorf("%s response exceeds the size limit", index.label)
-	}
-	return body, nil
+	return readEngineHTTP(index.client, request, maxSize)
 }

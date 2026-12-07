@@ -308,6 +308,23 @@ test('Settings tests an enabled provider and shows why another is disabled', asy
   expect(tested).toBe(true);
 });
 
+test('an engine diagnostic shows the current HTTP error beside the recorded success', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'binsearch', enabled: true, order: 1, healthy: true, lastOk: createdAt, p50Ms: 237 },
+  ] }));
+  await page.route('**/api/v1/engines/binsearch/test', (route) => route.fulfill({ json: {
+    ok: false, latencyMs: 42, code: 'http_status', httpStatus: 403, error: 'The search engine returned HTTP 403.',
+  } }));
+  await page.goto('/settings');
+  const row = page.getByRole('listitem').filter({ hasText: 'BinSearch' });
+  await expect(row.getByText(/Latest attempt passed/)).toBeVisible();
+  await row.getByRole('button', { name: 'Test BinSearch', exact: true }).click();
+  await expect(row.getByRole('status')).toHaveText('The search engine returned HTTP 403.');
+  await expect(row.getByText(/Recorded success/)).toBeVisible();
+  await expect(row.getByText(/Latest attempt passed/)).toHaveCount(0);
+});
+
 test('connection setup saves write-only credentials and imports SABnzbd server details', async ({ page }, testInfo) => {
   await mockAPI(page);
   await page.setViewportSize({ width: 320, height: 844 });

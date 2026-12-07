@@ -12,6 +12,7 @@ type Engine interface {
 - **Timeouts:** each engine has its own (config `engines[].timeout`).
 - **HTTP clients:** HTTP engines share Go's default connection pool, decline redirects, and send `nzb-scout/<version>` as the User-Agent.
 - **Health:** each engine keeps in memory its last success, last error and p50 latency over the last 50 calls.
+- **Diagnostics:** a Settings test reports a safe failure reason, including a timeout, upstream HTTP status, or unrecognized response when available. Search and NZB failures log the engine, operation, elapsed time, reason, and job or result ID when applicable. Use debug logging to see successful operations. NZB retrieval, parsing, and cache writes have distinct operations because a search match can succeed while a download fails. Keep headers, search terms, credentials, full URLs, and upstream response bodies out of these diagnostics. A valid empty result is a success.
 
 ## Adapters
 | Engine | Search | NZB | Notes |
