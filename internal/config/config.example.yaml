@@ -1,0 +1,51 @@
+server:
+  listen: ":8080"
+  base_url: ""                  # browser-facing URL for share links and Origin checks
+  trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
+
+data_dir: /data
+
+log:
+  level: info                   # debug|info|warn|error
+  format: json                  # json|text
+
+sabnzbd:
+  url: http://sabnzbd:8080
+  api_key: ""                   # secret
+  category: ""                  # "" = SAB default
+  priority: -100
+  timeout: 15s
+
+easynews:                       # web search API
+  username: ""
+  password: ""                  # secret
+
+providers:                      # NNTP: directsearch + completeness check
+  - name: primary
+    host: news.example.com
+    port: 563
+    tls: true
+    username: ""
+    password: ""                # secret
+    connections: 20
+
+engines:                        # list order within each search stage
+  - { name: nzbindex,     enabled: true,  timeout: 30s }
+  - { name: binsearch,    enabled: true,  timeout: 30s }
+  - { name: nzbking,      enabled: false, timeout: 30s }
+  - { name: easynews,     enabled: true,  timeout: 30s }
+  - { name: directsearch, enabled: true,  timeout: 10m,
+      provider: primary, hours_back: 12, hours_forward: 12,
+      step: 20000, connections: 20, first_group_only: false }
+
+search:
+  concurrency: 4
+  first_hit: true
+
+check:
+  sample_pct: 5
+  sample_min: 50
+  providers: [primary]
+
+history:
+  retention: 2160h              # 90 days

@@ -59,13 +59,20 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error? }` |
 | GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
 | POST | `/providers/{name}/test` | | `{ ok, latencyMs, error? }` |
-| GET | `/healthz` | | `200 ok`. Liveness only; makes no outbound calls. |
-| GET | `/readyz` | | `200` once the store is OK and SAB has answered `version`, otherwise `503` with the reasons |
 | GET | `/openapi.json` | | the spec |
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
+
+## Health endpoints
+
+- `GET /healthz` returns `200` with `ok` when the HTTP server is running. It makes no outbound calls.
+- `GET /readyz` checks SQLite and the configured SABnzbd version endpoint on demand. It returns `200` when both checks pass or `503` with reasons. The SABnzbd check verifies reachability. See [handoff](sabnzbd.md).
+
+## Version endpoint
+
+- `GET /version` returns `200` JSON with `version`, `commit`, and `buildDate`, using the build metadata printed by `nzb-scout version`. Unversioned development builds use `dev`. An uninjected commit or date uses `unknown`. The endpoint requires no credentials, makes no outbound calls, and sends `Cache-Control: no-store`.
 
 ## SSE: `GET /api/v1/jobs/{id}/events`
 ```

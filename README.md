@@ -4,7 +4,7 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: spec only.** Nothing is implemented yet. [`spec/`](spec/README.md) is the source of truth, and code is built from it milestone by milestone.
+> **Status: M1 service skeleton.** The binary loads configuration, opens its SQLite store, and serves a placeholder page and health endpoints. Search and SABnzbd uploads are planned for M2. The [spec](spec/README.md) is the source of truth.
 
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
@@ -17,6 +17,18 @@ A self-hosted API that finds Usenet posts by **header / title / password**, buil
 
 ## Roadmap
 See [spec/milestones.md](spec/milestones.md).
+
+## Service skeleton
+
+Run `make` to see the available targets. Use `make build` to build `bin/nzb-scout`.
+
+```sh
+bin/nzb-scout config example
+bin/nzb-scout --config ./config/config.yaml config print
+bin/nzb-scout --config ./config/config.yaml serve
+```
+
+Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. Use `GET /version` or `nzb-scout version` for build information. The placeholder page shows the build version in its footer.
 
 ## License and credits
 

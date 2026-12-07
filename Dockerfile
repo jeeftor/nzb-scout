@@ -1,0 +1,35 @@
+FROM golang:1.25-alpine AS build
+WORKDIR /src
+ENV CGO_ENABLED=0 GOTOOLCHAIN=local
+
+COPY go.mod go.sum ./
+RUN go mod download
+COPY . .
+
+ARG VERSION=dev
+ARG COMMIT=unknown
+ARG BUILD_DATE=unknown
+RUN go build -trimpath -ldflags "-s -w \
+    -X github.com/jeeftor/nzb-scout/internal/cli.version=${VERSION} \
+    -X github.com/jeeftor/nzb-scout/internal/cli.commit=${COMMIT} \
+    -X github.com/jeeftor/nzb-scout/internal/cli.buildDate=${BUILD_DATE}" \
+    -o /out/nzb-scout .
+
+FROM scratch
+ARG VERSION=dev
+ARG COMMIT=unknown
+LABEL org.opencontainers.image.source="https://github.com/jeeftor/nzb-scout" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.revision="${COMMIT}" \
+      org.opencontainers.image.licenses="MIT"
+
+COPY --from=build /out/nzb-scout /nzb-scout
+COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+COPY LICENSE NOTICE /
+WORKDIR /data
+VOLUME ["/config", "/data"]
+EXPOSE 8080
+USER 65532:65532
+ENTRYPOINT ["/nzb-scout"]
+CMD ["serve"]
+HEALTHCHECK --interval=30s --timeout=3s CMD ["/nzb-scout", "healthcheck"]
