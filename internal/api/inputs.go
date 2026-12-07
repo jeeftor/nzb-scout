@@ -1,6 +1,8 @@
 package api
 
 import (
+	"bytes"
+	"encoding/json"
 	"net/url"
 	"strconv"
 	"strings"
@@ -9,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/nzblnk"
 	"github.com/jeeftor/nzb-scout/internal/search"
 )
 
@@ -28,6 +31,34 @@ type sendInput struct {
 	Category *string `json:"category"`
 	Priority *int    `json:"priority"`
 	Paused   bool    `json:"paused"`
+}
+
+func parseJobInput(raw json.RawMessage, defaultFirstHit bool) (domain.Query, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil || fields == nil {
+		return domain.Query{}, invalidQuery("Send a query or a single NZBLNK link.")
+	}
+	if value, hasLink := fields["nzblnk"]; hasLink {
+		var link string
+		if len(fields) != 1 || json.Unmarshal(value, &link) != nil {
+			return domain.Query{}, invalidQuery("Send the NZBLNK link by itself.")
+		}
+		parsed, err := nzblnk.Parse(link)
+		if err != nil {
+			return domain.Query{}, invalidQuery("Enter a valid NZBLNK with a header.")
+		}
+		return queryInput{
+			Header: parsed.Header, Title: parsed.Title, Password: parsed.Password,
+			Groups: parsed.Groups, Date: parsed.Date,
+		}.query(defaultFirstHit)
+	}
+	var input queryInput
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&input); err != nil {
+		return domain.Query{}, decodingProblem(err)
+	}
+	return input.query(defaultFirstHit)
 }
 
 func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendOptions, time.Duration, error) {

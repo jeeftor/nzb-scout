@@ -54,18 +54,23 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err != nil {
 		return err
 	}
-	var engine search.Engine
-	engineTimeout := 30 * time.Second
+	var adapters []search.Registration
+	userAgent := "nzb-scout/" + version
 	for _, item := range cfg.Engines {
-		if item.Name == "nzbindex" && item.Enabled {
-			engine = engines.NewNZBIndex("nzb-scout/" + version)
-			engineTimeout = item.Timeout
-			break
+		if !item.Enabled || item.DisabledReason != "" {
+			continue
+		}
+		switch item.Name {
+		case "nzbindex":
+			adapters = append(adapters, search.Registration{Engine: engines.NewNZBIndex(userAgent), Timeout: item.Timeout, Stage: 0})
+		case "easynews":
+			adapter := engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
+			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 1})
 		}
 	}
-	jobs := search.New(database, engine, downloader, search.Options{
+	jobs := search.New(database, adapters, downloader, search.Options{
 		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
-		Limit: cfg.Search.Concurrency, Timeout: engineTimeout, Logger: logger,
+		Limit: cfg.Search.Concurrency, Logger: logger,
 	})
 
 	listener, err := net.Listen("tcp", cfg.Server.Listen)

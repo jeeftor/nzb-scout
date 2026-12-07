@@ -24,12 +24,18 @@ import (
 )
 
 type fixtureIndex struct {
+	name    string
 	gate    <-chan struct{}
 	results []domain.Result
 	calls   atomic.Int32
 }
 
-func (f *fixtureIndex) Name() string                { return "nzbindex" }
+func (f *fixtureIndex) Name() string {
+	if f.name != "" {
+		return f.name
+	}
+	return "nzbindex"
+}
 func (f *fixtureIndex) Validate(domain.Query) error { return nil }
 func (f *fixtureIndex) Search(ctx context.Context, _ domain.Query, _ func(int64, int64)) ([]domain.Result, error) {
 	f.calls.Add(1)
@@ -54,6 +60,11 @@ func (f *fixtureIndex) FetchNZB(_ context.Context, result domain.Result) ([]byte
 
 func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.HandlerFunc) (http.Handler, *store.Store) {
 	t.Helper()
+	return setupSearchEngines(t, []search.Registration{{Engine: engine, Timeout: 2 * time.Second}}, download)
+}
+
+func setupSearchEngines(t *testing.T, engines []search.Registration, download http.HandlerFunc) (http.Handler, *store.Store) {
+	t.Helper()
 	dir := t.TempDir()
 	database, err := store.Open(t.Context(), dir)
 	if err != nil {
@@ -67,8 +78,8 @@ func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.Handle
 		t.Fatal(err)
 	}
 	logger := slog.New(slog.DiscardHandler)
-	service := search.New(database, engine, client, search.Options{
-		DataDir: dir, Category: "default", Priority: -100, Limit: 4, Timeout: 2 * time.Second, Logger: logger,
+	service := search.New(database, engines, client, search.Options{
+		DataDir: dir, Category: "default", Priority: -100, Limit: 4, Logger: logger,
 	})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -78,6 +89,43 @@ func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.Handle
 		}
 	})
 	return NewHandler(database, Options{Logger: logger, Search: service, FirstHit: true}), database
+}
+
+func TestNZBLNKJobFallsBackToEasynews(t *testing.T) {
+	index := &fixtureIndex{}
+	easy := &fixtureIndex{name: "easynews", results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
+	handler, _ := setupSearchEngines(t, []search.Registration{
+		{Engine: easy, Timeout: 2 * time.Second, Stage: 1},
+		{Engine: index, Timeout: 2 * time.Second, Stage: 0},
+	}, func(w http.ResponseWriter, r *http.Request) {
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		if r.FormValue("password") != "part+two" || r.FormValue("nzbname") != "An Audiobook" {
+			t.Error("SABnzbd did not receive the link's archive password and title")
+		}
+		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["fixture_easy"]}`)
+	})
+	malformed := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"nzblnk":"nzblnk:?h=ABC","header":""}`)
+	if malformed.Code != http.StatusBadRequest || index.calls.Load() != 0 {
+		t.Fatal("mixed input was not rejected before starting a job")
+	}
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"nzblnk":"nzblnk:?h=ABC&t=An+Audiobook&p=part%2Btwo&g=first.group&g=second.group&d=01.12.2026"}`)
+	if created.Code != http.StatusCreated || strings.Contains(created.Body.String(), "part+two") {
+		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
+	}
+	job := pollJob(t, handler, created.Header().Get("Location"))
+	if job.Hit == nil || job.Hit.Engine != "easynews" || job.Engines["nzbindex"].Status != "none" ||
+		len(job.Query.Groups) != 2 || job.Query.Groups[0] != "first.group" || job.Query.Title != "An Audiobook" {
+		t.Fatalf("unexpected job: %+v", job)
+	}
+	sent := requestAPI(handler, http.MethodPost, "/api/v1/results/"+job.Hit.ResultID+"/send", "")
+	if sent.Code != http.StatusOK || !strings.Contains(sent.Body.String(), "fixture_easy") {
+		t.Fatalf("send returned %d: %s", sent.Code, sent.Body)
+	}
 }
 
 func requestAPI(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {

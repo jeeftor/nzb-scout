@@ -45,7 +45,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 
 | Method | Path | Body / params | Response |
 |---|---|---|---|
-| POST | `/jobs` | `Query`, or `{ "nzblnk": "…" }` | `201 Job` |
+| POST | `/jobs` | `Query`, or a standalone `{ "nzblnk": "…" }` (M3) | `201 Job` |
 | GET | `/jobs/{id}` | | `Job` |
 | DELETE | `/jobs/{id}` | | Request cancellation, `204`. Return `409` if the SABnzbd upload already started. |
 | GET | `/jobs/{id}/events` | | SSE (below) |
@@ -68,7 +68,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
-- **M2 scope:** one-shot search, job creation, polling and cancellation, result retrieval, NZB export, SABnzbd send, categories and status. Search uses NZBIndex. NZBLNK starts in M3, event streaming and history in M4, and completeness checks in M6.
+- **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. Event streaming and history start in M4, and completeness checks in M6.
 - **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.
 
 ## Health endpoints

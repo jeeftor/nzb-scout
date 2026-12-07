@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: nzb-scout API
   version: '1'
-  description: Search NZBIndex by Usenet header and optionally queue a result in SABnzbd.
+  description: Search NZBIndex and Easynews by Usenet header and optionally queue a result in SABnzbd.
 paths:
   /api/v1/search:
     get:
@@ -37,7 +37,7 @@ paths:
           in: query
           style: form
           explode: false
-          description: NZBIndex is the available engine in M2.
+          description: Eligible engines run in stage order, beginning with NZBIndex and then Easynews.
           schema: {type: array, items: {type: string}}
         - name: first_hit
           in: query
@@ -103,7 +103,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: '#/components/schemas/QueryInput'}
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/QueryInput'
+                - type: object
+                  additionalProperties: false
+                  required: [nzblnk]
+                  properties:
+                    nzblnk: {type: string, example: 'nzblnk:?h=EXAMPLE&t=Example'}
       responses:
         '201':
           description: Created job.
@@ -339,7 +346,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
     UpstreamError:
-      description: NZBIndex or SABnzbd could not complete the operation.
+      description: A search engine or SABnzbd could not complete the operation.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
