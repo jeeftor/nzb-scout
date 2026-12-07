@@ -1,0 +1,21 @@
+# build output
+/nzb-scout
+/bin/
+/dist/
+web/dist/
+web/node_modules/
+node_modules/
+
+# local runtime state / secrets
+/data/
+.env
+.env.*
+!.env.example
+config.yaml
+!config.example.yaml
+
+# editors / OS
+.idea/
+.vscode/
+.DS_Store
+*.swp

@@ -1,0 +1,24 @@
+# nzb-scout specification (v0.1)
+
+These files are the source of truth for nzb-scout. Change the spec first, then the code. A code change that contradicts the spec is a bug in one or the other, and the fix starts here.
+
+| Document | Covers |
+|---|---|
+| [overview.md](overview.md) | Purpose, goals, non-goals, glossary |
+| [architecture.md](architecture.md) | Components, repository layout, domain model, persistence |
+| [engines.md](engines.md) | Search engines, NZBLNK, orchestration, NZB handling, completeness check |
+| [sabnzbd.md](sabnzbd.md) | Handoff to SABnzbd |
+| [api.md](api.md) | Query-string entry points, REST, SSE, auth |
+| [config.md](config.md) | Config file, env overrides, secrets, CLI |
+| [container.md](container.md) | Scratch image, runtime contract, example deployment |
+| [ui.md](ui.md) | Visual design: tokens, typography, layout, screens, components, motion, copy |
+| [security.md](security.md) | Threat model and mitigations |
+| [testing.md](testing.md) | Test strategy by layer |
+| [release.md](release.md) | CI, image publishing, versioning |
+| [milestones.md](milestones.md) | Build order and acceptance criteria |
+| [decisions.md](decisions.md) | Decision log |
+
+## Conventions
+- **Requirement words:** "must" means required for v1, "should" means expected unless there's a recorded reason not to, and "may" means optional.
+- **Placeholders:** examples use `nzb.example.net` for the app and `sabnzbd:8080` for SABnzbd. Real deployment values never go in this repo.
+- **Versioning:** the spec version goes up when a milestone's scope changes. Small fixes and clarifications don't change it.

@@ -1,0 +1,136 @@
+# Architecture
+
+## Components
+```
+Browser (Svelte SPA) ──HTTP/SSE──┐
+Scripts / bookmarklets ──HTTP────┤
+                                 ▼
+                    nzb-scout (Go, :8080)
+     ┌──────────┬───────────┬───────────┬──────────┐
+     api/       search/     check/      sab/       store/ (SQLite)
+                  │            │          │
+           engines/*        NNTP pool   SABnzbd /api
+  easynews nzbindex binsearch nzbking directsearch
+     │        │        │        │         │
+  Easynews  NZBIndex BinSearch NZBKing  NNTP providers
+```
+- **Runtime:** Go 1.25, with `net/http` and the Go 1.22+ pattern router (no web framework).
+- **UI:** Vite + Svelte 5 + TypeScript, built to `web/dist` and embedded with `go:embed`. There is no Node at runtime.
+- **Libraries:**
+  - `github.com/Tensai75/nntpDirectSearch` — direct search
+  - `github.com/Tensai75/nzbparser` — NZB parse/write
+  - `github.com/Tensai75/nntp` — STAT checks
+  - `github.com/PuerkitoBio/goquery` — HTML scrapers
+  - `modernc.org/sqlite` — pure-Go SQLite, so the build needs no cgo
+  - `gopkg.in/yaml.v3` — config
+- **Licensing:** the project is MIT. Engine logic is ported from nzb-monkey-go (MIT), with attribution in `NOTICE`.
+
+## Repository layout
+```
+nzb-scout/
+├─ README.md  NOTICE  LICENSE
+├─ spec/                        # this specification
+├─ Makefile                     # dev, test, lint, build, docker, smoke
+├─ Dockerfile                   # node → go → scratch (container.md)
+├─ config.example.yaml          # embedded; `nzb-scout config example`
+├─ compose.example.yaml         # minimal standalone deploy
+├─ .github/workflows/
+│   ├─ ci.yml                   # go test/vet, golangci-lint, web check+build
+│   └─ release.yml              # multi-arch image → ghcr.io/<owner>/nzb-scout
+├─ go.mod
+├─ cmd/nzb-scout/main.go        # → internal/cli
+├─ internal/
+│   ├─ cli/                     # serve | healthcheck | config … | version
+│   ├─ config/                  # defaults → YAML → env/_FILE overlay, validate, redact
+│   ├─ domain/                  # Query, Result, Job, CheckReport, SendRecord
+│   ├─ nzblnk/                  # parse/format nzblnk://
+│   ├─ engines/                 # Engine interface, registry, one file per engine, testdata/
+│   ├─ search/                  # job runner, fan-out, event bus
+│   ├─ nzb/                     # normalize, merge, meta injection, hashing
+│   ├─ nntp/                    # provider connection pools
+│   ├─ check/                   # completeness checker
+│   ├─ sab/                     # SABnzbd client
+│   ├─ store/                   # SQLite schema, migrations, queries
+│   └─ api/                     # handlers, SSE, entry points, SPA serving
+├─ api/openapi.yaml             # source of truth for /api/v1
+└─ web/
+    ├─ src/
+    │   ├─ main.ts  App.svelte  router.ts
+    │   ├─ lib/       api.ts (generated types) sse.ts stores.ts format.ts
+    │   ├─ styles/    tokens.css base.css
+    │   ├─ fonts/     self-hosted woff2 (ui.md §Typography)
+    │   ├─ routes/    Search History Settings Job
+    │   └─ components/ (ui.md §Components)
+    └─ dist/                    # gitignored, embedded at build
+```
+
+## Domain model
+```go
+type Query struct {
+  Header   string     // required
+  Title    string     // display + SAB job name; default = Header
+  Password string     // optional
+  Groups   []string   // optional; required by directsearch
+  Date     *time.Time // optional; required by directsearch
+  Engines  []string   // optional subset; default = enabled engines in config order
+  FirstHit bool       // cancel remaining engines after the first non-empty result
+}
+
+type Result struct {
+  ID       string     // ULID
+  JobID    string
+  Engines  []string   // engines that returned this same file set (deduped)
+  Subject  string
+  Poster   string
+  PostedAt time.Time
+  Size     int64
+  Files    int
+  Groups   []string
+  Complete *float64   // indexer-reported completeness, if any
+  NZBReady bool
+  ref      engineRef  // engine-private (ids, sigs); never serialized to clients
+}
+
+type EngineState struct {
+  Status     string // queued|searching|found|none|error|skipped|disabled
+  Count      int
+  Error      string
+  DurationMs int64
+  Progress   *struct{ Scanned, Total int64 } // directsearch only
+}
+
+type Job struct {
+  ID         string
+  Status     string // running|done|failed|cancelled
+  Query      Query
+  Engines    map[string]EngineState
+  Results    []Result
+  CreatedAt  time.Time
+  FinishedAt *time.Time
+}
+
+type CheckReport struct {
+  ResultID  string
+  Sampled   bool
+  Providers []struct{ Name string; Checked, Present int; Percent float64; DurationMs int64 }
+}
+
+type SendRecord struct {
+  ID, ResultID, NzoID, Category, Name, User string
+  Priority int
+  Paused   bool
+  SentAt   time.Time
+  Status   string // queued|downloading|paused|completed|failed|unknown
+}
+```
+
+## Persistence
+- **Database:** SQLite at `<data_dir>/nzb-scout.db` in WAL mode.
+- **Tables:**
+  - `jobs(id, query_json, status, engines_json, created_at, finished_at)`
+  - `results(id, job_id, engines_json, subject, poster, posted_at, size, files, groups_json, ref_json, nzb_sha256, msgset_hash)`
+  - `checks(id, result_id, provider, checked, present, sampled, created_at)`
+  - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status)`
+- **Migrations:** embedded, and versioned with `PRAGMA user_version`.
+- **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`, cleaned up together with history retention.
+- **Running jobs:** the in-memory state is authoritative while a job runs. It's written through to SQLite on each state change, so a restart marks interrupted jobs as `failed` with the error "interrupted by restart".

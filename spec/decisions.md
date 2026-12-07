@@ -1,0 +1,15 @@
+# Decision log
+
+These are short records of choices that shape the design. Add new entries at the bottom; don't rewrite old ones. Supersede them instead.
+
+| # | Date | Decision | Why |
+|---|---|---|---|
+| 1 | 2026-12-07 | Native Go service rather than wrapping the nzb-monkey-go CLI | Typed API, concurrent engines, live progress over SSE, one static binary. nzb-monkey-go (MIT) libraries and engine logic are reused rather than shelled out to. |
+| 2 | 2026-12-07 | v1 engines: Easynews API, NZBIndex, BinSearch, direct NNTP search, plus NZBKing off by default | NZBKing is down; the others are up, and direct search works without any indexer. |
+| 3 | 2026-12-07 | Spec first, in `spec/`, before code | Scope is agreed and reviewable before building, and the spec stays the source of truth. |
+| 4 | 2026-12-07 | Deploy as a `scratch` image: read-only, non-root, config at `/config`, state at `/data` | Small attack surface and a simple runtime contract. That's why all tooling is subcommands of the binary. |
+| 5 | 2026-12-07 | Config: YAML + `NZBSCOUT_*` env + `_FILE` secrets, strict validation, no hot reload | Works for committed config files, env-only compose and Docker secrets alike. Strictness catches typos early. |
+| 6 | 2026-12-07 | No built-in login; rely on proxy forward-auth with an optional API key | Avoids duplicating identity. The API key covers scripts that bypass the proxy. |
+| 7 | 2026-12-07 | Svelte 5 SPA embedded in the binary | A rich live UI with no Node at runtime. |
+| 8 | 2026-12-07 | This repo is public and environment-agnostic; deployment specifics live in the deploying environment's own repo | Keeps private infrastructure details out of the public repo. |
+| 9 | 2026-12-07 | Port nzb-monkey-go's SABnzbd and engine code rather than importing it | That code is in `package main`, depends on global config and args, and can't be imported. The reusable pieces (`nntpDirectSearch`, `nzbparser`, `nntp`) are separate modules and are imported as-is. |

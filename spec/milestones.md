@@ -1,0 +1,15 @@
+# Milestones
+
+Build in order. Each milestone ends when its acceptance checks pass, and acceptance is recorded in the PR description.
+
+| # | Scope | Acceptance |
+|---|---|---|
+| M1 | **Skeleton:** go module, the full config system and CLI (config.md), slog, store and migrations, `/healthz`, `/readyz`, an embedded placeholder page, scratch Dockerfile, CI | `make test` is green; the image is under 25 MB and passes the read-only, random-UID run; `config print` redacts secrets and shows each value's source; an unknown key fails with its line number |
+| M2 | **NZBIndex + SABnzbd, end to end, API only:** jobs, results, NZB fetch and normalize, send, `/api/v1/search` one-shot | `curl '/api/v1/search?header=<known>&send=1&paused=1&cat=test'` lands a paused job in SAB with the right name, category and password |
+| M3 | **Easynews engine + NZBLNK** | Fixture tests pass; a live Easynews search returns an NZB that SAB accepts; `POST /jobs {nzblnk}` works |
+| M4 | **SSE, history, dedupe** | The event stream shows the full engine lifecycle; first-hit cancellation is visible; history survives a restart; an interrupted job shows as failed |
+| M5 | **Web UI** (ui.md): search, sweep, results, send drawer, status pill, history, settings, entry points `/search?…` and `/nzblnk` | Playwright + axe pass in both themes; screenshot review at `sm` and `lg`; a shared `/search?header=…` link runs on open; keyboard-only walkthrough works |
+| M6 | **BinSearch, NZBKing, direct search, completeness check** | Direct search finds a known post given a group and date, with live progress in the sweep; the check reports a percentage per provider; NZBKing is off by default and works when turned on (if the site is up) |
+| M7 | **Release:** release workflow, multi-arch images, `compose.example.yaml`, README usage docs, `v0.1.0` tag | `docker compose -f compose.example.yaml up` works from a clean checkout with only credentials supplied |
+
+Deploying into a specific environment comes after M7 and lives in that environment's repository.

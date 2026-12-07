@@ -1,0 +1,216 @@
+# UI design
+
+## Brief
+- **Who:** one or two people running a home server, usually opening the app from a shared link, sometimes on a phone.
+- **The job:** paste or receive a header, watch every engine hunt for it, pick the post, and send it to SABnzbd. A good session takes under ten seconds.
+- **Character:** a scout working at night. It's quiet until it finds something, then unmistakable. The UI should feel like an instrument, not a dashboard.
+
+## Design principles
+1. **The sweep is the one memorable thing.** The engine race (§Sweep) gets the only colour, motion and personality on the page. Everything else stays quiet and disciplined.
+2. **Amber means found.** The accent colour is reserved for a hit and for the single primary action that follows it ("Send to SABnzbd"). It never decorates.
+3. **Usenet data looks like data.** Headers, subjects and message IDs are set in the mono face. Everything a person reads (labels, buttons, messages) is in the sans. Mono is never used for labels.
+4. **Rows, not cards.** Results are a table on desktop and a list on phones. There are no card grids.
+5. **The URL is the state.** What's on screen can always be shared as a link (api.md §Query-string entry points).
+
+## Colour
+Dark is the default. Light follows `prefers-color-scheme`, with a manual override saved in `localStorage`.
+
+| Token | Dark | Light | Use |
+|---|---|---|---|
+| `--petrol` (bg) | `#102A2E` | `#EEF2F0` | page background |
+| `--petrol-raised` | `#16373C` | `#FFFFFF` | header slip, drawers, table header |
+| `--line` | `#24514F` | `#C9D6D1` | 1px borders, lane tracks, dividers |
+| `--bone` (text) | `#E8E2D0` | `#102A2E` | primary text |
+| `--lichen` (muted) | `#93A8A0` | `#4F6661` | secondary text, idle lanes, metadata |
+| `--sodium` (hit) | `#F4B740` | `#9A6400` | found lanes, primary button, focus ring |
+| `--verdigris` (ok) | `#5FC1A0` | `#1F7A5C` | completeness ≥ 99.5%, SAB completed |
+| `--signal` (error) | `#E5533D` | `#B8321F` | errors, incomplete check, SAB failed |
+
+- **Derived tokens:** `--sodium-ink` (text on sodium) is `#1A1405`. `--sodium-wash` is `color-mix(in oklch, var(--sodium) 14%, transparent)`, used only for the winning lane's fill and the selected row.
+- **Contrast:** every text/background pair must meet WCAG AA (4.5:1 for body, 3:1 for large text and UI). The light-theme accents are darkened for this reason. CI verifies contrast (testing.md).
+- **Degraded state:** amber-ish "degraded" (90–99.5%) uses `--sodium` with a dashed outline, so it's distinguishable from a found state without relying on colour.
+
+## Typography
+Two families, both under the SIL Open Font License, self-hosted as subset woff2 in `web/src/fonts/`. There are no third-party font requests.
+
+| Role | Family | Setting |
+|---|---|---|
+| Interface (labels, body, buttons, messages) | **Archivo** (variable, width 62–125) | width 87 (semi-condensed) so dense tables fit; weights 400/600 |
+| Wordmark and page titles | **Archivo** | width 125 (expanded), weight 800, lowercase, tracking −0.01em |
+| Usenet data (header input, subjects, message IDs, groups) | **Martian Mono** | weight 400; 500 for header input |
+
+**Scale:** base 15px, line-height 1.45, ratio 1.25.
+
+| Step | Size | Use |
+|---|---|---|
+| `--t-small` | 12px | table metadata, hints |
+| `--t-base` | 15px | body, table cells, inputs |
+| `--t-lead` | 19px | lane summaries, drawer titles |
+| `--t-title` | 23px | page titles (History, Settings) |
+| `--t-hero` | 29px | the header input |
+| `--t-mark` | 37px | wordmark on the empty search page only |
+
+- **Numbers:** sizes, counts, durations and percentages use `font-variant-numeric: tabular-nums`, so lanes and columns don't jitter while updating.
+- **Line length:** prose such as help text and empty states is capped at 68ch.
+- **Not allowed:** all-caps labels, eyebrow labels above headings, emphasising single words in a different colour, and `→` glyphs on buttons.
+
+## Space, shape, elevation
+- **Spacing:** a 4px base, using steps 4, 8, 12, 16, 24, 32 and 48.
+- **Radius** follows hierarchy rather than one value everywhere:
+  - inputs and buttons: 6px
+  - drawers and the header slip: 10px
+  - status pills: fully rounded
+  - lane tracks: 2px
+  - table: 0
+- **Elevation:** dark theme uses no shadows; layers are separated by `--petrol-raised` and a 1px `--line` border. Light theme puts one shadow on drawers only: `0 8px 24px rgb(16 42 46 / .18)`.
+- **Focus ring:** 2px `--sodium` with a 2px offset, on every interactive element, visible only on keyboard focus (`:focus-visible`).
+
+## Layout
+- Left-aligned single column, max width 1280px, with 24px gutters (16px on phones).
+- **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
+- **App bar:** 48px tall. It holds the small wordmark on the left, then navigation: Search, History, Settings. On phones, navigation moves to a bottom tab bar.
+
+### Search, empty (lg)
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ nzb-scout        Search   History   Settings                             │
+├──────────────────────────────────────────────────────────────────────────┤
+│                                                                          │
+│  nzb-scout                                     (wordmark, --t-mark)      │
+│  Find a Usenet post by its header and send it to SABnzbd.                │
+│                                                                          │
+│ ┌──────────────────────────────────────────────────────────────────────┐ │
+│ │ Header                                                               │ │
+│ │ ▌b7Kq2LmZx9Pw4T                                     (mono, --t-hero) │ │
+│ │──────────────────────────────────────────────────────────────────────│ │
+│ │ Title [                    ]  Password [          ◉]                  │ │
+│ │ More options  (groups, post date, engines, first hit wins)           │ │
+│ │                                                   [ Search ]         │ │
+│ └──────────────────────────────────────────────────────────────────────┘ │
+│  Paste an nzblnk:// link anywhere to fill this in.                       │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### Search, running and results (lg)
+The wordmark collapses, and the header slip shrinks to one line, with the header in mono at `--t-lead`.
+```
+┌──────────────────────────────────────────────────────────────────────────┐
+│ nzb-scout        Search   History   Settings                             │
+├──────────────────────────────────────────────────────────────────────────┤
+│ ┌ b7Kq2LmZx9Pw4T   Some.Show.S01E01   pw ●●●●●   [Edit] [Search again] ┐ │
+│                                                                          │
+│  Easynews      ████████████████████▌  Found 3 in 1.4 s     (sodium lane) │
+│  NZBIndex      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, Easynews found it  │
+│  BinSearch     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, Easynews found it  │
+│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a group and post date  │
+│  NZBKing       ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Turned off in settings      │
+│                0s        1s        2s        3s                          │
+│                                                                          │
+│  3 posts                                                 Sort: Newest ▾  │
+│ ─────────────────────────────────────────────────────────────────────────│
+│  Subject                              Size     Files  Age   Complete     │
+│  [Some.Show.S01E01.1080p…b7Kq2LmZx9]  4.21 GB  63     3 d   99.8%  [Send to SABnzbd] │
+│     poster@example  alt.binaries.x    Easynews, NZBIndex  [Check] [NZB]  │
+│  [Some.Show.S01E01.720p…]             1.98 GB  31     3 d   Check        │
+└──────────────────────────────────────────────────────────────────────────┘
+```
+
+### Search, phone (sm)
+```
+┌────────────────────────────┐
+│ nzb-scout                  │
+│ ┌────────────────────────┐ │
+│ │ b7Kq2LmZx9Pw4T         │ │
+│ │ Some.Show.S01E01  ●●●● │ │
+│ └────────────────────────┘ │
+│ Easynews   ███████▌ 3, 1.4s│
+│ NZBIndex   ━━━━━━  stopped │
+│ BinSearch  ━━━━━━  stopped │
+│ Direct     ┄┄┄┄┄┄  skipped │
+│                            │
+│ Some.Show.S01E01.1080p…    │
+│ 4.21 GB, 63 files, 3 d old │
+│ 99.8% on primary           │
+│ [   Send to SABnzbd     ]  │
+│ ───────────────────────────│
+│ Some.Show.S01E01.720p…     │
+│ 1.98 GB, 31 files, 3 d old │
+├────────────────────────────┤
+│  Search  History  Settings │
+└────────────────────────────┘
+```
+
+## Sweep (engine board)
+This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary.
+
+- **Time axis:** the track's x-axis is elapsed time, shared by every lane. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
+- **Direct search:** shows scan progress instead of time (`scanned / total` articles). Its summary reads "Scanning alt.binaries.x, 41% of 2.1M headers".
+
+| State | Track | Summary text (examples) |
+|---|---|---|
+| queued | empty `--line` track | Waiting |
+| searching | `--lichen` fill growing with time, with a 2px head that moves | Searching… |
+| found | `--sodium` fill to the stop time, `--sodium-wash` behind the lane | Found 3 in 1.4 s |
+| none | `--lichen` solid to the stop time | Nothing found in 2.1 s |
+| error | `--lichen` to the stop time, ending in a `--signal` cap | NZBIndex didn't respond in 30 s. Try again |
+| skipped (first hit) | solid `--line`, full width | Stopped, Easynews found it |
+| skipped (validation) | dotted `--line` | Needs a group and post date |
+| disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
+
+- **Interaction:** clicking a lane filters results to that engine, and clicking again clears the filter. Lanes are buttons with `aria-pressed`.
+- **The one motion moment:** when the first lane hits, its fill **locks**. The sodium fill sweeps from the head back to zero over 240 ms (ease-out), and the lane's wash fades in. There are no other ambient animations on the page.
+- **Reduced motion:** with `prefers-reduced-motion`, nothing moves. Tracks show static fills, and the searching state shows an elapsed-seconds counter instead of a moving head.
+- **Screen readers:** an `aria-live="polite"` region announces each lane's final summary once.
+
+## Components
+| Component | Notes and states |
+|---|---|
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. Password: a reveal toggle with an eye icon and the `aria-label` "Show password". **More options** is a disclosure holding groups (chip input; Enter or comma adds), post date (date, or datetime-local), engine checkboxes, and a "Stop at first hit" switch. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
+| **Sweep / Lane** | As above. |
+| **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
+| **CheckBadge** | `Check` (a ghost button) → `Checking 34%` → `99.8%` (verdigris), `94.1%` (sodium with dashed outline), or `61.0%` (signal). Hovering or focusing shows a per-provider breakdown. |
+| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), Password (prefilled), Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
+| **SabStatusPill** | Sits on the row after a send. It shows Queued, Downloading 34%, Paused, Completed (verdigris) or Failed (signal), polling every 3 s and stopping at a final state. Clicking it opens SABnzbd in a new tab, if `sabnzbd.url` is browser-reachable (a config flag). |
+| **Toasts** | Bottom-left on desktop, top on phones. They auto-dismiss after 5 s, but errors stay until dismissed. At most three are shown. |
+| **EmptyState** | Text and one action, with no illustrations. |
+
+## Pages
+- **History:** a table of past jobs with columns header (mono), title, when, outcome ("Found by Easynews", "Nothing found", "Failed"), and sends with their pills. A search box filters by header or title. Row actions: **Open** (goes to `/jobs/:id`) and **Search again**. Empty: "No searches yet. Searches you run show up here."
+- **Settings (read-only):** shows the effective configuration, and includes a link to `config print`.
+  - **Engines:** order, on/off with `disabledReason`, health (last success, median time), and **Test** buttons.
+  - **Providers:** host, connections, **Test connection**.
+  - **SABnzbd:** URL, reachable yes/no, categories.
+  - **Shortcuts:** the bookmarklet as a draggable link, a **Register nzblnk handler** button, and copyable example URLs for `/search?…` and `/api/v1/search?…` built from `server.base_url`.
+- **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
+
+## Copy
+Plain verbs, sentence case, and an action keeps its name throughout the flow.
+
+| Moment | Text |
+|---|---|
+| Primary search button | Search |
+| Send button / toast / pill | Send to SABnzbd / Sent to SABnzbd as "<name>" / Queued |
+| No results, direct search unused | Nothing found on the indexers. Add a newsgroup and post date to scan Usenet directly. |
+| No results, everything ran | Nothing found anywhere. Check the header for typos, or widen the post-date window in settings. |
+| SAB unreachable | Can't reach SABnzbd at <url>. Check that it's running and that this host is on its host whitelist. |
+| SAB rejected | SABnzbd refused the NZB: "<sab message>". |
+| Check incomplete | Only 61% of articles are on primary. It will likely fail to repair. |
+| Missing header | Enter a header to search for. |
+
+Errors don't apologise. Every error says what happened and what to do next.
+
+## Accessibility and quality floor
+- Works fully by keyboard, with a visible `:focus-visible` ring and a skip link to the results.
+- Meets AA contrast (above), and status is never conveyed by colour alone: the summary text and dashed or dotted track styles carry it too.
+- Touch targets are at least 44px on `sm`.
+- `prefers-reduced-motion` and `prefers-color-scheme` are respected.
+- Works at 320px wide with no horizontal scroll, except in the results table, which collapses to the list layout below `md`.
+- No layout shift as lanes and results stream in: lanes reserve their height, and the table shows skeleton rows sized to the final rows.
+
+## Design review notes
+This is a check of the plan against generic defaults.
+- Dark with a single bright accent is a common default. Here it's tied to meaning: petrol and bone rather than near-black and white, with amber reserved for "found". If it reads as generic in the first build, revisit the base colour before touching the accent.
+- The mono face is limited to Usenet data and never used for labels or metadata.
+- There are no card grids, eyebrows, middle-dot meta strings or numbered markers.
+- The first implementation is reviewed from screenshots at `sm` and `lg`, in both themes, before the UI milestone counts as done (milestones.md).

@@ -1,0 +1,54 @@
+# Engines, search and NZB handling
+
+## Engine interface
+```go
+type Engine interface {
+  Name() string
+  Validate(q Query) error                    // ErrSkipped if the query lacks what this engine needs
+  Search(ctx context.Context, q Query, progress func(scanned, total int64)) ([]Result, error)
+  FetchNZB(ctx context.Context, r Result) ([]byte, error)
+}
+```
+- **Timeouts:** each engine has its own (config `engines[].timeout`).
+- **HTTP client:** HTTP engines share one `http.Client` with User-Agent `nzb-scout/<version>`.
+- **Health:** each engine keeps in memory its last success, last error and p50 latency over the last 50 calls.
+
+## Adapters
+| Engine | Search | NZB | Notes |
+|---|---|---|---|
+| `easynews` | `GET https://members.easynews.com/2.0/search/solr-search/?fly=2&pby=1000&pno=1&sS=0&st=adv&safeO=0&sb=1&s1=dtime&s1d=-&s2=nsubject&s2d=%2B&s3=nrfile&s3d=%2B&gps=<header>` with Basic auth | multipart `POST /2.0/api/dl-nzb`: `autoNZB=1`, plus per item a key `<i>&sig=<sig>` with value `<id>\|b64(name):b64(ext)` | Keep only items that share the first non-empty set ID (`data[].19`). Fields: `0` id, `7` poster, `10` name, `11` ext. Ported from nzb-monkey-go `easynews.go`. |
+| `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. |
+| `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | All CSS selectors live in one table at the top of the file, covered by a fixture test. |
+| `nzbking` | HTML scrape (port) | port | Disabled by default. |
+| `directsearch` | `nntpDirectSearch`: BoundariesScanner over `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then MessageScanner(header), for each group in order | Built from the matched overview records with nzbparser | Requires Groups and Date. Uses the provider named in config. Reports progress. |
+
+Engines with missing credentials report `disabled`, and the UI says why (see ui.md).
+
+## NZBLNK
+- `nzblnk://?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` maps to a Query. Unknown params are ignored.
+- `Format(Query)` round-trips with `Parse`. The UI uses it for "Copy as nzblnk".
+
+## Orchestration
+1. A job is created from `POST /api/v1/jobs` or from a query-string entry point.
+2. Engines that fail `Validate` are marked `skipped`, with the reason.
+3. The remaining engines run concurrently, up to `search.concurrency` at a time, in config order.
+4. **With `FirstHit`:** the first engine to return one or more results wins. The other engines are cancelled and marked `skipped` ("another engine found it first"), and the job is `done`.
+5. **Without `FirstHit`:** every engine runs to the end.
+6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
+7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.
+
+## NZB handling
+- NZBs are fetched lazily, on the first check, download or send of a result.
+- Normalization:
+  - set `<head><meta type="title">` and `<meta type="password">`, when known;
+  - drop duplicate segments;
+  - sort files with par2 index files first, then by filename;
+  - validate that it parses.
+- The normalized NZB is stored by its sha256. `msgset_hash` is the sha256 of the sorted message-ID set.
+- **Dedupe:** results from different engines with the same `msgset_hash` merge into one Result that lists all their engines. Because the hash needs the NZB, dedupe runs when NZBs are fetched. Before that, results are deduped heuristically on subject, size and poster.
+
+## Completeness check
+- `STAT <message-id>` is sent to each provider in `check.providers`, over a pool with at most `providers[].connections` connections.
+- **Sample (default):** every segment of every `.par2` index file, plus `max(sample_min, sample_pct%)` of the remaining segments, spread evenly. **Full:** every segment.
+- **Output:** a CheckReport with a percentage per provider. Progress is reported over SSE.
+- **Thresholds,** used by the UI: ≥ 99.5% complete, ≥ 90% degraded, lower is incomplete.
