@@ -80,6 +80,11 @@ async function mockAPI(page: Page) {
   return { sent, searches, oneShots, changes };
 }
 
+async function checkAccessibility(page: Page) {
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations).toEqual([]);
+}
+
 for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phone', width: 320, height: 844 }]) {
   for (const colorScheme of ['dark', 'light'] as const) {
     test.describe(`${size.name} ${colorScheme}`, () => {
@@ -90,6 +95,11 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         for (const screen of ['Search', 'History', 'Settings']) {
           if (screen === 'Search') {
+            await page.goto('/search');
+            await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
+            expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
+            await page.screenshot({ path: testInfo.outputPath('search-form.png'), fullPage: true, animations: 'disabled' });
+            await checkAccessibility(page);
             await page.goto(`/jobs/${jobId}`);
             await expect(page.getByText('Example Audiobook EXAMPLE123', { exact: true })).toBeVisible();
           } else {
@@ -102,8 +112,17 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
           await page.screenshot({ path: testInfo.outputPath(`${screen.toLowerCase()}.png`), fullPage: true, animations: 'disabled' });
-          const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-          expect(violations).toEqual([]);
+          await checkAccessibility(page);
+          if (screen === 'Search') {
+            const send = page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first();
+            await send.click();
+            const dialog = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+            await expect(dialog).toBeVisible();
+            await page.screenshot({ path: testInfo.outputPath('send-drawer.png'), animations: 'disabled' });
+            await checkAccessibility(page);
+            await page.keyboard.press('Escape');
+            await expect(send).toBeFocused();
+          }
         }
       });
     });
@@ -128,6 +147,21 @@ test('keyboard search queues a paused result and restores focus after closing th
   await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).press('Enter');
   await expect.poll(() => sent).toEqual([expect.objectContaining({ paused: true })]);
   expect(searches).toEqual([expect.objectContaining({ header: 'EXAMPLE123' })]);
+});
+
+test('reduced motion keeps the sweep and send drawer static', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await mockAPI(page);
+  await page.goto(`/jobs/${jobId}`);
+  const lane = page.getByRole('button', { name: /NZBIndex.*found/i });
+  await expect(lane).toBeVisible();
+  await expect(lane).toHaveCSS('animation-duration', '0s');
+  await expect(lane).toHaveCSS('transition-duration', '0s');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer).toHaveCSS('animation-duration', '0s');
+  await expect(drawer).toHaveCSS('transition-duration', '0s');
 });
 
 test('a shared search link runs on open and requires confirmation before sending', async ({ page }) => {
@@ -244,8 +278,7 @@ test('sample and full checks show saved per-provider completeness', async ({ pag
   await expect(page.getByText('94.0% · 94 of 100 present')).toBeVisible();
   await expect(page.getByText('Connection failed.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
-  expect(violations).toEqual([]);
+  await checkAccessibility(page);
   await page.getByRole('button', { name: 'Check all segments' }).click();
   await expect(page.getByText('Full check', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: 'Available articles on example' })).toHaveAttribute('value', '200');

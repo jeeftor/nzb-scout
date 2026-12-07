@@ -95,61 +95,100 @@
   onclose={onClose}
   oncancel={(event) => { if (sending) event.preventDefault() }}
 >
-  <div class="drawer-heading">
-    <h2 id="send-drawer-title">Send to SABnzbd</h2>
-    <button type="button" class="button-ghost" onclick={close} disabled={sending}>Close</button>
+  <div class="drawer-header">
+    <div class="drawer-heading">
+      <h2 id="send-drawer-title">Send to SABnzbd</h2>
+      <button type="button" class="button-ghost" onclick={close} disabled={sending}>Close</button>
+    </div>
+    <p class="mono drawer-subject">{result.subject}</p>
   </div>
-  <p class="mono drawer-subject">{result.subject}</p>
 
   <form onsubmit={submit}>
-    <label>Name <input bind:value={name} maxlength="512" /></label>
-    <label>Password <input type="password" bind:value={password} autocomplete="off" maxlength="512" /></label>
-    <label>
-      Category
-      <select bind:value={category}>
-        <option value="">Default</option>
-        {#if initialCategory && !categories.includes(initialCategory)}
-          <option value={initialCategory}>{initialCategory}</option>
-        {/if}
-        {#each categories as item}
-          <option value={item}>{item}</option>
-        {/each}
-      </select>
-    </label>
-    {#if categoryError}<p class="muted">Categories are unavailable. You can use the default category.</p>{/if}
-    <label>
-      Priority
-      <select bind:value={priority}>
-        <option value="">Default</option>
-        <option value="-1">Low</option>
-        <option value="0">Normal</option>
-        <option value="1">High</option>
-        <option value="2">Force</option>
-      </select>
-    </label>
-    <label class="inline-checkbox"><input type="checkbox" bind:checked={paused} /> Start paused</label>
-
-    {#if error}<p class="search-error" role="alert">{error}</p>{/if}
-    <div class="drawer-actions">
-      <button type="submit" class="button-primary" disabled={sending}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
-      <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>
+    <div class="drawer-fields">
+      <label>Name <input bind:value={name} maxlength="512" /></label>
+      <label>Password <input type="password" bind:value={password} autocomplete="off" maxlength="512" /></label>
+      <div class="drawer-options">
+        <label>
+          Category
+          <select bind:value={category}>
+            <option value="">Default</option>
+            {#if initialCategory && !categories.includes(initialCategory)}
+              <option value={initialCategory}>{initialCategory}</option>
+            {/if}
+            {#each categories as item}
+              <option value={item}>{item}</option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Priority
+          <select bind:value={priority}>
+            <option value="">Default</option>
+            <option value="-1">Low</option>
+            <option value="0">Normal</option>
+            <option value="1">High</option>
+            <option value="2">Force</option>
+          </select>
+        </label>
+      </div>
+      {#if categoryError}<p class="muted">Categories are unavailable. You can use the default category.</p>{/if}
+      <label class="inline-checkbox"><input type="checkbox" bind:checked={paused} /> Start paused</label>
     </div>
-    <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include password in filename</label>
+
+    <div class="drawer-footer">
+      {#if error}<p class="search-error" role="alert">{error}</p>{/if}
+      <div class="drawer-actions">
+        <button type="submit" class="button-primary" disabled={sending}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
+        <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>
+      </div>
+      <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include password in filename</label>
+    </div>
   </form>
 </dialog>
 
 <style>
-  .drawer-heading, .drawer-actions {
+  .send-drawer[open] {
+    --drawer-gutter: clamp(1rem, 3vw, 1.5rem);
+    display: flex;
+    flex-direction: column;
+    padding: 0;
+    overflow: hidden;
+    animation: reveal-drawer 160ms ease-out;
+  }
+  .drawer-header, .drawer-fields, .drawer-footer { padding: var(--drawer-gutter); }
+  .drawer-header, .drawer-footer { flex: none; }
+  .drawer-header { border-block-end: 1px solid var(--line); }
+  .drawer-heading {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: .75rem;
-    flex-wrap: wrap;
+    gap: .5rem;
   }
-  .drawer-heading h2 { margin: 0; }
-  .drawer-subject { overflow-wrap: anywhere; }
-  form { display: grid; gap: .75rem; }
-  label:not(.inline-checkbox) { display: grid; gap: .25rem; }
+  .drawer-heading h2 { margin: 0; font-size: var(--t-lead); font-weight: 750; }
+  .drawer-subject { margin-block: .75rem 0; color: var(--lichen); overflow-wrap: anywhere; }
+  form { display: flex; flex: 1 1 auto; flex-direction: column; min-block-size: 0; }
+  .drawer-fields { display: grid; flex: 1 1 auto; min-block-size: 0; align-content: start; gap: 1rem; overflow-y: auto; overscroll-behavior: contain; }
+  .drawer-fields p { margin: 0; }
+  .drawer-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  label:not(.inline-checkbox) { display: grid; min-inline-size: 0; gap: .375rem; }
   .inline-checkbox { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
-  .drawer-actions { justify-content: start; }
+  .inline-checkbox input { flex: none; }
+  .drawer-footer { border-block-start: 1px solid var(--line); background: var(--surface-subtle); }
+  .drawer-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem; }
+  .drawer-footer .inline-checkbox { margin-block: .375rem -.25rem; }
+  .search-error { color: var(--signal-text); overflow-wrap: anywhere; }
+  @keyframes reveal-drawer {
+    from { opacity: 0; transform: translateY(.375rem); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  @media (min-width: 1024px) {
+    .send-drawer[open] {
+      inset: 1rem 1rem auto auto;
+      max-block-size: calc(100dvh - 2rem);
+      border-radius: var(--panel-radius);
+    }
+  }
+  @media (max-width: 1023px) {
+    .drawer-footer { padding-block-end: max(var(--drawer-gutter), env(safe-area-inset-bottom)); }
+  }
 </style>

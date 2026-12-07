@@ -6,8 +6,8 @@
 - **Character:** a scout working at night. It's quiet until it finds something, then unmistakable. The UI should feel like an instrument, not a dashboard.
 
 ## Design principles
-1. **The sweep is the one memorable thing.** The search progress (§Sweep) gets the only colour, motion and personality on the page. Everything else stays quiet and disciplined.
-2. **Amber means found.** The accent colour is reserved for a hit and for the single primary action that follows it ("Send to SABnzbd"). It never decorates.
+1. **The sweep is the visual focus.** Give search progress a dedicated panel with a visible time grid, clear lane states, and reserved space as results arrive. Keep other surfaces quiet and easy to scan.
+2. **Amber means found.** Reserve amber for a hit, the subsequent send action, and established focus and warning states. Use the green action colour for starting an idle search.
 3. **Usenet data looks like data.** Headers, subjects and message IDs are set in the mono face. Everything a person reads (labels, buttons, messages) is in the sans. Mono is never used for labels.
 4. **Rows, not cards.** Results are a table on desktop and a list on phones. There are no card grids.
 5. **The URL is the state.** What's on screen can always be shared as a link (api.md §Query-string entry points).
@@ -17,11 +17,12 @@ Dark is the default. Light follows `prefers-color-scheme`, with a manual overrid
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `--petrol` (bg) | `#102A2E` | `#EEF2F0` | page background |
-| `--petrol-raised` | `#16373C` | `#FFFFFF` | header slip, drawers, table header |
-| `--line` | `#24514F` | `#C9D6D1` | 1px borders, lane tracks, dividers |
-| `--bone` (text) | `#E8E2D0` | `#102A2E` | primary text |
-| `--lichen` (muted) | `#93A8A0` | `#4F6661` | secondary text, idle lanes, metadata |
+| `--petrol` (bg) | `#101A19` | `#F4F3ED` | page background |
+| `--petrol-raised` | `#1B2B28` | `#FFFDF7` | header slip, drawers, table header |
+| `--line` | `#364A44` | `#D9D9CE` | 1px borders, lane tracks, dividers |
+| `--bone` (text) | `#F2EFE3` | `#182720` | primary text |
+| `--lichen` (muted) | `#A1B5AB` | `#516259` | secondary text, idle lanes, metadata |
+| `--action` (search) | `#ABDCCA` | `#185948` | idle search action and active navigation detail |
 | `--sodium` (hit) | `#F4B740` | `#9A6400` | found lanes, primary button, focus ring |
 | `--verdigris` (ok) | `#5FC1A0` | `#1F7A5C` | completeness ≥ 99.5%, SAB completed |
 | `--signal` (error) | `#E5533D` | `#B8321F` | errors, incomplete check, SAB failed |
@@ -31,12 +32,12 @@ Dark is the default. Light follows `prefers-color-scheme`, with a manual overrid
 - **Degraded state:** amber-ish "degraded" (90–99.5%) uses `--sodium` with a dashed outline, so it's distinguishable from a found state without relying on colour.
 
 ## Typography
-Two families, both under the SIL Open Font License, self-hosted as subset woff2 in `web/src/fonts/`. There are no third-party font requests.
+The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource with their SIL Open Font licenses.
 
 | Role | Family | Setting |
 |---|---|---|
-| Interface (labels, body, buttons, messages) | **Archivo** (variable, width 62–125) | width 87 (semi-condensed) so dense tables fit; weights 400/600 |
-| Wordmark and page titles | **Archivo** | width 125 (expanded), weight 800, lowercase, tracking −0.01em |
+| Interface (labels, body, buttons, messages) | **Archivo** (variable, width 62–125) | normal width and tabular numbers, weights 400/600 |
+| Wordmark and page titles | **Archivo** | medium width, weight 750–800, tracking −0.035em |
 | Usenet data (header input, subjects, message IDs, groups) | **Martian Mono** | weight 400; 500 for header input |
 
 **Scale:** base 15px, line-height 1.45, ratio 1.25.
@@ -46,9 +47,9 @@ Two families, both under the SIL Open Font License, self-hosted as subset woff2 
 | `--t-small` | 12px | table metadata, hints |
 | `--t-base` | 15px | body, table cells, inputs |
 | `--t-lead` | 19px | lane summaries, drawer titles |
-| `--t-title` | 23px | page titles (History, Settings) |
+| `--t-title` | 27px | page titles (History, Settings) |
 | `--t-hero` | 29px | the header input |
-| `--t-mark` | 37px | wordmark on the empty search page only |
+| `--t-mark` | 39px | heading on the empty search page |
 
 - **Numbers:** sizes, counts, durations and percentages use `font-variant-numeric: tabular-nums`, so lanes and columns don't jitter while updating.
 - **Line length:** prose such as help text and empty states is capped at 68ch.
@@ -57,18 +58,18 @@ Two families, both under the SIL Open Font License, self-hosted as subset woff2 
 ## Space, shape, elevation
 - **Spacing:** a 4px base, using steps 4, 8, 12, 16, 24, 32 and 48.
 - **Radius** follows hierarchy rather than one value everywhere:
-  - inputs and buttons: 6px
-  - drawers and the header slip: 10px
+  - inputs and buttons: 8px
+  - drawers and primary panels: 14px
   - status pills: fully rounded
   - lane tracks: 2px
-  - table: 0
-- **Elevation:** dark theme uses no shadows; layers are separated by `--petrol-raised` and a 1px `--line` border. Light theme puts one shadow on drawers only: `0 8px 24px rgb(16 42 46 / .18)`.
+  - table rows: 0 inside a rounded surface outline
+- **Elevation:** separate surfaces with borders and progressively raised backgrounds. Use restrained shadows for the drawer and primary panels.
 - **Focus ring:** 2px `--sodium` with a 2px offset, on every interactive element, visible only on keyboard focus (`:focus-visible`).
 
 ## Layout
-- Left-aligned single column, max width 1280px, with 24px gutters (16px on phones).
+- Left-aligned workspace, max width 1280px, with 24px gutters (16px on phones). Use a narrower measure for the idle search form. Pair connection summaries on wider Settings screens and stack them in the same reading order on phones.
 - **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
-- **App bar:** 48px tall. It holds the small wordmark on the left, then navigation: Search, History, Settings. On phones, navigation moves to a bottom tab bar.
+- **App bar:** 60px tall on desktop. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
 
 ### Search, empty (lg)
 ```
@@ -76,7 +77,7 @@ Two families, both under the SIL Open Font License, self-hosted as subset woff2 
 │ nzb-scout        Search   History   Settings                             │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
-│  nzb-scout                                     (wordmark, --t-mark)      │
+│  Search Usenet                                 (heading, --t-mark)       │
 │  Find a Usenet post by its header and send it to SABnzbd.                │
 │                                                                          │
 │ ┌──────────────────────────────────────────────────────────────────────┐ │
@@ -158,7 +159,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
 
 - **Interaction:** clicking a lane filters results to that engine, and clicking again clears the filter. Lanes are buttons with `aria-pressed`.
-- **The one motion moment:** when the first lane hits, its fill **locks**. The sodium fill sweeps from the head back to zero over 240 ms (ease-out), and the lane's wash fades in. There are no other ambient animations on the page.
+- **Motion:** when the first lane hits, its fill **locks**. The sodium fill sweeps from the head back to zero over 240 ms (ease-out), and the lane's wash fades in. The drawer and controls can use short transitions for user actions. Idle surfaces stay static.
 - **Reduced motion:** with `prefers-reduced-motion`, nothing moves. Tracks show static fills, and the searching state shows an elapsed-seconds counter instead of a moving head.
 - **Screen readers:** an `aria-live="polite"` region announces each lane's final summary once.
 
@@ -218,4 +219,4 @@ This is a check of the plan against generic defaults.
 
 ## M8 visual overhaul
 
-Review the shipped UI across the search form, results and engine progress, send drawer, History, and Settings. Use the existing logo and refine the layouts, typography, color, and motion as a coherent visual system. Take before-and-after screenshots at phone and desktop sizes in both themes. Keep the search-to-send workflow and keyboard, contrast, and reduced-motion checks working throughout the redesign.
+Keep the existing radar logo and build the workspace around deep green and warm ivory surfaces. Give each screen one clear heading and align its main actions to the same responsive grid. Use stronger panel and table hierarchy for Search and History, a clearer connection and configuration hierarchy in Settings, and a dedicated action area in the send drawer. Capture the idle search, running or completed search, send drawer, History, and Settings at 320px and 1440px in both themes. Compare the matched fixture screenshots before and after. Keep the search-to-send workflow and keyboard, contrast, and reduced-motion checks working throughout the redesign.

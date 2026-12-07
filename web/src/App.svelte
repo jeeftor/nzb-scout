@@ -47,7 +47,7 @@
 <header class="app-bar">
   <div class="app-bar-inner">
     <a class="app-brand" href="/">
-      <img src={logo} width="28" height="28" alt="">
+      <img src={logo} width="32" height="32" alt="">
       <span>nzb-scout</span>
     </a>
     <nav class="app-nav" aria-label="Main navigation">

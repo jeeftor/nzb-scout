@@ -17,3 +17,5 @@
 | Live smoke | Real engines with real credentials; sends go to SAB **paused** in a `test` category | Run manually on the deployed test host. Never use live credentials or services in GitHub Actions. |
 
 `make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.
+
+The UI fixture suite captures Search before and after a job, its send drawer, History, and Settings at desktop and phone sizes in both themes. It checks focus restoration, reduced motion, 320px layout, and axe accessibility. GitHub CI attaches these screenshots for review.
