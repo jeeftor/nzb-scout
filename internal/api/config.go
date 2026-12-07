@@ -9,7 +9,11 @@ import (
 )
 
 func (h searchHandlers) configView(w http.ResponseWriter, _ *http.Request) {
-	settings, err := h.options.ConfigEditor.View()
+	h.configResponse(w, h.options.ConfigEditor.View)
+}
+
+func (h searchHandlers) configResponse(w http.ResponseWriter, view func() (config.SettingsView, error)) {
+	settings, err := view()
 	if err != nil {
 		h.configFailure(w, err)
 		return
@@ -18,6 +22,10 @@ func (h searchHandlers) configView(w http.ResponseWriter, _ *http.Request) {
 }
 
 func (h searchHandlers) configPatch(w http.ResponseWriter, r *http.Request) {
+	h.applyConfigPatch(w, r, h.options.ConfigEditor.Patch)
+}
+
+func (h searchHandlers) applyConfigPatch(w http.ResponseWriter, r *http.Request, save func(map[string]any) (config.SettingsView, error)) {
 	var patch map[string]any
 	if err := decodeJSON(w, r, &patch, false); err != nil {
 		h.failure(w, err)
@@ -27,12 +35,7 @@ func (h searchHandlers) configPatch(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, invalidQuery("Send a settings object."))
 		return
 	}
-	settings, err := h.options.ConfigEditor.Patch(patch)
-	if err != nil {
-		h.configFailure(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, settings)
+	h.configResponse(w, func() (config.SettingsView, error) { return save(patch) })
 }
 
 func (h searchHandlers) configFailure(w http.ResponseWriter, err error) {

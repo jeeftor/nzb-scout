@@ -35,6 +35,12 @@ curl -fsS http://127.0.0.1:8080/version
 
 Open `http://127.0.0.1:8080/` for Search, History, and Settings. Configuration and NZBs persist in Docker named volumes. The example binds to loopback. Set `NZBSCOUT_IMAGE` in `.env` to use a milestone candidate instead of the default `latest` image. Optional Easynews and direct NNTP settings are listed in [the container spec](spec/container.md#example-deployment-composeexampleyaml).
 
+### Set up connections
+
+For browser-based setup, set `NZBSCOUT_SERVER_SETUP_KEY` to a separate secret in the deployment, or mount it with `NZBSCOUT_SERVER_SETUP_KEY_FILE`. Open **Settings → Connection setup**, enter that key, save the SABnzbd connection, and test it before restarting nzb-scout. SABnzbd can also provide server details for an optional NNTP connection. Supply the NNTP credentials separately for direct search and completeness checks. Environment-managed fields stay locked and Settings shows their exact variable names.
+
+Behind a reverse proxy, set `NZBSCOUT_SERVER_BASE_URL` (YAML `server.base_url`) to the URL you open in the browser, such as `https://nzb.example.net`, and restart nzb-scout. This keeps Settings saves, tests, and sends on the expected origin.
+
 ## Build locally
 
 Run `make` to see the available targets. With Go and Node.js installed, use `make build` to build `bin/nzb-scout` with the embedded UI. The Docker build bundles the UI too.

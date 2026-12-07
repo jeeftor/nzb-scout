@@ -23,18 +23,23 @@ var ErrLocked = errors.New("configuration is locked")
 
 // SettingsField describes the active value and any saved replacement for a setting.
 type SettingsField struct {
-	Value    any    `json:"value,omitempty"`
-	Source   string `json:"source"`
-	Editable bool   `json:"editable"`
-	Set      *bool  `json:"set,omitempty"`
-	Pending  any    `json:"pending,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Value      any    `json:"value,omitempty"`
+	Source     string `json:"source"`
+	Editable   bool   `json:"editable"`
+	Set        *bool  `json:"set,omitempty"`
+	Pending    any    `json:"pending,omitempty"`
+	PendingSet *bool  `json:"pendingSet,omitempty"`
+	Reason     string `json:"reason,omitempty"`
+	EnvVar     string `json:"envVar,omitempty"`
+	EnvFileVar string `json:"envFileVar,omitempty"`
 }
 
 // SettingsView is the browser-safe view of active and saved configuration.
 type SettingsView struct {
 	Fields          map[string]SettingsField `json:"fields"`
 	RestartRequired bool                     `json:"restartRequired"`
+	SetupEnabled    bool                     `json:"setupEnabled,omitempty"`
+	ReadOnly        bool                     `json:"readOnly,omitempty"`
 }
 
 // Editor validates and saves changes without reloading the active configuration.
@@ -51,17 +56,46 @@ func NewEditor(active *Config, options Options) *Editor {
 
 // View returns the active settings and any changes saved for the next restart.
 func (editor *Editor) View() (SettingsView, error) {
+	return editor.view(false)
+}
+
+// SetupView returns the write-only connection setup fields for an authenticated caller.
+func (editor *Editor) SetupView() (SettingsView, error) {
+	return editor.view(true)
+}
+
+func (editor *Editor) view(forSetup bool) (SettingsView, error) {
 	editor.mu.Lock()
 	defer editor.mu.Unlock()
 	_, saved, info, err := editor.readSaved()
 	if err != nil {
 		return SettingsView{}, err
 	}
-	return viewSettings(editor.active, saved, editor.readOnly(info)), nil
+	return viewSettings(editor.active, saved, editor.readOnly(info), forSetup), nil
 }
 
 // Patch modifies only the supplied editable fields and atomically replaces the saved YAML.
 func (editor *Editor) Patch(patch map[string]any) (SettingsView, error) {
+	return editor.patch(patch, false)
+}
+
+// PatchSetup saves settings submitted by an authenticated connection setup caller.
+func (editor *Editor) PatchSetup(patch map[string]any) (SettingsView, error) {
+	return editor.patch(patch, true)
+}
+
+// SavedSABnzbd loads the validated SABnzbd connection as it will be used after restart.
+func (editor *Editor) SavedSABnzbd() (SABnzbd, error) {
+	editor.mu.Lock()
+	defer editor.mu.Unlock()
+	_, saved, _, err := editor.readSaved()
+	if err != nil {
+		return SABnzbd{}, err
+	}
+	return saved.SABnzbd, nil
+}
+
+func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, error) {
 	editor.mu.Lock()
 	defer editor.mu.Unlock()
 	original, saved, info, err := editor.readSaved()
@@ -88,8 +122,8 @@ func (editor *Editor) Patch(patch map[string]any) (SettingsView, error) {
 		file = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
 
-	fields := settingFields(saved)
-	activeFields := settingFields(editor.active)
+	fields := settingFields(saved, forSetup)
+	activeFields := settingFields(editor.active, forSetup)
 	for path, current := range fields {
 		if active, exists := activeFields[path]; exists && current.reason == "" {
 			current.reason = active.reason
@@ -100,11 +134,11 @@ func (editor *Editor) Patch(patch map[string]any) (SettingsView, error) {
 	copy := detachAliases(file.Content[0])
 	file.Content[0] = &copy
 	edited := false
-	if err := applySettings(file.Content[0], changes.Content[0], "", fields, &edited); err != nil {
+	if err := applySettings(file.Content[0], changes.Content[0], "", fields, forSetup, &edited); err != nil {
 		return SettingsView{}, err
 	}
 	if !edited {
-		return viewSettings(editor.active, saved, false), nil
+		return viewSettings(editor.active, saved, false, forSetup), nil
 	}
 	var output bytes.Buffer
 	encoder := yaml.NewEncoder(&output)
@@ -116,13 +150,29 @@ func (editor *Editor) Patch(patch map[string]any) (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
-	if err := saveSettings(editor.active.FilePath, info, original, output.Bytes()); err != nil {
+	mode := info.Mode().Perm()
+	if forSetup && writesCredential(fields, candidate) {
+		mode &= 0o700
+	}
+	if err := saveSettings(editor.active.FilePath, info, original, output.Bytes(), mode); err != nil {
 		if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
 			return SettingsView{}, fmt.Errorf("%w: the config file is read-only", ErrLocked)
 		}
 		return SettingsView{}, fmt.Errorf("save settings: %w", err)
 	}
-	return viewSettings(editor.active, candidate, false), nil
+	return viewSettings(editor.active, candidate, false, forSetup), nil
+}
+
+func writesCredential(previous map[string]setting, candidate *Config) bool {
+	written := false
+	walkFields(reflect.ValueOf(candidate).Elem(), "", func(item field) {
+		if !item.secret || candidate.sources[item.path] != "file" || item.value.IsZero() {
+			return
+		}
+		before, exists := previous[item.path]
+		written = written || !exists || item.value.String() != before.value.String()
+	})
+	return written
 }
 
 func (editor *Editor) readSaved() ([]byte, *Config, fs.FileInfo, error) {
@@ -161,24 +211,53 @@ type setting struct {
 	reason string
 }
 
-func settingFields(cfg *Config) map[string]setting {
+func settingFields(cfg *Config, forSetup bool) map[string]setting {
 	fields := make(map[string]setting)
 	walkFields(reflect.ValueOf(cfg).Elem(), "", func(item field) {
-		source := cfg.sources[item.path]
-		if source == "" {
-			source = "default"
-		}
-		fields[item.path] = setting{field: item, source: source, reason: lockReason(item, source)}
+		fields[item.path] = newSetting(item, cfg.sources[item.path], forSetup)
 	})
+	if forSetup {
+		lockDestination(fields, "sabnzbd", []string{"api_key"}, "url")
+		for _, provider := range cfg.Providers {
+			lockDestination(fields, fieldPath("providers", provider.Name), []string{"username", "password"}, "host", "port", "tls")
+		}
+	}
 	return fields
 }
 
-func lockReason(item field, source string) string {
+func newSetting(item field, source string, forSetup bool) setting {
+	if source == "" {
+		source = "default"
+	}
+	return setting{field: item, source: source, reason: lockReason(item, source, forSetup)}
+}
+
+func lockDestination(fields map[string]setting, path string, credentials []string, destinations ...string) {
+	for _, credential := range credentials {
+		source := fields[fieldPath(path, credential)].source
+		if source != "env" && source != "env-file" && source != "flag" {
+			continue
+		}
+		for _, destination := range destinations {
+			key := fieldPath(path, destination)
+			setting := fields[key]
+			if setting.reason == "" {
+				setting.reason = "The deployment controls credentials for this connection."
+				fields[key] = setting
+			}
+		}
+		return
+	}
+}
+
+func lockReason(item field, source string, forSetup bool) string {
 	switch {
 	case source == "flag":
 		return "Set by a command-line flag."
 	case source == "env" || source == "env-file":
 		return "Set by the deployment environment."
+	case forSetup && setupEditable(item.path):
+		return ""
 	case item.secret:
 		return "Manage credentials through the deployment environment or YAML."
 	case strings.HasSuffix(item.path, ".name"):
@@ -195,25 +274,60 @@ func lockReason(item field, source string) string {
 	return ""
 }
 
-func viewSettings(active, saved *Config, readOnly bool) SettingsView {
-	activeFields, savedFields := settingFields(active), settingFields(saved)
+func setupEditable(path string) bool {
+	switch path {
+	case "sabnzbd.url", "sabnzbd.api_key", "easynews.username", "easynews.password":
+		return true
+	}
+	if fields, ok := strings.CutPrefix(path, "providers."); ok {
+		_, key, _ := strings.Cut(fields, ".")
+		switch key {
+		case "host", "port", "tls", "connections", "username", "password":
+			return true
+		}
+	}
+	return false
+}
+
+func describeSetting(setting setting) SettingsField {
+	field := SettingsField{Source: setting.source, Reason: setting.reason}
+	if !strings.HasSuffix(setting.path, ".name") {
+		field.EnvVar = envName(setting.path)
+		if setting.secret {
+			field.EnvFileVar = field.EnvVar + "_FILE"
+		}
+	}
+	return field
+}
+
+func viewSettings(active, saved *Config, readOnly, forSetup bool) SettingsView {
+	activeFields, savedFields := settingFields(active, forSetup), settingFields(saved, forSetup)
 	view := SettingsView{
-		Fields: make(map[string]SettingsField, len(activeFields)),
+		Fields:       make(map[string]SettingsField, len(activeFields)),
+		SetupEnabled: active.Server.SetupKey != "",
+		ReadOnly:     readOnly,
 		RestartRequired: !slices.EqualFunc(active.Engines, saved.Engines, func(left, right Engine) bool { return left.Name == right.Name }) ||
 			!slices.EqualFunc(active.Providers, saved.Providers, func(left, right Provider) bool { return left.Name == right.Name }),
 	}
 	for path, current := range activeFields {
-		field := SettingsField{Source: current.source, Reason: current.reason}
+		field := describeSetting(current)
+		pending, exists := savedFields[path]
+		if exists && field.Reason == "" {
+			field.Reason = pending.reason
+		}
 		if readOnly {
 			field.Reason = "The config file is read-only."
 		}
 		field.Editable = field.Reason == ""
-		pending, exists := savedFields[path]
 		changed := !exists || !reflect.DeepEqual(current.value.Interface(), pending.value.Interface())
 		view.RestartRequired = view.RestartRequired || changed
 		if current.secret {
 			set := !current.value.IsZero()
 			field.Set = &set
+			if forSetup && exists && changed {
+				pendingSet := !pending.value.IsZero()
+				field.PendingSet = &pendingSet
+			}
 		} else {
 			field.Value = publicSettingValue(current.value)
 			if exists && changed {
@@ -221,6 +335,25 @@ func viewSettings(active, saved *Config, readOnly bool) SettingsView {
 			}
 		}
 		view.Fields[path] = field
+	}
+	if forSetup {
+		for path, pending := range savedFields {
+			if _, exists := activeFields[path]; exists {
+				continue
+			}
+			field := describeSetting(pending)
+			if readOnly {
+				field.Reason = "The config file is read-only."
+			}
+			field.Editable = field.Reason == ""
+			if pending.secret {
+				set, pendingSet := false, !pending.value.IsZero()
+				field.Set, field.PendingSet = &set, &pendingSet
+			} else {
+				field.Pending = publicSettingValue(pending.value)
+			}
+			view.Fields[path] = field
+		}
 	}
 	return view
 }
@@ -243,7 +376,7 @@ func settingError(path, problem string) error {
 	return &ValidationError{Err: errors.New(problem)}
 }
 
-func applySettings(file, patch *yaml.Node, path string, fields map[string]setting, edited *bool) error {
+func applySettings(file, patch *yaml.Node, path string, fields map[string]setting, forSetup bool, edited *bool) error {
 	if patch.Kind != yaml.MappingNode || file.Kind != yaml.MappingNode {
 		return settingError(path, "expected a settings object")
 	}
@@ -257,7 +390,7 @@ func applySettings(file, patch *yaml.Node, path string, fields map[string]settin
 			return settingError(nested, "unknown setting")
 		}
 		if path == "" && (key == "providers" || key == "engines") {
-			if err := applyNamedSettings(file, value, key, fields, edited); err != nil {
+			if err := applyNamedSettings(file, value, key, fields, forSetup, edited); err != nil {
 				return err
 			}
 			continue
@@ -287,14 +420,14 @@ func applySettings(file, patch *yaml.Node, path string, fields map[string]settin
 			return settingError(nested, "unknown setting")
 		}
 		saved := ensureMappingValue(file, key, yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"})
-		if err := applySettings(saved, value, nested, fields, edited); err != nil {
+		if err := applySettings(saved, value, nested, fields, forSetup, edited); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func applyNamedSettings(file, patch *yaml.Node, name string, fields map[string]setting, edited *bool) error {
+func applyNamedSettings(file, patch *yaml.Node, name string, fields map[string]setting, forSetup bool, edited *bool) error {
 	if patch.Kind != yaml.SequenceNode {
 		return settingError(name, "expected a list of named settings")
 	}
@@ -331,7 +464,15 @@ func applyNamedSettings(file, patch *yaml.Node, name string, fields map[string]s
 		}
 		path := fieldPath(name, key.Value)
 		if _, exists := fields[path+".name"]; !exists {
-			return settingError(path, "unknown named setting")
+			if !forSetup || name != "providers" {
+				return settingError(path, "unknown named setting")
+			}
+			if !validProviderName(key.Value) {
+				return settingError(name, "provider names must use letters, digits, underscores or hyphens")
+			}
+			walkFields(reflect.ValueOf(defaultProvider(key.Value)), path, func(item field) {
+				fields[item.path] = newSetting(item, "", forSetup)
+			})
 		}
 		if seen[key.Value] {
 			return settingError(path, "repeated named setting")
@@ -349,7 +490,7 @@ func applyNamedSettings(file, patch *yaml.Node, name string, fields map[string]s
 			entry = namedEntry(key.Value)
 			saved.Content = append(saved.Content, entry)
 		}
-		if err := applySettings(entry, item, path, fields, edited); err != nil {
+		if err := applySettings(entry, item, path, fields, forSetup, edited); err != nil {
 			return err
 		}
 	}
@@ -420,14 +561,14 @@ func detachAliases(node *yaml.Node) yaml.Node {
 	return copy
 }
 
-func saveSettings(path string, info fs.FileInfo, original, output []byte) error {
+func saveSettings(path string, info fs.FileInfo, original, output []byte, mode fs.FileMode) error {
 	file, err := os.CreateTemp(filepath.Dir(path), ".nzb-scout-config-*")
 	if err != nil {
 		return err
 	}
 	defer os.Remove(file.Name())
 	_, writeErr := file.Write(output)
-	if err := errors.Join(writeErr, file.Chmod(info.Mode().Perm()), file.Close()); err != nil {
+	if err := errors.Join(writeErr, file.Chmod(mode), file.Close()); err != nil {
 		return err
 	}
 	currentInfo, statErr := os.Lstat(path)

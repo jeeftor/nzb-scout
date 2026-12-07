@@ -64,6 +64,7 @@ type Config struct {
 type Server struct {
 	Listen             string   `yaml:"listen"`
 	BaseURL            string   `yaml:"base_url"`
+	SetupKey           string   `yaml:"setup_key" secret:"true"`
 	TrustedUserHeaders []string `yaml:"trusted_user_headers"`
 }
 

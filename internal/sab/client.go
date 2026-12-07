@@ -222,12 +222,13 @@ func (c *Client) requestURL(query url.Values) string {
 }
 
 type response struct {
-	Status     *bool    `json:"status"`
-	Error      string   `json:"error"`
-	NzoIDs     []string `json:"nzo_ids"`
-	Categories []string `json:"categories"`
-	Queue      *listing `json:"queue"`
-	History    *listing `json:"history"`
+	Status     *bool           `json:"status"`
+	Error      string          `json:"error"`
+	NzoIDs     []string        `json:"nzo_ids"`
+	Categories []string        `json:"categories"`
+	Queue      *listing        `json:"queue"`
+	History    *listing        `json:"history"`
+	Config     json.RawMessage `json:"config"`
 }
 
 func decodeResponse(reader io.Reader) (response, error) {

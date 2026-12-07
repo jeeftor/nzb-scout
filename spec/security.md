@@ -10,6 +10,7 @@
 |---|---|
 | Anyone who reaches the initial API can queue downloads | Limit direct access to a trusted LAN or use an authenticating reverse proxy. |
 | Clients on the LAN can change Settings | Limit access to trusted clients. Deployments with managed config can mount the existing YAML read-only to disable Settings saves. |
+| Connection setup can change credential destinations | Enable setup with a deployment-managed secret key. Require this key for setup views, writes, tests and discovery. Keep the authenticated key in page memory and apply the same-origin check to setup requests. Omit all credential values from responses and logs. |
 | Forged trusted user headers | Trusted user headers affect send attribution only. A proxy issuing these headers strips client-supplied copies, sets the authenticated identity, and keeps the backend port private. |
 | CSRF from another site triggering a send | No CORS. API mutations, including one-shot sends, check supplied `Origin` and `Sec-Fetch-Site` headers. The browser UI checks the original navigation before allowing auto-send. See api.md §Auth. |
 | Credential leakage | Keep SABnzbd API keys and provider credentials out of logs, API responses, history and exported NZBs. Scrub `apikey` query values. Easynews uses an Authorization header. |

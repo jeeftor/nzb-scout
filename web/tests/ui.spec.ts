@@ -207,6 +207,7 @@ test('theme override survives navigation and reload', async ({ page }) => {
 test('settings lock environment fields and save file edits for restart', async ({ page }) => {
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
+  await expect(page.getByRole('region', { name: 'SABnzbd', exact: true }).getByText('API key verified', { exact: true })).toBeVisible();
   const server = page.locator('details').filter({ has: page.getByText('Server', { exact: true }) });
   await server.getByText('Server', { exact: true }).click();
   await expect(server.getByText('Environment', { exact: true })).toBeVisible();
@@ -305,4 +306,115 @@ test('Settings tests an enabled provider and shows why another is disabled', asy
   await page.getByRole('button', { name: 'Test connection to example' }).press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms' })).toBeVisible();
   expect(tested).toBe(true);
+});
+
+test('connection setup saves write-only credentials and imports SABnzbd server details', async ({ page }, testInfo) => {
+  await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const setupKey = 'fixture-setup-key';
+  const fields = {
+    'server.base_url': { value: 'https://nzb.example.net', source: 'env', editable: false, envVar: 'NZBSCOUT_SERVER_BASE_URL' },
+    'sabnzbd.url': { value: 'https://sab.example.net', source: 'env', editable: false, reason: 'Set by the deployment environment.', envVar: 'NZBSCOUT_SABNZBD_URL' },
+    'sabnzbd.api_key': { set: false, source: 'file', editable: true, envVar: 'NZBSCOUT_SABNZBD_API_KEY', envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
+  };
+  const providerFields = {
+    'providers.Provider-East.name': { pending: 'Provider-East', source: 'file', editable: false },
+    'providers.Provider-East.host': { pending: 'east.example.net', source: 'file', editable: true },
+    'providers.Provider-East.port': { pending: 119, source: 'file', editable: true },
+    'providers.Provider-East.tls': { pending: false, source: 'file', editable: true },
+    'providers.Provider-East.connections': { pending: 8, source: 'file', editable: true },
+    'providers.Provider-East.username': { set: false, pendingSet: true, source: 'file', editable: true },
+    'providers.Provider-East.password': { set: false, pendingSet: true, source: 'file', editable: true },
+  };
+  const changes: unknown[] = [];
+  let discoveries = 0;
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields, setupEnabled: true, restartRequired: changes.length > 0,
+  } }));
+  await page.route('**/api/v1/setup**', (route) => {
+    const request = route.request();
+    if (request.headers()['x-nzb-scout-setup-key'] !== setupKey) {
+      return route.fulfill({ status: 401, json: { error: { message: 'Enter the setup key to continue.' } } });
+    }
+    const path = new URL(request.url()).pathname;
+    if (path.endsWith('/sab/test')) {
+      expect(request.method()).toBe('POST');
+      return route.fulfill({ json: { ok: true, latencyMs: 24 } });
+    }
+    if (path.endsWith('/sab/servers')) {
+      if (++discoveries === 1) return route.fulfill({ status: 502, json: { error: { message: 'SABnzbd configuration reads are unavailable.' } } });
+      return route.fulfill({ json: [{ name: 'Provider East', host: 'east.example.net', port: 119, tls: false, connections: 8 }] });
+    }
+    if (request.method() === 'PATCH') changes.push(request.postDataJSON());
+    return route.fulfill({ json: {
+      fields: {
+        ...fields, ...changes.length && { 'sabnzbd.api_key': { ...fields['sabnzbd.api_key'], pendingSet: true } },
+        ...changes.length > 1 && providerFields,
+      },
+      setupEnabled: true, restartRequired: changes.length > 0,
+    } });
+  });
+  await page.goto('/settings');
+  const setup = page.getByRole('region', { name: 'Connection setup' });
+  const key = setup.getByLabel('Setup key', { exact: true });
+  await key.fill('incorrect-fixture-key');
+  await key.press('Enter');
+  await expect(setup.getByRole('alert')).toHaveText('Enter the setup key to continue.');
+  await key.fill(setupKey);
+  await key.press('Enter');
+
+  const sab = setup.getByRole('form', { name: 'Connect SABnzbd' });
+  await expect(sab.getByText('NZBSCOUT_SABNZBD_URL', { exact: true })).toBeVisible();
+  await expect(sab.getByText('sabnzbd.url', { exact: true })).toBeVisible();
+  await expect(sab.getByText('NZBSCOUT_SABNZBD_API_KEY_FILE', { exact: true })).toBeVisible();
+  await expect(sab.getByLabel('SABnzbd URL')).toHaveCount(0);
+  await expect(setup.getByRole('button', { name: 'Lock setup' })).toBeFocused();
+  const apiKey = sab.getByLabel('SABnzbd API key');
+  await expect(apiKey).toHaveValue('');
+  await apiKey.fill('fixture-sab-key');
+  await expect(sab.getByRole('button', { name: 'Test saved connection' })).toBeDisabled();
+  await sab.getByRole('button', { name: 'Save SABnzbd settings' }).press('Enter');
+  await expect(apiKey).toHaveValue('');
+  await expect(sab.getByText('Credential saved for restart')).toBeVisible();
+  await sab.getByRole('button', { name: 'Test saved connection' }).click();
+  await expect(sab.getByRole('status')).toHaveText('SABnzbd API key verified in 24 ms.');
+
+  await setup.getByText('NNTP providers', { exact: true }).click();
+  const discover = setup.getByRole('button', { name: 'Discover servers from SABnzbd' });
+  await discover.click();
+  await expect(setup.getByRole('alert')).toHaveText('SABnzbd configuration reads are unavailable.');
+  await discover.click();
+  await setup.getByLabel('SABnzbd server', { exact: true }).selectOption({ label: 'Provider East (east.example.net)' });
+  const provider = setup.getByRole('form', { name: 'NNTP provider' });
+  await expect(provider.getByLabel('Provider name')).toHaveValue('Provider-East');
+  await expect(provider.getByLabel('NNTP host')).toHaveValue('east.example.net');
+  await expect(provider.getByLabel('Use TLS')).not.toBeChecked();
+  await expect(provider.getByLabel('NNTP password')).toHaveValue('');
+  await provider.getByLabel('NNTP username').fill('fixture-user');
+  await provider.getByLabel('NNTP password').fill('fixture-password');
+  await provider.getByRole('button', { name: 'Save NNTP provider' }).click();
+  await expect(setup.getByText('Connection settings saved. Restart nzb-scout to apply them.')).toBeVisible();
+  await expect(provider.getByLabel('Provider', { exact: true })).toHaveValue('Provider-East');
+  await expect(provider.getByLabel('NNTP password')).toHaveValue('');
+  expect(changes).toEqual([
+    { sabnzbd: { api_key: 'fixture-sab-key' } },
+    { providers: [{ name: 'Provider-East', host: 'east.example.net', port: 119, tls: false, connections: 8, username: 'fixture-user', password: 'fixture-password' }] },
+  ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await page.screenshot({ path: testInfo.outputPath('connection-setup.png'), fullPage: true, animations: 'disabled' });
+  await page.reload();
+  await expect(key).toHaveValue('');
+  await expect(sab).toHaveCount(0);
+});
+
+test('Settings tells you which origin setting to change when a test is rejected', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/engines/nzbindex/test', (route) => route.fulfill({
+    status: 403, json: { error: { message: "Use this app's origin to change application state." } },
+  }));
+  await page.goto('/settings');
+  await expect(page.getByText('NZBSCOUT_SERVER_SETUP_KEY', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Test NZBIndex' }).click();
+  await expect(page.getByText(/NZBSCOUT_SERVER_BASE_URL \(YAML server\.base_url\)/)).toBeVisible();
 });

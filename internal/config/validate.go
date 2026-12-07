@@ -36,7 +36,7 @@ func isHTTPURL(raw string) bool {
 	if port := parsed.Port(); port != "" && (!portInRange(port) || port == "0") {
 		return false
 	}
-	return parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == ""
+	return parsed.User == nil && !parsed.ForceQuery && parsed.RawQuery == "" && !strings.Contains(raw, "#")
 }
 
 func (cfg *Config) validate() error {
@@ -77,14 +77,18 @@ func (cfg *Config) validate() error {
 		providers[name] = provider
 		check(provider.Port >= 1 && provider.Port <= 65535, "provider %q port must be between 1 and 65535", provider.Name)
 		check(provider.Connections > 0, "provider %q connections must be positive", provider.Name)
+		var hint string
+		envPrefix := envName(fieldPath("providers", provider.Name))
 		switch {
 		case strings.TrimSpace(provider.Host) == "":
 			provider.DisabledReason = "missing NNTP host"
+			hint = " Set " + envPrefix + "_HOST to enable it."
 		case provider.Username == "" || provider.Password == "":
 			provider.DisabledReason = "missing NNTP credentials"
+			hint = " Set " + envPrefix + "_USERNAME and " + envPrefix + "_PASSWORD to enable it."
 		}
 		if provider.DisabledReason != "" {
-			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("provider %q disabled: %s", provider.Name, provider.DisabledReason))
+			cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("provider %q disabled: %s.%s", provider.Name, provider.DisabledReason, hint))
 		}
 	}
 	checked := make(map[string]bool)
@@ -102,11 +106,13 @@ func (cfg *Config) validate() error {
 		check(!seen[engine.Name], "duplicate engine name %q", engine.Name)
 		seen[engine.Name] = true
 		check(engine.Timeout > 0, "engine %q timeout must be positive", engine.Name)
+		var hint string
 		switch engine.Name {
 		case "nzbindex", "binsearch", "nzbking":
 		case "easynews":
 			if cfg.Easynews.Username == "" || cfg.Easynews.Password == "" {
 				engine.DisabledReason = "missing Easynews credentials"
+				hint = " Set NZBSCOUT_EASYNEWS_USERNAME and NZBSCOUT_EASYNEWS_PASSWORD to enable it."
 			}
 		case "directsearch":
 			provider := providers[strings.ToLower(engine.Provider)]
@@ -124,7 +130,7 @@ func (cfg *Config) validate() error {
 			if engine.DisabledReason == "" {
 				enabled++
 			} else {
-				cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("engine %q disabled: %s", engine.Name, engine.DisabledReason))
+				cfg.Warnings = append(cfg.Warnings, fmt.Sprintf("engine %q disabled: %s.%s", engine.Name, engine.DisabledReason, hint))
 			}
 		}
 	}
