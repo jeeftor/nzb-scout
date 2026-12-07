@@ -39,6 +39,8 @@ Direct NNTP search first probes article ranges to locate the requested date wind
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.
 
+For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try candidates in engine result order. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads. In M2, NZBIndex is the only available engine.
+
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.
 - Normalization:

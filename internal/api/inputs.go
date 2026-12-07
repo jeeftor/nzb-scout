@@ -1,0 +1,211 @@
+package api
+
+import (
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/search"
+)
+
+type queryInput struct {
+	Header   string   `json:"header"`
+	Title    string   `json:"title"`
+	Password string   `json:"password"`
+	Groups   []string `json:"groups"`
+	Date     string   `json:"date"`
+	Engines  []string `json:"engines"`
+	FirstHit *bool    `json:"firstHit"`
+}
+
+type sendInput struct {
+	Name     string  `json:"name"`
+	Password string  `json:"password"`
+	Category *string `json:"category"`
+	Priority *int    `json:"priority"`
+	Paused   bool    `json:"paused"`
+}
+
+func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendOptions, time.Duration, error) {
+	values, err := url.ParseQuery(raw)
+	if err != nil {
+		return domain.Query{}, nil, 0, invalidQuery("The search query string is invalid.")
+	}
+	input := queryInput{
+		Header: valueOrAlias(values, "header", "h"), Title: valueOrAlias(values, "title", "t"),
+		Password: valueOrAlias(values, "password", "p"), Date: valueOrAlias(values, "date", "d"),
+		Groups: values["group"],
+	}
+	if !values.Has("group") {
+		input.Groups = values["g"]
+	}
+	if engines := values.Get("engines"); engines != "" {
+		input.Engines = strings.Split(engines, ",")
+	}
+	if values.Has("first_hit") {
+		var value bool
+		switch values.Get("first_hit") {
+		case "true":
+			value = true
+		case "false":
+		default:
+			return domain.Query{}, nil, 0, invalidQuery("Set first_hit to true or false.")
+		}
+		input.FirstHit = &value
+	}
+	query, err := input.query(defaultFirstHit)
+	if err != nil {
+		return domain.Query{}, nil, 0, err
+	}
+	wait := 60
+	if values.Has("wait") {
+		wait, err = strconv.Atoi(values.Get("wait"))
+		if err != nil || wait < 0 || wait > 300 {
+			return domain.Query{}, nil, 0, invalidQuery("Set wait to a whole number from 0 to 300 seconds.")
+		}
+	}
+	check, err := flag(values, "check")
+	if err != nil {
+		return domain.Query{}, nil, 0, err
+	}
+	if check {
+		return domain.Query{}, nil, 0, &domain.Problem{Code: "check_unavailable", Message: "Completeness checks are not available in this milestone."}
+	}
+	shouldSend, err := flag(values, "send")
+	if err != nil {
+		return domain.Query{}, nil, 0, err
+	}
+	paused, err := flag(values, "paused")
+	if err != nil {
+		return domain.Query{}, nil, 0, err
+	}
+	transfer := sendInput{Paused: paused}
+	if values.Has("cat") {
+		category := values.Get("cat")
+		transfer.Category = &category
+	}
+	if values.Has("priority") {
+		priority, err := strconv.Atoi(values.Get("priority"))
+		if err != nil {
+			return domain.Query{}, nil, 0, invalidQuery("Choose a valid SABnzbd priority.")
+		}
+		transfer.Priority = &priority
+	}
+	options, err := transfer.options()
+	if err != nil {
+		return domain.Query{}, nil, 0, err
+	}
+	if !shouldSend {
+		return query, nil, time.Duration(wait) * time.Second, nil
+	}
+	return query, &options, time.Duration(wait) * time.Second, nil
+}
+
+func valueOrAlias(values url.Values, name, alias string) string {
+	if values.Has(name) {
+		return values.Get(name)
+	}
+	return values.Get(alias)
+}
+
+func flag(values url.Values, name string) (bool, error) {
+	items := values[name]
+	if len(items) == 0 || (len(items) == 1 && items[0] == "0") {
+		return false, nil
+	}
+	if len(items) == 1 && items[0] == "1" {
+		return true, nil
+	}
+	return false, invalidQuery("Set " + name + " to 0 or 1.")
+}
+
+func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
+	input.Header, input.Title = strings.TrimSpace(input.Header), strings.TrimSpace(input.Title)
+	if input.Header == "" || !validInput(input.Header, 512) {
+		return domain.Query{}, invalidQuery("Enter a valid header up to 512 bytes long.")
+	}
+	if !validInput(input.Title, 512) || !validInput(input.Password, 512) {
+		return domain.Query{}, invalidQuery("Enter a valid title and archive password up to 512 bytes long.")
+	}
+	if !validDate(input.Date) {
+		return domain.Query{}, invalidQuery("Enter a valid post date or omit it.")
+	}
+	if len(input.Groups) > 32 {
+		return domain.Query{}, invalidQuery("Specify at most 32 newsgroups.")
+	}
+	groups := make([]string, 0, len(input.Groups))
+	seen := make(map[string]bool)
+	for _, group := range input.Groups {
+		group = strings.TrimSpace(group)
+		if group == "" || !validInput(group, 255) || strings.ContainsFunc(group, unicode.IsSpace) {
+			return domain.Query{}, invalidQuery("Enter valid newsgroup names.")
+		}
+		if !seen[group] {
+			groups = append(groups, group)
+			seen[group] = true
+		}
+	}
+	for i, name := range input.Engines {
+		name = strings.TrimSpace(name)
+		switch name {
+		case "nzbindex", "binsearch", "nzbking", "easynews", "directsearch":
+			input.Engines[i] = name
+		default:
+			return domain.Query{}, invalidQuery("Select a known search engine.")
+		}
+	}
+	if input.Title == "" {
+		input.Title = input.Header
+	}
+	if input.FirstHit != nil {
+		defaultFirstHit = *input.FirstHit
+	}
+	return domain.Query{
+		Header: input.Header, Title: input.Title, Password: input.Password, Groups: groups,
+		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit,
+	}, nil
+}
+
+func (input sendInput) options() (search.SendOptions, error) {
+	if !validInput(input.Name, 512) || !validInput(input.Password, 512) || (input.Category != nil && !validInput(*input.Category, 128)) {
+		return search.SendOptions{}, invalidQuery("Enter a valid name, password, and category.")
+	}
+	if input.Priority != nil {
+		switch *input.Priority {
+		case -100, -2, -1, 0, 1, 2:
+		default:
+			return search.SendOptions{}, invalidQuery("Choose a valid SABnzbd priority.")
+		}
+	}
+	return search.SendOptions{
+		Name: strings.TrimSpace(input.Name), Password: input.Password, Category: input.Category, Priority: input.Priority, Paused: input.Paused,
+	}, nil
+}
+
+func validInput(value string, max int) bool {
+	return len(value) <= max && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
+}
+
+func validDate(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 32 {
+		return false
+	}
+	for _, layout := range []string{time.DateOnly, time.RFC3339, "02.01.2006"} {
+		if _, err := time.Parse(layout, value); err == nil {
+			return true
+		}
+	}
+	_, err := strconv.ParseUint(value, 10, 32)
+	return err == nil
+}
+
+func invalidQuery(message string) *domain.Problem {
+	return &domain.Problem{Code: "invalid_query", Message: message}
+}

@@ -3,6 +3,8 @@
 !go.sum
 !*.go
 !config.example.yaml
+!api/
+!api/**
 !cmd/
 !cmd/**
 !internal/

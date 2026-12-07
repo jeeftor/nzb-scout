@@ -13,6 +13,6 @@
 | Web | Types check, URL ⇄ form sync, NzblnkPaste, SendDrawer focus trap, lane state rendering | `svelte-check`, Vitest + Testing Library |
 | Visual / a11y | Contrast of every token pair, axe scan of each page in both themes | Playwright + axe against `make dev` in CI |
 | Container | The image boots read-only as an arbitrary UID, the healthcheck passes, and the image is under 25 MB | CI runs with `--read-only --user 12345:12345` and provisions `/config` and `/data` writable by that UID |
-| Live smoke | Real engines with real credentials; sends go to SAB **paused** in a `test` category | `make smoke`, manual only, never in CI |
+| Live smoke | Real engines with real credentials; sends go to SAB **paused** in a `test` category | Run manually on the deployed test host. Never use live credentials or services in GitHub Actions. |
 
 `make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.

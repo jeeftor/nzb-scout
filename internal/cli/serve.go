@@ -14,6 +14,9 @@ import (
 
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/engines"
+	"github.com/jeeftor/nzb-scout/internal/sab"
+	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
 )
 
@@ -44,6 +47,26 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		return fmt.Errorf("open state at %s: %w", cfg.DataDir, err)
 	}
 	defer database.Close()
+	if err := database.RecoverJobs(ctx); err != nil {
+		return fmt.Errorf("recover interrupted jobs: %w", err)
+	}
+	downloader, err := sab.New(cfg.SABnzbd.URL, cfg.SABnzbd.APIKey, cfg.SABnzbd.Timeout)
+	if err != nil {
+		return err
+	}
+	var engine search.Engine
+	engineTimeout := 30 * time.Second
+	for _, item := range cfg.Engines {
+		if item.Name == "nzbindex" && item.Enabled {
+			engine = engines.NewNZBIndex("nzb-scout/" + version)
+			engineTimeout = item.Timeout
+			break
+		}
+	}
+	jobs := search.New(database, engine, downloader, search.Options{
+		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
+		Limit: cfg.Search.Concurrency, Timeout: engineTimeout, Logger: logger,
+	})
 
 	listener, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
@@ -51,10 +74,8 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	}
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
-			SABURL:     cfg.SABnzbd.URL,
-			SABTimeout: cfg.SABnzbd.Timeout,
-			Logger:     logger,
-			Version:    buildInfo(),
+			SABURL: cfg.SABnzbd.URL, SABTimeout: cfg.SABnzbd.Timeout, Logger: logger, Version: buildInfo(),
+			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -64,15 +85,18 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		serveError <- server.Serve(listener)
 	}()
 
+	var serverErr error
 	select {
 	case err := <-serveError:
-		return fmt.Errorf("serve HTTP: %w", err)
+		serverErr = fmt.Errorf("serve HTTP: %w", err)
 	case <-ctx.Done():
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := server.Shutdown(shutdownCtx); err != nil {
-			return fmt.Errorf("shut down HTTP server: %w", errors.Join(err, server.Close()))
-		}
-		return nil
 	}
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	jobShutdown := make(chan error, 1)
+	go func() { jobShutdown <- jobs.Shutdown(shutdownCtx) }()
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		serverErr = errors.Join(serverErr, fmt.Errorf("shut down HTTP server: %w", errors.Join(err, server.Close())))
+	}
+	return errors.Join(serverErr, <-jobShutdown)
 }

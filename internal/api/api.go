@@ -10,16 +10,21 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
 	"github.com/jeeftor/nzb-scout/web"
 )
 
 // Options contains the HTTP server's dependency settings.
 type Options struct {
-	SABURL     string
-	SABTimeout time.Duration
-	Logger     *slog.Logger
-	Version    VersionInfo
+	SABURL             string
+	SABTimeout         time.Duration
+	Logger             *slog.Logger
+	Version            VersionInfo
+	Search             *search.Service
+	BaseURL            string
+	TrustedUserHeaders []string
+	FirstHit           bool
 }
 
 // VersionInfo describes the currently running build.
@@ -88,6 +93,9 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 		w.WriteHeader(statusCode)
 		_ = json.NewEncoder(w).Encode(response)
 	})
+	if opts.Search != nil {
+		mountSearch(mux, database, opts, logger)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		mux.ServeHTTP(w, r)

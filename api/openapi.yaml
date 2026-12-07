@@ -1,0 +1,486 @@
+openapi: 3.0.3
+info:
+  title: nzb-scout API
+  version: '1'
+  description: Search NZBIndex by Usenet header and optionally queue a result in SABnzbd.
+paths:
+  /api/v1/search:
+    get:
+      operationId: searchOnce
+      summary: Search for a header and optionally send the first usable result
+      description: >-
+        Each request starts a separate job. Follow Location after a 202 response.
+        A timeout or client disconnect leaves the job running. Check SABnzbd before
+        repeating a send with an unknown outcome.
+      parameters:
+        - name: header
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: title
+          in: query
+          description: Defaults to the header.
+          schema: {type: string}
+        - name: password
+          in: query
+          description: Optional archive password.
+          schema: {type: string}
+        - name: group
+          in: query
+          style: form
+          explode: true
+          schema: {type: array, items: {type: string}}
+        - name: date
+          in: query
+          schema: {type: string}
+        - name: engines
+          in: query
+          style: form
+          explode: false
+          description: NZBIndex is the available engine in M2.
+          schema: {type: array, items: {type: string}}
+        - name: first_hit
+          in: query
+          schema: {type: boolean}
+        - name: send
+          in: query
+          schema: {type: integer, enum: [0, 1], default: 0}
+        - name: cat
+          in: query
+          description: SABnzbd category override.
+          schema: {type: string}
+        - name: priority
+          in: query
+          schema: {$ref: '#/components/schemas/Priority'}
+        - name: paused
+          in: query
+          schema: {type: integer, enum: [0, 1]}
+        - name: check
+          in: query
+          description: Completeness checks are unavailable in M2.
+          schema: {type: integer, enum: [0], default: 0}
+        - name: wait
+          in: query
+          description: Seconds to wait for the job. Use 0 to return immediately.
+          schema: {type: integer, minimum: 0, maximum: 300, default: 60}
+      responses:
+        '200':
+          description: A result was found and sent if requested.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OneShot'}
+        '202':
+          description: The job is still running.
+          headers:
+            Location: {$ref: '#/components/headers/JobLocation'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OneShot'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404':
+          description: Search completed without a usable result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OneShot'}
+        '409':
+          description: The job was cancelled while the caller was waiting.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OneShot'}
+        '502':
+          description: An upstream error prevented the job from completing.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OneShot'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs:
+    post:
+      operationId: createJob
+      summary: Start a search job
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/QueryInput'}
+      responses:
+        '201':
+          description: Created job.
+          headers:
+            Location: {$ref: '#/components/headers/JobLocation'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: getJob
+      summary: Read a job and its send outcome
+      responses:
+        '200':
+          description: Current job state.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+    delete:
+      operationId: cancelJob
+      summary: Cancel a running job
+      responses:
+        '204': {description: The job was cancelled or is already finished.}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: getResult
+      summary: Read a search result
+      responses:
+        '200':
+          description: Search result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Result'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}/nzb:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: downloadNZB
+      summary: Download the normalized NZB
+      parameters:
+        - name: include_password
+          in: query
+          description: Include the optional archive password in the filename.
+          schema: {type: integer, enum: [0, 1], default: 0}
+      responses:
+        '200':
+          description: NZB attachment.
+          headers:
+            Content-Disposition:
+              description: Attachment filename. The password appears in the filename only on request.
+              schema: {type: string}
+            Cache-Control:
+              schema: {type: string, enum: [no-store]}
+          content:
+            application/x-nzb:
+              schema: {type: string, format: binary}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: The archive password is missing or cannot be represented in the filename.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorReply'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}/send:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: sendResult
+      summary: Queue the result in SABnzbd
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: {type: string}
+                password: {type: string, description: Optional archive password override.}
+                category: {type: string}
+                priority: {$ref: '#/components/schemas/Priority'}
+                paused: {type: boolean}
+      responses:
+        '200':
+          description: SABnzbd accepted the upload.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SendRecord'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/sab/categories:
+    get:
+      operationId: listSABCategories
+      summary: List SABnzbd categories
+      responses:
+        '200':
+          description: Category names.
+          content:
+            application/json:
+              schema: {type: array, items: {type: string}}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/sab/status/{nzoId}:
+    get:
+      operationId: getSABStatus
+      summary: Read the SABnzbd status of a queued or historical job
+      parameters:
+        - name: nzoId
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Status, or unknown if SABnzbd has no matching job.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SABStatus'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/openapi.json:
+    get:
+      operationId: getOpenAPI
+      summary: Read this API contract
+      responses:
+        '200':
+          description: OpenAPI document.
+          content:
+            application/json:
+              schema: {type: object}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /healthz:
+    get:
+      operationId: getLiveness
+      summary: Check HTTP liveness
+      responses:
+        '200':
+          description: The HTTP server is running.
+          content:
+            text/plain:
+              schema: {type: string}
+  /readyz:
+    get:
+      operationId: getReadiness
+      summary: Check SQLite and SABnzbd reachability
+      responses:
+        '200':
+          description: Both readiness checks passed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+        '503':
+          description: At least one readiness check failed.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Readiness'}
+  /version:
+    get:
+      operationId: getVersion
+      summary: Read the running build information
+      responses:
+        '200':
+          description: Runtime build metadata.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, commit, buildDate]
+                properties:
+                  version: {type: string}
+                  commit: {type: string}
+                  buildDate: {type: string}
+components:
+  parameters:
+    ID:
+      name: id
+      in: path
+      required: true
+      schema: {type: string}
+  headers:
+    JobLocation:
+      description: Relative URL for polling the job.
+      required: true
+      schema: {type: string, example: /api/v1/jobs/01ARZ3NDEKTSV4RRFFQ69G5FAV}
+  responses:
+    InvalidRequest:
+      description: Invalid request body or parameters.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    CrossOrigin:
+      description: The request was refused because it came from a different origin.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    NotFound:
+      description: The job or result does not exist.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    Conflict:
+      description: The current job or result state prevents this operation.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    BodyTooLarge:
+      description: The request body exceeds 1 MiB.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    UpstreamError:
+      description: NZBIndex or SABnzbd could not complete the operation.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    Unavailable:
+      description: The service cannot accept the operation with its current configuration or job load.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+    UnexpectedError:
+      description: The operation failed.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
+  schemas:
+    QueryInput:
+      type: object
+      additionalProperties: false
+      required: [header]
+      properties:
+        header: {type: string, minLength: 1}
+        title: {type: string}
+        password: {type: string, description: Optional archive password.}
+        groups: {type: array, items: {type: string}}
+        date: {type: string}
+        engines: {type: array, items: {type: string}}
+        firstHit: {type: boolean}
+    Query:
+      type: object
+      additionalProperties: false
+      required: [header, title, firstHit]
+      properties:
+        header: {type: string}
+        title: {type: string}
+        groups: {type: array, items: {type: string}}
+        date: {type: string}
+        engines: {type: array, items: {type: string}}
+        firstHit: {type: boolean}
+    Result:
+      type: object
+      additionalProperties: false
+      required: [id, jobId, engines, subject, poster, postedAt, size, files, groups, nzbReady]
+      properties:
+        id: {type: string}
+        jobId: {type: string}
+        engines: {type: array, items: {type: string}}
+        subject: {type: string}
+        poster: {type: string}
+        postedAt: {type: string, format: date-time}
+        size: {type: integer, format: int64}
+        files: {type: integer}
+        groups: {type: array, nullable: true, items: {type: string}}
+        complete: {type: number, format: double}
+        nzbReady: {type: boolean}
+    EngineState:
+      type: object
+      required: [status, count, durationMs]
+      properties:
+        status: {type: string, enum: [queued, searching, found, none, error, skipped, disabled]}
+        count: {type: integer}
+        error: {type: string}
+        durationMs: {type: integer, format: int64}
+    Job:
+      type: object
+      required: [id, status, query, engines, results, createdAt]
+      properties:
+        id: {type: string}
+        status: {type: string, enum: [running, done, failed, cancelled]}
+        query: {$ref: '#/components/schemas/Query'}
+        engines:
+          type: object
+          additionalProperties: {$ref: '#/components/schemas/EngineState'}
+        results: {type: array, items: {$ref: '#/components/schemas/Result'}}
+        createdAt: {type: string, format: date-time}
+        finishedAt: {type: string, format: date-time}
+        hit: {$ref: '#/components/schemas/Hit'}
+        send: {$ref: '#/components/schemas/SendOutcome'}
+        error: {$ref: '#/components/schemas/Problem'}
+    Hit:
+      type: object
+      required: [engine, resultId]
+      properties:
+        engine: {type: string}
+        resultId: {type: string}
+    OneShot:
+      type: object
+      required: [job, results]
+      properties:
+        job: {$ref: '#/components/schemas/Job'}
+        results: {type: array, items: {$ref: '#/components/schemas/Result'}}
+        hit: {$ref: '#/components/schemas/Hit'}
+        sent: {$ref: '#/components/schemas/SendRecord'}
+        error: {$ref: '#/components/schemas/Problem'}
+    SendOutcome:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [pending, sending, sent, failed, unknown, skipped]}
+        record: {$ref: '#/components/schemas/SendRecord'}
+        error: {$ref: '#/components/schemas/Problem'}
+    SendRecord:
+      type: object
+      required: [id, resultId, nzoId, category, name, priority, paused, sentAt, status]
+      properties:
+        id: {type: string}
+        resultId: {type: string}
+        nzoId: {type: string}
+        category: {type: string}
+        name: {type: string}
+        user: {type: string}
+        priority: {$ref: '#/components/schemas/Priority'}
+        paused: {type: boolean}
+        sentAt: {type: string, format: date-time}
+        status: {$ref: '#/components/schemas/SABJobState'}
+    SABStatus:
+      type: object
+      required: [status, percent, eta, sizeLeft]
+      properties:
+        status: {$ref: '#/components/schemas/SABJobState'}
+        percent: {type: number, format: double}
+        eta: {type: string}
+        sizeLeft: {type: string}
+    SABJobState:
+      type: string
+      enum: [queued, downloading, paused, completed, failed, unknown]
+    Priority:
+      type: integer
+      enum: [-100, -2, -1, 0, 1, 2]
+    Problem:
+      type: object
+      required: [code, message]
+      properties:
+        code: {type: string}
+        message: {type: string}
+    ErrorReply:
+      type: object
+      required: [error]
+      properties:
+        error: {$ref: '#/components/schemas/Problem'}
+    Readiness:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, enum: [ready, not_ready]}
+        reasons: {type: array, items: {type: string}}

@@ -1,0 +1,90 @@
+// Package domain defines shared search, result, and handoff data.
+package domain
+
+import "time"
+
+// Query specifies a header search. The archive password is private to the job.
+type Query struct {
+	Header   string   `json:"header"`
+	Title    string   `json:"title"`
+	Password string   `json:"-"`
+	Groups   []string `json:"groups,omitempty"`
+	Date     string   `json:"date,omitempty"`
+	Engines  []string `json:"engines,omitempty"`
+	FirstHit bool     `json:"firstHit"`
+}
+
+// Result is an indexer candidate. Its reference and cache hashes are internal.
+type Result struct {
+	ID         string    `json:"id"`
+	JobID      string    `json:"jobId"`
+	Engines    []string  `json:"engines"`
+	Subject    string    `json:"subject"`
+	Poster     string    `json:"poster"`
+	PostedAt   time.Time `json:"postedAt"`
+	Size       int64     `json:"size"`
+	Files      int       `json:"files"`
+	Groups     []string  `json:"groups"`
+	Complete   *float64  `json:"complete,omitempty"`
+	NZBReady   bool      `json:"nzbReady"`
+	Ref        string    `json:"-"`
+	SHA256     string    `json:"-"`
+	MsgsetHash string    `json:"-"`
+}
+
+// EngineState records the status of a single engine in a job.
+type EngineState struct {
+	Status     string `json:"status"`
+	Count      int    `json:"count"`
+	Error      string `json:"error,omitempty"`
+	DurationMs int64  `json:"durationMs"`
+}
+
+// Job tracks the search and any one-shot send.
+type Job struct {
+	ID         string                 `json:"id"`
+	Status     string                 `json:"status"`
+	Query      Query                  `json:"query"`
+	Engines    map[string]EngineState `json:"engines"`
+	Results    []Result               `json:"results"`
+	CreatedAt  time.Time              `json:"createdAt"`
+	FinishedAt *time.Time             `json:"finishedAt,omitempty"`
+	Hit        *Hit                   `json:"hit,omitempty"`
+	Send       *SendOutcome           `json:"send,omitempty"`
+	Error      *Problem               `json:"error,omitempty"`
+}
+
+// Problem is safe to return to API clients.
+type Problem struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (p *Problem) Error() string { return p.Message }
+
+// Hit identifies the selected result from a one-shot search.
+type Hit struct {
+	Engine   string `json:"engine"`
+	ResultID string `json:"resultId"`
+}
+
+// SendOutcome records the state of a one-shot SABnzbd upload.
+type SendOutcome struct {
+	Status string      `json:"status"`
+	Record *SendRecord `json:"record,omitempty"`
+	Error  *Problem    `json:"error,omitempty"`
+}
+
+// SendRecord records a confirmed submission to SABnzbd.
+type SendRecord struct {
+	ID       string    `json:"id"`
+	ResultID string    `json:"resultId"`
+	NzoID    string    `json:"nzoId"`
+	Category string    `json:"category"`
+	Name     string    `json:"name"`
+	User     string    `json:"user,omitempty"`
+	Priority int       `json:"priority"`
+	Paused   bool      `json:"paused"`
+	SentAt   time.Time `json:"sentAt"`
+	Status   string    `json:"status"`
+}
