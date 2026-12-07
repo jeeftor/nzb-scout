@@ -11,17 +11,17 @@
   - A file that exists but can't be parsed is fatal.
 - **Mounts:** mount the config directory at `/config` and application state at `/data`. A writable config directory is required to create or edit the file. An existing read-only config can be used with managed settings. Supply credentials through env or `_FILE` where possible.
 - **Secrets:** each secret value can come from a file instead, through `<VAR>_FILE`. The file's contents are trimmed. If both are set, `_FILE` wins.
-- **Strict parsing:** `yaml.v3` with `KnownFields(true)`. An unknown key is fatal, and the error gives the line and column.
+- **Strict parsing:** validate YAML nodes against the config schema. Unknown and duplicate keys are fatal and reported with their line and column.
 - **Semantic validation:**
   - Runs after merging.
   - Checks: URLs parse, ports are in range, durations parse, engine and provider names are unique and known, `directsearch.provider` exists, and `check.providers` exist.
   - All problems are reported together, then the process exits with code `2`.
 - **Missing credentials:** they disable the dependent engine or provider, with a WARN and a `disabledReason`. That's fatal only if no engine is left enabled.
 - **Reload:** a saved config change takes effect on restart. Settings and the config API distinguish active values from saved changes awaiting restart.
-- **Implementation:** hand-written. Load defaults, decode the file over them, then apply the env overlay by walking struct tags. No viper or koanf.
+- **Implementation:** Cobra handles the CLI. Viper reads the environment overrides. The config loader validates YAML, applies named overrides and records each value's source.
 
 ## Schema
-`config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:
+`internal/config/config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:
 ```yaml
 server:
   listen: ":8080"

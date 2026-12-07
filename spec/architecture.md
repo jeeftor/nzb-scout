@@ -22,7 +22,7 @@ Scripts / bookmarklets ──HTTP────┤
   - `github.com/Tensai75/nntp` — STAT checks
   - `github.com/PuerkitoBio/goquery` — HTML scrapers
   - `modernc.org/sqlite` — pure-Go SQLite, so the build needs no cgo
-  - `gopkg.in/yaml.v3` — config
+  - Cobra, Viper and YAML v3 — CLI and configuration
 - **Licensing:** the project is MIT. The search adapters and SABnzbd handoff are ported from nzb-monkey-go. Its copyright and MIT license are preserved in `NOTICE` and included with distributions containing the ported code.
 
 ## Repository layout
@@ -32,16 +32,16 @@ nzb-scout/
 ├─ spec/                        # this specification
 ├─ Makefile                     # dev, test, lint, build, docker, smoke
 ├─ Dockerfile                   # node → go → scratch (container.md)
-├─ config.example.yaml          # embedded; `nzb-scout config example`
 ├─ compose.example.yaml         # minimal standalone deploy
 ├─ .github/workflows/
 │   ├─ ci.yml                   # go test/vet, golangci-lint, web check+build
 │   └─ release.yml              # multi-arch image → ghcr.io/<owner>/nzb-scout
 ├─ go.mod
+├─ main.go                      # root entry point for `go run main.go`
 ├─ cmd/nzb-scout/main.go        # → internal/cli
 ├─ internal/
 │   ├─ cli/                     # serve | healthcheck | config … | version
-│   ├─ config/                  # defaults → YAML → env/_FILE overlay, validate, redact
+│   ├─ config/                  # embedded config.example.yaml, config loading, validation and redaction
 │   ├─ domain/                  # Query, Result, Job, CheckReport, SendRecord
 │   ├─ nzblnk/                  # parse/format nzblnk://
 │   ├─ engines/                 # Engine interface, registry, one file per engine, testdata/

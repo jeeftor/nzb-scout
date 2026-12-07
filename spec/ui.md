@@ -178,6 +178,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Pages
 - **History:** a table of past jobs with columns header (mono), title, when, outcome ("Found by Easynews", "Nothing found", "Failed"), and sends with their pills. A search box filters by header or title. Row actions: **Open** (goes to `/jobs/:id`) and **Search again**. Empty: "No searches yet. Searches you run show up here."
 - **Settings:** shows the effective configuration and lets you edit YAML-backed, non-secret fields. Each field shows its source. Environment and flag overrides are locked and labeled. Credentials show whether they are set. After saving, show which changes are pending restart and keep the active values visible until restart.
+  - **Build information:** the footer shows the version, commit and build date from `GET /version`. The M1 placeholder already shows the version in its footer.
   - **Engines:** order, on/off with `disabledReason`, health (last success, median time), and **Test** buttons.
   - **Providers:** host, connections, **Test connection**.
   - **SABnzbd:** URL, reachable yes/no, categories.

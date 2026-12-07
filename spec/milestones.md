@@ -4,7 +4,7 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | # | Scope | Acceptance |
 |---|---|---|
-| M1 | **Skeleton:** go module, the full config system and CLI (config.md), slog, store and migrations, `/healthz`, `/readyz`, an embedded placeholder page, scratch Dockerfile, CI | `make test` is green; the image is under 25 MB and passes the read-only, random-UID run; `config print` redacts secrets and shows each value's source; an unknown key fails with its line number |
+| M1 | **Skeleton:** go module, the full config system and CLI (config.md), slog, store and migrations, `/healthz`, `/readyz`, `/version`, an embedded placeholder page, scratch Dockerfile, CI | `make test` is green; the image is under 25 MB and passes the read-only, random-UID run; `config print` redacts secrets and shows each value's source; an unknown key fails with its line number; build version matches in the CLI, API and placeholder footer |
 | M2 | **NZBIndex + SABnzbd, end to end, API only:** jobs, results, NZB fetch and normalize, send, `/api/v1/search` one-shot with a pass-through authentication hook | A one-shot request with `header=<known>&send=1&paused=1&cat=test` and no API credentials lands a paused job in SAB with the right name, category and password |
 | M3 | **Easynews engine + NZBLNK** | Fixture tests pass; a live Easynews search returns an NZB that SAB accepts; `POST /jobs {nzblnk}` works |
 | M4 | **SSE, history, dedupe** | The event stream shows the full engine lifecycle; first-hit cancellation is visible; history survives a restart; an interrupted job shows as failed |

@@ -1,0 +1,14 @@
+**
+!go.mod
+!go.sum
+!*.go
+!config.example.yaml
+!cmd/
+!cmd/**
+!internal/
+!internal/**
+!web/
+!web/**
+web/node_modules/
+!LICENSE
+!NOTICE
