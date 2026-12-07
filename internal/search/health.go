@@ -76,9 +76,14 @@ func (s *Service) TestEngine(ctx context.Context, name string) (EngineTest, erro
 	probeCtx, cancel := context.WithTimeout(ctx, registration.Timeout)
 	defer cancel()
 	started := time.Now()
-	err := registration.Engine.Validate(query)
-	if err == nil {
-		_, err = registration.Engine.Search(probeCtx, query, func(int64, int64) {})
+	var err error
+	if diagnostic, ok := registration.Engine.(interface{ Test(context.Context) error }); ok {
+		err = diagnostic.Test(probeCtx)
+	} else {
+		err = registration.Engine.Validate(query)
+		if err == nil {
+			_, err = registration.Engine.Search(probeCtx, query, func(int64, int64) {})
+		}
 	}
 	result := EngineTest{OK: err == nil && probeCtx.Err() == nil, LatencyMs: time.Since(started).Milliseconds()}
 	if !result.OK {

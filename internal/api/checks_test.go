@@ -1,0 +1,141 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
+	"github.com/jeeftor/nzb-scout/internal/search"
+	"github.com/jeeftor/nzb-scout/internal/store"
+)
+
+func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	go func() {
+		for {
+			connection, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			go replyToCheckFixture(connection)
+		}
+	}()
+	provider := config.Provider{
+		Name: "fixture", Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port,
+		Username: "fixture-user", Password: "fixture-pass", Connections: 2,
+	}
+	providers := map[string]*nntp.Provider{provider.Name: nntp.New(provider)}
+	dir := t.TempDir()
+	database, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	logger := slog.New(slog.DiscardHandler)
+	index := &fixtureIndex{results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
+	service := search.New(database, []search.Registration{{Engine: index, Timeout: time.Second}}, nil, search.Options{
+		DataDir: dir, Limit: 2, Logger: logger, CheckProviders: providers,
+		Check: config.Check{Providers: []string{provider.Name}, SampleMin: 1},
+	})
+	defer func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := service.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	handler := NewHandler(database, Options{
+		Logger: logger, Search: service, FirstHit: true, Providers: providers,
+		Config: &config.Config{Providers: []config.Provider{provider}},
+	})
+
+	providerPath := "/api/v1/providers/fixture/test"
+	probe := requestAPI(handler, http.MethodPost, providerPath, "")
+	var probeResult search.EngineTest
+	if err := json.Unmarshal(probe.Body.Bytes(), &probeResult); err != nil || probe.Code != http.StatusOK || !probeResult.OK {
+		t.Fatalf("provider test returned %d: %s (%v)", probe.Code, probe.Body, err)
+	}
+	checkContract(t, http.MethodPost, providerPath, probe)
+
+	path := "/api/v1/search?header=fixture&check=1&wait=3"
+	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)
+	blockedRequest.Header.Set("Sec-Fetch-Site", "cross-site")
+	blocked := httptest.NewRecorder()
+	handler.ServeHTTP(blocked, blockedRequest)
+	if blocked.Code != http.StatusForbidden || index.calls.Load() != 0 {
+		t.Fatal("cross-site completeness request was not rejected before searching")
+	}
+	run := requestAPI(handler, http.MethodGet, path, "")
+	var result oneShotResponse
+	if err := json.Unmarshal(run.Body.Bytes(), &result); err != nil || run.Code != http.StatusOK || result.Check == nil || result.Hit == nil {
+		t.Fatalf("one-shot returned %d: %s (%v)", run.Code, run.Body, err)
+	}
+	checkContract(t, http.MethodGet, path, run)
+	if got := result.Check; got.Status != "done" || got.Full || len(got.Providers) != 1 || got.Providers[0].Present != 1 {
+		t.Fatalf("unexpected sample report: %+v", got)
+	}
+	checkPath := "/api/v1/results/" + result.Hit.ResultID + "/check"
+	full := requestAPI(handler, http.MethodPost, checkPath, `{"full":true}`)
+	if full.Code != http.StatusAccepted || full.Header().Get("Location") != checkPath {
+		t.Fatalf("full check returned %d: %s", full.Code, full.Body)
+	}
+	checkContract(t, http.MethodPost, checkPath, full)
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		latest := requestAPI(handler, http.MethodGet, checkPath, "")
+		var report domain.CheckReport
+		if err := json.Unmarshal(latest.Body.Bytes(), &report); err != nil || latest.Code != http.StatusOK || !report.Full || report.ID == result.Check.ID {
+			t.Fatalf("latest check returned %d: %s (%v)", latest.Code, latest.Body, err)
+		}
+		if report.Status != "running" {
+			if report.Status != "done" || len(report.Providers) != 1 || report.Providers[0].Percent == nil || *report.Providers[0].Percent != 100 {
+				t.Fatalf("unexpected full report: %+v", report)
+			}
+			checkContract(t, http.MethodGet, checkPath, latest)
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("full check did not finish")
+}
+
+func replyToCheckFixture(connection net.Conn) {
+	defer connection.Close()
+	_ = connection.SetDeadline(time.Now().Add(4 * time.Second))
+	_, _ = io.WriteString(connection, "200 NNTP fixture\r\n")
+	commands := bufio.NewScanner(connection)
+	for commands.Scan() {
+		var response string
+		switch commands.Text() {
+		case "AUTHINFO USER fixture-user":
+			response = "381 password required"
+		case "AUTHINFO PASS fixture-pass":
+			response = "281 authenticated"
+		case "STAT <fixture@example.test>":
+			response = "223 1 <fixture@example.test>"
+		case "QUIT":
+			_, _ = io.WriteString(connection, "205 closing\r\n")
+			return
+		default:
+			response = "500 unknown fixture command"
+		}
+		if _, err := fmt.Fprintf(connection, "%s\r\n", response); err != nil {
+			return
+		}
+	}
+}

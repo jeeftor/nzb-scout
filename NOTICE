@@ -3,8 +3,12 @@ nzb-scout third-party notice
 nzb-monkey-go by Tensai75
 https://github.com/Tensai75/nzb-monkey-go
 
-The search adapters and SABnzbd handoff are planned ports from this project.
-The original copyright notice and license follow.
+The search adapters and SABnzbd handoff include ports from this project.
+Direct search uses the nzbparser and subjectparser Go modules by Tensai75.
+https://github.com/Tensai75/nzbparser
+https://github.com/Tensai75/subjectparser
+
+These projects share the following copyright notice and license.
 
 MIT License
 

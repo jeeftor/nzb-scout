@@ -19,12 +19,18 @@ type Engine interface {
 | `easynews` | `GET https://members.easynews.com/2.0/search/solr-search/?fly=2&pby=1000&pno=1&sS=0&st=adv&safeO=0&sb=1&s1=dtime&s1d=-&s2=nsubject&s2d=%2B&s3=nrfile&s3d=%2B&gps=<header>` with Basic auth | multipart `POST /2.0/api/dl-nzb`: `autoNZB=1`, plus per item a key `<i>&sig=<sig>` with value `<id>\|b64(name):b64(ext)` | Keep only items that share the first non-empty set ID (`data[].19`). Fields: `0` id, `7` poster, `10` name, `11` ext. Ported from nzb-monkey-go `easynews.go`. |
 | `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. |
 | `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | All CSS selectors live in one table at the top of the file, covered by a fixture test. |
-| `nzbking` | HTML scrape (port) | port | Disabled by default. |
-| `directsearch` | `nntpDirectSearch`: BoundariesScanner over `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then MessageScanner(header), for each group in order | Built from the matched overview records with nzbparser | Requires Groups and Date. Uses the provider named in config. Reports progress. |
+| `nzbking` | `GET https://www.nzbking.com/?q=<header>`, HTML parsed with goquery | `GET https://www.nzbking.com/nzb:<id>/` | Disabled by default. |
+| `directsearch` | Probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires Groups and Date. Uses the provider named in config. Reports progress. |
 
 Engines with missing credentials report `disabled`, and the UI says why (see ui.md).
 
 Direct NNTP search first probes article ranges to locate the requested date window. It then streams overview metadata for that range in batches and matches subjects locally. It builds NZBs from the matching message IDs without fetching article bodies. The persistent NZB cache stores generated NZBs. Direct search keeps no persistent cache of overview records, so a new scan fetches those records again.
+
+The boundary probe assumes article numbers are approximately chronological, then filters exact post dates during the scan. Each group has a budget of 256 boundary probes, each covering at most 64 article positions or the configured batch size, whichever is smaller. Exhausting that budget reports an error. During the scan, progress counts positions visited across the selected windows, including gaps in article numbers.
+
+Overview rows without usable dates or message IDs are skipped. Unavailable byte counts are treated as unknown. Invalid article numbering or truncated overview responses fail the scan.
+
+Both direct search and completeness use the same context-aware NNTP transport with verified TLS when configured. The provider connection limit applies across searches, checks, and connection tests. A failed connection or unexpected protocol response is an error. For completeness, `223` counts as present and `430` counts as missing.
 
 ## NZBLNK
 - Accept `nzblnk:?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` and the `nzblnk://?` form. The header is required and the title defaults to it. Repeated `g` values retain their order. Unknown params are ignored.
@@ -39,7 +45,7 @@ Direct NNTP search first probes article ranges to locate the requested date wind
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.
 
-For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try candidates in engine result order. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads. M3 tries NZBIndex first and Easynews next when enabled and configured.
+For a one-shot send, a usable hit must fetch and normalize into a valid NZB. In first-hit mode try engines in completion order within the current stage, and try their candidates in the order returned. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads.
 
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.
@@ -54,6 +60,6 @@ For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try
 
 ## Completeness check
 - `STAT <message-id>` is sent to each provider in `check.providers`, over a pool with at most `providers[].connections` connections.
-- **Sample (default):** every segment of every `.par2` index file, plus `max(sample_min, sample_pct%)` of the remaining segments, spread evenly. **Full:** every segment.
-- **Output:** a CheckReport with a percentage per provider. Progress is reported over SSE.
+- **Sample (default):** every segment of every `.par2` index file, plus `max(sample_min, sample_pct%)` of the remaining segments, rounded up and spread evenly. **Full:** every segment. Both modes check each unique message ID once per provider.
+- **Output:** a CheckReport with a percentage per successful provider. Progress is reported over SSE and the latest report is saved. A check times out after 30 minutes. A timed-out provider row reports its progress and error.
 - **Thresholds,** used by the UI: ≥ 99.5% complete, ≥ 90% degraded, lower is incomplete.

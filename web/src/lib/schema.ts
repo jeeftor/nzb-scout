@@ -169,6 +169,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test a configured NNTP connection */
+        post: operations["testProvider"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -201,6 +218,26 @@ export interface paths {
         get: operations["downloadNZB"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{id}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** Read the latest completeness report for the result */
+        get: operations["latestCheck"];
+        put?: never;
+        /** Sample or check every article on the selected providers */
+        post: operations["startCheck"];
         delete?: never;
         options?: never;
         head?: never;
@@ -419,6 +456,24 @@ export interface components {
             name: string;
             host: string;
             connections: number;
+            disabledReason?: string;
+        };
+        CheckReport: {
+            id: string;
+            resultId: string;
+            full: boolean;
+            /** @enum {string} */
+            status: "running" | "done" | "failed";
+            providers: components["schemas"]["ProviderCheck"][];
+        };
+        ProviderCheck: {
+            provider: string;
+            checked: number;
+            present: number;
+            total: number;
+            done: boolean;
+            percent?: number;
+            error?: string;
         };
         Job: {
             id: string;
@@ -454,6 +509,7 @@ export interface components {
             job: components["schemas"]["Job"];
             results: components["schemas"]["Result"][];
             hit?: components["schemas"]["Hit"];
+            check?: components["schemas"]["CheckReport"];
             sent?: components["schemas"]["SendRecord"];
             error?: components["schemas"]["Problem"];
         };
@@ -596,7 +652,7 @@ export interface operations {
                 password?: string;
                 group?: string[];
                 date?: string;
-                /** @description Eligible engines run in stage order, beginning with NZBIndex and then Easynews. */
+                /** @description Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP. */
                 engines?: string[];
                 first_hit?: boolean;
                 send?: 0 | 1;
@@ -604,8 +660,8 @@ export interface operations {
                 cat?: string;
                 priority?: components["schemas"]["Priority"];
                 paused?: 0 | 1;
-                /** @description Completeness checks start in M6. */
-                check?: 0;
+                /** @description Set to 1 to sample article availability on the selected result. The report is advisory. */
+                check?: 0 | 1;
                 /** @description Seconds to wait for the job. Use 0 to return immediately. */
                 wait?: number;
             };
@@ -930,6 +986,32 @@ export interface operations {
             default: components["responses"]["UnexpectedError"];
         };
     };
+    testProvider: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Outcome and latency of the test. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineTest"];
+                };
+            };
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
     getResult: {
         parameters: {
             query?: never;
@@ -992,6 +1074,80 @@ export interface operations {
                 };
             };
             502: components["responses"]["UpstreamError"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    latestCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current or finished check. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CheckReport"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    startCheck: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @default false */
+                    full?: boolean;
+                    /** @description Defaults to the configured check providers. */
+                    providers?: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Check accepted or already running with these options. */
+            202: {
+                headers: {
+                    /** @description URL for the latest report on this result. */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        checkId: string;
+                    };
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description A check with different options is in progress for this result. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
+            413: components["responses"]["BodyTooLarge"];
+            503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
         };
     };

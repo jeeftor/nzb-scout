@@ -11,6 +11,7 @@
   type Version = paths['/version']['get']['responses'][200]['content']['application/json']
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
+  type TestTarget = 'engines' | 'providers'
 
   const sourceLabels: Record<string, string> = {
     default: 'Default', file: 'Config file', env: 'Environment', 'env-file': 'Environment file', flag: 'Command-line flag',
@@ -36,7 +37,7 @@
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
-  let testState = $state<Record<string, TestState>>({})
+  let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
   let origin = $state('')
 
@@ -153,15 +154,15 @@
     }
   }
 
-  async function testEngine(engine: Engine) {
-    testState[engine.name] = { running: true, text: 'Testing…', failed: false }
+  async function testConnection(target: TestTarget, name: string) {
+    testState[target][name] = { running: true, text: 'Testing…', failed: false }
     try {
-      const reply = await post<EngineTest>(`/api/v1/engines/${encodeURIComponent(engine.name)}/test`, {})
-      testState[engine.name] = {
+      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, {})
+      testState[target][name] = {
         running: false, text: reply.ok ? `Connected in ${reply.latencyMs} ms` : (reply.error ?? 'Connection failed'), failed: !reply.ok,
       }
     } catch (error) {
-      testState[engine.name] = { running: false, text: error instanceof Error ? error.message : 'Connection failed', failed: true }
+      testState[target][name] = { running: false, text: error instanceof Error ? error.message : 'Connection failed', failed: true }
     }
   }
 
@@ -226,10 +227,10 @@
             {/if}
           </div>
           {#if engine.enabled && !engine.disabledReason}
-            <button type="button" class="button-ghost" disabled={testState[engine.name]?.running} onclick={() => testEngine(engine)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
+            <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
           {/if}
-          {#if testState[engine.name]}
-            <p role="status" class="engine-test" class:failed={testState[engine.name].failed}>{testState[engine.name].text}</p>
+          {#if testState.engines[engine.name]}
+            <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}>{testState.engines[engine.name].text}</p>
           {/if}
         </li>
       {/each}
@@ -244,7 +245,19 @@
   {#if providers?.length}
     <ul class="summary-list">
       {#each providers as provider (provider.name)}
-        <li class="provider-row"><strong>{provider.name}</strong><span class="mono">{provider.host}</span><span class="muted">{provider.connections} connections</span></li>
+        <li class="provider-row">
+          <div>
+            <strong>{provider.name}</strong><span class="mono">{provider.host}</span>
+            <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}</p>
+            {#if provider.disabledReason}<p class="muted">{provider.disabledReason}</p>{/if}
+          </div>
+          {#if !provider.disabledReason}
+            <button type="button" class="button-ghost" disabled={testState.providers[provider.name]?.running} onclick={() => testConnection('providers', provider.name)} aria-label={`Test connection to ${provider.name}`}>Test connection</button>
+          {/if}
+          {#if testState.providers[provider.name]}
+            <p role="status" class="connection-test" class:failed={testState.providers[provider.name].failed}>{testState.providers[provider.name].text}</p>
+          {/if}
+        </li>
       {/each}
     </ul>
   {:else}
@@ -362,12 +375,10 @@
   section { margin-block: 24px; }
   section > h2 { margin-bottom: 8px; }
   .summary-list { border-block-start: 1px solid var(--line); list-style: none; margin: 0; padding: 0; }
-  .engine-row, .provider-row { display: grid; gap: 4px 16px; border-bottom: 1px solid var(--line); padding-block: 8px; align-items: center; }
-  .engine-row { grid-template-columns: minmax(0, 1fr) auto; }
-  .engine-row strong { margin-right: 8px; }
-  .engine-row p { margin: 4px 0 0; }
-  .engine-test { grid-column: 1 / -1; }
-  .provider-row { grid-template-columns: minmax(4rem, 1fr) minmax(0, 2fr) auto; overflow-wrap: anywhere; }
+  .engine-row, .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; border-bottom: 1px solid var(--line); padding-block: 8px; align-items: center; overflow-wrap: anywhere; }
+  .summary-list strong { margin-right: 8px; }
+  .summary-list p { margin: 4px 0 0; }
+  .connection-test { grid-column: 1 / -1; }
   .connection-info { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 4px 16px; margin: 0; }
   .connection-info dd { margin: 0; overflow-wrap: anywhere; }
   .connection-info dt { color: var(--lichen); }
@@ -393,7 +404,5 @@
     summary { min-height: 44px; }
     .config-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
     .config-row:has(input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
-    .provider-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-    .provider-row span:last-child { grid-column: 1 / -1; }
   }
 </style>

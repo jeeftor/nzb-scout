@@ -1,0 +1,37 @@
+<!doctype html>
+<title>Binsearch -- Usenet search engine</title>
+<a href="/details/outsider">An unrelated link</a>
+<form action="/nzb" method="get">
+  <table class="result-table">
+    <tr><th>#</th><th></th><th>Subject</th><th>Age</th></tr>
+    <tr>
+      <td>1.</td>
+      <td><input type="checkbox" name="fixture-1"></td>
+      <td>
+        <div>
+          <a href="/details/fixture-1">Sample &amp; chapter</a>
+          <div>
+            <span>1.5MB</span>
+            <span><a href="/search?poster=test">Example poster</a></span>
+            <span><a href="/search?group=alt.binaries.example">alt.binaries.example</a></span>
+          </div>
+        </div>
+      </td>
+      <td>4 months</td>
+    </tr>
+    <tr><td colspan="4"><a href="/details/fixture-1">Repeated link</a></td></tr>
+    <tr><td colspan="4"><a href="https://example.invalid/details/unsafe">Untrusted origin</a></td></tr>
+    <tr><td colspan="4"><a href="/details/%2funsafe">Encoded separator</a></td></tr>
+  </table>
+</form>
+<form name="r">
+  <table id="r2">
+    <tr>
+      <td>2.</td>
+      <td><input type="checkbox" name="fixture-2"></td>
+      <td><span class="s">Legacy result</span> <span class="d">size: 3 KB</span></td>
+      <td><a href="/browse.php?bg=alt.binaries.test">alt.binaries.test</a></td>
+      <td>7d</td>
+    </tr>
+  </table>
+</form>

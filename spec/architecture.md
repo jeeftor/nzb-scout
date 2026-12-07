@@ -17,9 +17,8 @@ Scripts / bookmarklets ──HTTP────┤
 - **Runtime:** Go 1.25, with `net/http` and the Go 1.22+ pattern router (no web framework).
 - **UI:** Vite + Svelte 5 + TypeScript, built to `web/dist` and embedded with `go:embed`. The UI uses the same HTTP API as scripts, with SSE for live updates. There is no Node at runtime.
 - **Libraries:**
-  - `github.com/Tensai75/nntpDirectSearch` — direct search
+  - `github.com/Tensai75/subjectparser` — yEnc subject parsing for direct search
   - `github.com/Tensai75/nzbparser` — NZB parse/write
-  - `github.com/Tensai75/nntp` — STAT checks
   - `github.com/PuerkitoBio/goquery` — HTML scrapers
   - `modernc.org/sqlite` — pure-Go SQLite, so the build needs no cgo
   - Cobra, Viper and YAML v3 — CLI and configuration
@@ -45,10 +44,9 @@ nzb-scout/
 │   ├─ domain/                  # Query, Result, Job, CheckReport, SendRecord
 │   ├─ nzblnk/                  # parse/format nzblnk://
 │   ├─ engines/                 # Engine interface, registry, one file per engine, testdata/
-│   ├─ search/                  # job runner, fan-out, event bus
+│   ├─ search/                  # search and completeness jobs, fan-out, event bus
 │   ├─ nzb/                     # normalize, merge, meta injection, hashing
-│   ├─ nntp/                    # provider connection pools
-│   ├─ check/                   # completeness checker
+│   ├─ nntp/                    # bounded provider connections and NNTP commands
 │   ├─ sab/                     # SABnzbd client
 │   ├─ store/                   # SQLite schema, migrations, queries
 │   └─ api/                     # handlers, SSE, entry points, SPA serving
@@ -97,7 +95,6 @@ type EngineState struct {
   Count      int
   Error      string
   DurationMs int64
-  Progress   *struct{ Scanned, Total int64 } // directsearch only
 }
 
 type Job struct {
@@ -111,9 +108,10 @@ type Job struct {
 }
 
 type CheckReport struct {
-  ResultID  string
-  Sampled   bool
-  Providers []struct{ Name string; Checked, Present int; Percent float64; DurationMs int64 }
+  ID, ResultID string
+  Full         bool
+  Status       string // running|done|failed
+  Providers    []ProviderCheck
 }
 
 type SendRecord struct {
@@ -130,10 +128,11 @@ type SendRecord struct {
 - **Tables:**
   - `jobs(id, query_json, status, engines_json, created_at, finished_at, outcome_json)`
   - `results(id, job_id, engines_json, subject, poster, posted_at, size, files, groups_json, ref_json, nzb_sha256, msgset_hash, complete, position, canonical_id, cache_sequence)`
-  - `checks(id, result_id, provider, checked, present, sampled, created_at)`
+  - `check_reports(result_id, id, report_json)` stores the latest check per result. The unused `checks` table from the initial schema is preserved for existing databases.
   - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status)`
 - **Migrations:** embedded, and versioned with `PRAGMA user_version`.
 - **Archive passwords:** save the search password in `query_json` for resend and export. Job, history and SSE payloads omit it.
 - **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`. Cached NZBs may contain archive password metadata. Startup prunes expired finished jobs and deletes their cached files when no remaining result references them.
 - **Running jobs:** the in-memory state is authoritative while a job runs. It's written through to SQLite on each state change, so a restart marks interrupted jobs as `failed` with the error "interrupted by restart".
+- **Running checks:** save the latest report before streaming a progress event. A restart marks interrupted checks as `failed` and keeps completed provider rows.
 - **One-shot sends:** persist the chosen result and `sending` state before uploading. Commit confirmed send records and the terminal job outcome together. A restart marks an interrupted `sending` outcome `unknown` and keeps the job available for polling.

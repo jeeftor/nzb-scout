@@ -4,7 +4,7 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: M5 web UI candidate.** Search NZBIndex and Easynews, send NZBs to SABnzbd, and view history and Settings in the browser. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
+> **Status: M6 search and completeness candidate.** Search public indexers, Easynews, and direct NNTP, check result availability by provider, and send NZBs to SABnzbd. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
 
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
@@ -28,7 +28,7 @@ bin/nzb-scout --config ./config/config.yaml config print
 bin/nzb-scout --config ./config/config.yaml serve
 ```
 
-Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. Use `GET /version` or `nzb-scout version` for build information. The placeholder page shows the build version in its footer.
+Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. Use `GET /version` or `nzb-scout version` for build information. The browser footer also shows the build version.
 
 ## M2 external acceptance
 
@@ -59,6 +59,10 @@ curl -i 'http://127.0.0.1:8080/api/v1/jobs' \
 
 Append `/events` to the job's `Location` URL and use `curl -N` to read the live stream. It starts with a snapshot and stays open after search completion for later sends. Use `/api/v1/history` for persisted jobs and sends. Pass `limit`, `q`, and the returned `nextCursor` to page through filtered history.
 
+## M6 external acceptance
+
+On the deployed host, configure an NNTP provider and use **Test connection** in Settings. In Search, enter a known post header, its newsgroup, and its post date. Select **Direct search** under More options and confirm the sweep reports progress and returns the post. Download the generated NZB, then run a sample and a full check and review the percentage for each selected provider. NZBKing is off by default. Verify it separately with a known header when the service is available.
+
 ## License and credits
 
-nzb-scout is released under the [MIT License](LICENSE). The backend design calls for porting the search adapters and SABnzbd handoff from [nzb-monkey-go](https://github.com/Tensai75/nzb-monkey-go) by Tensai75 and importing its reusable NNTP and NZB libraries. See [NOTICE](NOTICE) for the upstream copyright and license.
+nzb-scout is released under the [MIT License](LICENSE). The search adapters and SABnzbd handoff draw on [nzb-monkey-go](https://github.com/Tensai75/nzb-monkey-go) by Tensai75. Direct search reuses its NZB and yEnc subject parsing libraries. See [NOTICE](NOTICE) for the upstream copyright and license.
