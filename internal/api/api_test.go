@@ -59,11 +59,13 @@ func TestHealthAndReadiness(t *testing.T) {
 		t.Fatalf("liveness body = %q", body)
 	}
 	page := request("/", http.StatusOK).Body.String()
-	if !strings.Contains(page, "<h1>nzb-scout</h1>") {
-		t.Fatal("placeholder title is missing")
-	}
-	if !strings.Contains(page, "<footer>Version fixture&lt;build&gt;</footer>") {
-		t.Fatal("placeholder version footer is missing or was not escaped")
+	if !strings.Contains(page, `name="nzb-scout-auto-send"`) {
+		if !strings.Contains(page, "<h1>nzb-scout</h1>") {
+			t.Fatal("placeholder title is missing")
+		}
+		if !strings.Contains(page, "<footer>Version fixture&lt;build&gt;</footer>") {
+			t.Fatal("placeholder version footer is missing or was not escaped")
+		}
 	}
 	versionResponse := request("/version", http.StatusOK)
 	if versionResponse.Header().Get("Cache-Control") != "no-store" || versionResponse.Header().Get("Content-Type") != "application/json" {

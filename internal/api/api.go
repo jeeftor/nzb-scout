@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
 	"github.com/jeeftor/nzb-scout/web"
@@ -22,6 +23,8 @@ type Options struct {
 	Logger             *slog.Logger
 	Version            VersionInfo
 	Search             *search.Service
+	Config             *config.Config
+	ConfigEditor       *config.Editor
 	BaseURL            string
 	TrustedUserHeaders []string
 	FirstHit           bool
@@ -51,19 +54,25 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 		},
 	}
 
-	page, pageErr := web.Placeholder(opts.Version.Version)
-	if pageErr != nil {
-		logger.Error("render landing page", "error", pageErr)
-	}
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+	if frontend, err := web.Frontend(); err != nil {
+		logger.Error("load embedded web UI", "error", err)
+	} else if frontend != nil {
+		mux.Handle("/", frontend)
+	} else {
+		page, pageErr := web.Placeholder(opts.Version.Version)
 		if pageErr != nil {
-			http.Error(w, "The landing page is unavailable.", http.StatusInternalServerError)
-			return
+			logger.Error("render landing page", "error", pageErr)
 		}
-		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = io.WriteString(w, page)
-	})
+		mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+			if pageErr != nil {
+				http.Error(w, "The landing page is unavailable.", http.StatusInternalServerError)
+				return
+			}
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = io.WriteString(w, page)
+		})
+	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")

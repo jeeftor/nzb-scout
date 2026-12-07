@@ -1,0 +1,672 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import SendDrawer from '../components/SendDrawer.svelte'
+  import SearchSweep from '../components/SearchSweep.svelte'
+  import { post, request } from '../lib/api'
+  import type { components } from '../lib/schema'
+
+  type Job = components['schemas']['Job']
+  type Result = components['schemas']['Result']
+  type QueryInput = components['schemas']['QueryInput']
+  type EngineState = components['schemas']['EngineState']
+  type OneShot = components['schemas']['OneShot']
+  type Send = components['schemas']['SendRecord']
+  type SABStatus = components['schemas']['SABStatus']
+  type Engine = { name: string; enabled: boolean; disabledReason?: string }
+
+  let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
+
+  const engineNames: Record<string, string> = {
+    nzbindex: 'NZBIndex', easynews: 'Easynews', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
+  }
+  const statusNames: Record<string, string> = {
+    queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
+  }
+
+  let header = $state('')
+  let title = $state('')
+  let password = $state('')
+  let showPassword = $state(false)
+  let groups = $state<string[]>([])
+  let groupDraft = $state('')
+  let date = $state('')
+  let engines = $state<Engine[]>([])
+  let selectedEngines = $state<string[]>([])
+  let enginesPicked = $state(false)
+  let firstHit = $state(true)
+  let firstHitPicked = $state(false)
+  let category = $state('')
+  let confirmSend = $state(false)
+  let editing = $state(true)
+  let busy = $state(false)
+  let job = $state<Job | null>(null)
+  let target = $state<Result | null>(null)
+  let sort = $state('newest')
+  let filter = $state('')
+  let expanded = $state('')
+  let sent = $state<Record<string, Send>>({})
+  let status = $state<Record<string, SABStatus>>({})
+  let notice = $state('')
+  let error = $state('')
+  let mounted = false
+  let source: EventSource | undefined
+  let noticeTimer: ReturnType<typeof setTimeout>
+  let resultsArea = $state<HTMLElement>()
+  let headerInput = $state<HTMLInputElement>()
+
+  let shown = $derived((job?.results ?? []).filter((result) => !filter || result.engines.includes(filter))
+    .sort((left, right) => {
+      if (sort === 'size') return right.size - left.size
+      if (sort === 'files') return right.files - left.files
+      if (sort === 'complete') return (right.complete ?? -1) - (left.complete ?? -1)
+      return Date.parse(right.postedAt) - Date.parse(left.postedAt)
+    }))
+
+  onMount(() => {
+    mounted = true
+    const lifetime = new AbortController()
+    request<Engine[]>('/api/v1/engines', { signal: lifetime.signal }).then((available) => {
+      engines = available
+      if (!enginesPicked) selectedEngines = available.filter((engine) => engine.enabled).map((engine) => engine.name)
+    }).catch(() => {})
+    request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
+      const value = config.fields['search.first_hit']?.value
+      if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
+    }).catch(() => {})
+    const poll = setInterval(refreshSABStatus, 3000)
+    initialise()
+    return () => {
+      mounted = false
+      lifetime.abort()
+      source?.close()
+      source = undefined
+      clearInterval(poll)
+      clearTimeout(noticeTimer)
+    }
+  })
+
+  function linkQuery(link: string) {
+    const match = /^(?:web\+)?nzblnk:(?:\/\/)?\?([^#]*)$/i.exec(link.trim())
+    return match ? new URLSearchParams(match[1]) : null
+  }
+
+  function fillFromURL(params: URLSearchParams) {
+    header = params.get('header') ?? params.get('h') ?? ''
+    title = params.get('title') ?? params.get('t') ?? ''
+    password = params.get('password') ?? params.get('p') ?? ''
+    groups = params.has('group') ? params.getAll('group') : params.getAll('g')
+    date = params.get('date') ?? params.get('d') ?? ''
+    if (params.has('engines')) {
+      selectedEngines = (params.get('engines') ?? '').split(',').filter(Boolean)
+      enginesPicked = true
+    }
+    const choice = params.get('first_hit')
+    if (choice === 'true' || choice === 'false') {
+      firstHit = choice === 'true'
+      firstHitPicked = true
+    }
+  }
+
+  async function initialise() {
+    const id = /^\/jobs\/([^/]+)\/?$/.exec(url.pathname)?.[1]
+    if (id) {
+      busy = true
+      try {
+        const existing = await request<Job>(`/api/v1/jobs/${id}`)
+        if (!mounted) return
+        const query = existing.query
+        header = query.header
+        title = query.title
+        groups = query.groups ?? []
+        date = query.date ?? ''
+        firstHit = query.firstHit
+        firstHitPicked = true
+        if (query.engines?.length) {
+          selectedEngines = query.engines
+          enginesPicked = true
+        }
+        await restoreSends(existing)
+        if (mounted) attach(existing)
+      } catch (failure) {
+        error = message(failure, 'This search could not be opened.')
+      } finally {
+        busy = false
+      }
+      return
+    }
+    const outer = url.searchParams
+    const link = url.pathname === '/nzblnk' ? outer.get('link') : null
+    fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
+    category = outer.get('cat') ?? ''
+    const wantsSend = outer.get('send') === '1'
+    confirmSend = wantsSend && !canAutoSend
+    if ((header || link) && outer.get('auto') !== '0') {
+      const plainLink = link?.replace(/^web\+/i, '')
+      if (wantsSend && canAutoSend && header) await start(undefined, true)
+      else await start(plainLink)
+    } else {
+      headerInput?.focus()
+    }
+  }
+
+  async function restoreSends(existing: Job) {
+    // The job carries one-shot sends. Manual sends are available in history.
+    try {
+      const history = await request<components['schemas']['HistoryPage']>(`/api/v1/history?q=${encodeURIComponent(existing.query.header)}`)
+      for (const entry of history.items.find(({ job: item }) => item.id === existing.id)?.sends ?? []) rememberSend(entry)
+    } catch {
+      // The permalink remains usable when history cannot be loaded.
+    }
+  }
+
+  function makeQuery(): QueryInput {
+    return {
+      header: header.trim(),
+      title: title.trim() || undefined,
+      password: password || undefined,
+      groups: [...new Set([...groups, ...groupDraft.split(',').map((value) => value.trim()).filter(Boolean)])],
+      date: date || undefined,
+      engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
+      firstHit: firstHitPicked ? firstHit : undefined,
+    }
+  }
+
+  function queryParams(query: QueryInput) {
+    const params = new URLSearchParams()
+    if (query.header) params.set('header', query.header)
+    if (query.title) params.set('title', query.title)
+    if (query.password) params.set('password', query.password)
+    if (query.date) params.set('date', query.date)
+    for (const item of query.groups ?? []) params.append('group', item)
+    if (query.engines?.length) params.set('engines', query.engines.join(','))
+    if (query.firstHit !== undefined) params.set('first_hit', String(query.firstHit))
+    return params
+  }
+
+  function syncURL() {
+    queueMicrotask(() => {
+      if (!editing) return
+      const params = queryParams(makeQuery())
+      const address = params.size ? `/search?${params}` : '/search'
+      if (location.pathname + location.search !== address) history.replaceState(null, '', address)
+    })
+  }
+
+  async function start(link?: string, automaticSend = false) {
+    if (busy) return
+    const query = makeQuery()
+    if (!link && !query.header) {
+      error = 'Enter a header to search for.'
+      headerInput?.focus()
+      return
+    }
+    if (!link && enginesPicked && !selectedEngines.length) {
+      error = 'Select a search engine.'
+      return
+    }
+    error = ''
+    busy = true
+    try {
+      const next = automaticSend
+        ? await startAutomaticSend(query)
+        : await post<Job>('/api/v1/jobs', link ? { nzblnk: link } : query)
+      if (!mounted) return
+      sent = {}
+      status = {}
+      filter = ''
+      expanded = ''
+      groupDraft = ''
+      attach(next)
+      history.replaceState(null, '', `/jobs/${encodeURIComponent(next.id)}`)
+    } catch (failure) {
+      error = message(failure, 'The search could not start. Try again.')
+    } finally {
+      busy = false
+    }
+  }
+
+  async function startAutomaticSend(query: QueryInput) {
+    const params = queryParams(query)
+    params.set('send', '1')
+    params.set('wait', '0')
+    if (category) params.set('cat', category)
+    const response = await fetch(`/api/v1/search?${params}`, { cache: 'no-store' })
+    const body = await response.json() as Partial<OneShot>
+    if (body.job) return body.job
+    throw new Error(body.error?.message || 'The search could not start. Try again.')
+  }
+
+  function rememberSend(record: Send) {
+    if (!sent[record.resultId] || record.sentAt >= sent[record.resultId].sentAt) sent[record.resultId] = record
+  }
+
+  function receive(next: Job) {
+    job = next
+    if (next.send?.record) rememberSend(next.send.record)
+  }
+
+  function attach(next: Job) {
+    source?.close()
+    receive(next)
+    editing = false
+    const path = `/api/v1/jobs/${encodeURIComponent(next.id)}`
+    const connection = new EventSource(`${path}/events`)
+    source = connection
+    function listen<T>(name: string, callback: (value: T) => void) {
+      connection.addEventListener(name, (event: MessageEvent<string>) => {
+        if (source !== connection || job?.id !== next.id) return
+        try {
+          callback(JSON.parse(event.data) as T)
+        } catch {
+          // The server sends a fresh snapshot whenever the connection is restored.
+        }
+      })
+    }
+    async function refresh() {
+      try {
+        const current = await request<Job>(path)
+        if (source === connection) receive(current)
+      } catch {
+        // EventSource reconnects automatically.
+      }
+    }
+    listen<Job>('snapshot', receive)
+    listen<EngineState & { engine: string }>('engine', ({ engine, ...state }) => {
+      if (job) job.engines = { ...job.engines, [engine]: state }
+    })
+    listen<Result>('result', (result) => {
+      if (job && !job.results.some(({ id }) => id === result.id)) job.results = [...job.results, result]
+    })
+    listen<{ results: Result[] }>('results', ({ results }) => { if (job) job.results = results })
+    listen<Send>('sent', rememberSend)
+    listen<{ status: Job['status'] }>('done', (event) => {
+      if (job) job.status = event.status
+      void refresh()
+    })
+    connection.onerror = refresh
+  }
+
+  async function refreshSABStatus() {
+    for (const record of Object.values(sent)) {
+      if (['completed', 'failed'].includes(status[record.nzoId]?.status ?? record.status)) continue
+      try {
+        status[record.nzoId] = await request<SABStatus>(`/api/v1/sab/status/${encodeURIComponent(record.nzoId)}`)
+      } catch {
+        // Keep the last known status until the next poll.
+      }
+    }
+  }
+
+  function message(failure: unknown, fallback: string) {
+    return failure instanceof Error ? failure.message : fallback
+  }
+
+  function flash(text: string) {
+    notice = text
+    clearTimeout(noticeTimer)
+    noticeTimer = setTimeout(() => { notice = '' }, 5000)
+  }
+
+  function paste(event: ClipboardEvent) {
+    const clipboard = event.clipboardData?.getData('text/plain').trim()
+    const values = clipboard && linkQuery(clipboard)
+    if (!clipboard || !values || busy || target) return
+    event.preventDefault()
+    fillFromURL(values)
+    confirmSend = false
+    flash('Filled from nzblnk link')
+    void start(clipboard.replace(/^web\+/i, ''))
+  }
+
+  function groupEntry(event: KeyboardEvent) {
+    if (event.key !== 'Enter' && event.key !== ',') return
+    event.preventDefault()
+    const items = groupDraft.split(',').map((value) => value.trim()).filter(Boolean)
+    groups = [...new Set([...groups, ...items])]
+    groupDraft = ''
+    syncURL()
+  }
+
+  function edit() {
+    editing = true
+    confirmSend = false
+    syncURL()
+    requestAnimationFrame(() => headerInput?.focus())
+  }
+
+  function keydown(event: KeyboardEvent) {
+    if (event.defaultPrevented || target) return
+    if (editing && event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      void start()
+      return
+    }
+    if (!resultsArea || !(event.target instanceof HTMLButtonElement) || !event.target.matches('.result-subject')) return
+    const buttons = Array.from(resultsArea.querySelectorAll<HTMLButtonElement>('button.result-subject'))
+    const index = buttons.indexOf(event.target)
+    const result = shown[index]
+    if (!result) return
+    switch (event.key) {
+      case 'j': case 'k':
+        event.preventDefault()
+        buttons[index + (event.key === 'j' ? 1 : -1)]?.focus()
+        break
+      case 'Enter':
+        event.preventDefault()
+        target = result
+        break
+      case 'd':
+        event.preventDefault()
+        void saveResult(result.id)
+        break
+    }
+  }
+
+  async function download(id: string, includePassword = false) {
+    const response = await fetch(`/api/v1/results/${encodeURIComponent(id)}/nzb${includePassword ? '?include_password=1' : ''}`)
+    if (!response.ok) {
+      const body = await response.json().catch(() => null)
+      throw new Error(body?.error?.message || 'The NZB could not be downloaded.')
+    }
+    const disposition = response.headers.get('Content-Disposition') ?? ''
+    const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1]
+    const plain = /filename="([^"]+)"|filename=([^;]+)/i.exec(disposition)
+    let filename = plain?.[1] ?? plain?.[2]?.trim() ?? 'download.nzb'
+    if (encoded) {
+      try { filename = decodeURIComponent(encoded) } catch { /* Use the plain filename. */ }
+    }
+    const link = document.createElement('a')
+    link.href = URL.createObjectURL(await response.blob())
+    link.download = filename
+    link.click()
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000)
+  }
+
+  async function saveResult(id: string) {
+    try {
+      await download(id)
+    } catch (failure) {
+      error = message(failure, 'The NZB could not be downloaded.')
+    }
+  }
+
+  function openSend(result: Result) {
+    confirmSend = false
+    target = result
+  }
+
+  function showSend(record: Send) {
+    rememberSend(record)
+    flash(`Sent to SABnzbd as “${record.name}”`)
+  }
+
+  function displayDate(value: string) {
+    const local = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(value)
+    if (local) return `${local[3]}-${local[2]}-${local[1]}`
+    if (/^\d+$/.test(value)) {
+      const posted = new Date(Number(value) * 1000)
+      return Number.isFinite(posted.getTime()) ? posted.toISOString().slice(0, 10) : ''
+    }
+    return value.slice(0, 10)
+  }
+
+  function size(bytes: number) {
+    if (bytes <= 0) return '—'
+    const position = Math.min(4, Math.floor(Math.log10(bytes) / 3))
+    return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(bytes / 1000 ** position)} ${['B', 'KB', 'MB', 'GB', 'TB'][position]}`
+  }
+
+  function age(postedAt: string) {
+    const posted = Date.parse(postedAt)
+    if (!Number.isFinite(posted) || posted <= 0) return '—'
+    const days = Math.max(0, Math.floor((Date.now() - posted) / 86400000))
+    return days ? `${days} d` : 'Today'
+  }
+
+  function resultParts(subject: string) {
+    const token = header.trim()
+    const index = token ? subject.toLowerCase().indexOf(token.toLowerCase()) : -1
+    return index < 0
+      ? [subject, '', '']
+      : [subject.slice(0, index), subject.slice(index, index + token.length), subject.slice(index + token.length)]
+  }
+
+  function statusLabel(state: string, percent?: number) {
+    if (state === 'downloading' && typeof percent === 'number') return `Downloading ${Math.round(percent)}%`
+    return statusNames[state] || state
+  }
+</script>
+
+<svelte:window onpaste={paste} onkeydown={keydown} />
+
+<div class="search-page">
+  {#if editing}
+    <div class="search-intro">
+      <h1>nzb-scout</h1>
+      <p>Find a Usenet post by its header and send it to SABnzbd.</p>
+    </div>
+    <form class="header-slip" onsubmit={(event) => { event.preventDefault(); void start() }}>
+      <label class="header-field">
+        Header
+        <input class="mono" bind:this={headerInput} bind:value={header} oninput={syncURL} maxlength="512" spellcheck="false" autocapitalize="off" autocomplete="off" required />
+      </label>
+      <div class="query-fields">
+        <label>Title <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
+        <div class="password-field">
+          <label for="search-password">Password</label>
+          <span>
+            <input id="search-password" type={showPassword ? 'text' : 'password'} bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" />
+            <button class="button-ghost" type="button" onclick={() => { showPassword = !showPassword }}>{showPassword ? 'Hide password' : 'Show password'}</button>
+          </span>
+        </div>
+      </div>
+      <details class="query-options">
+        <summary>More options</summary>
+        <div class="query-fields">
+          <div>
+            <label>Newsgroups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" /></label>
+            {#if groups.length}
+              <ul class="group-list">
+                {#each groups as group}
+                  <li><button type="button" class="mono" aria-label={`Remove ${group}`} onclick={() => { groups = groups.filter((entry) => entry !== group); syncURL() }}>{group} ×</button></li>
+                {/each}
+              </ul>
+            {/if}
+          </div>
+          <label>Post date <input type="date" value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} /></label>
+        </div>
+        {#if engines.length}
+          <fieldset>
+            <legend>Search engines</legend>
+            {#each engines as engine (engine.name)}
+              <label class="inline-checkbox">
+                <input
+                  type="checkbox"
+                  checked={selectedEngines.includes(engine.name)}
+                  disabled={!engine.enabled}
+                  onchange={(event) => {
+                    enginesPicked = true
+                    selectedEngines = event.currentTarget.checked
+                      ? [...selectedEngines, engine.name]
+                      : selectedEngines.filter((name) => name !== engine.name)
+                    syncURL()
+                  }}
+                />
+                {engineNames[engine.name] || engine.name}
+              </label>
+            {/each}
+          </fieldset>
+        {/if}
+        <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
+      </details>
+      <div class="form-actions">
+        <button type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
+      </div>
+    </form>
+    <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
+  {:else if job}
+    <div class="header-slip query-summary">
+      <div>
+        <h1 class="mono">{job.query.header}</h1>
+        {#if job.query.title !== job.query.header}<p>{job.query.title}</p>{/if}
+      </div>
+      <div class="form-actions">
+        <button type="button" class="button-ghost" onclick={edit}>Edit</button>
+        <button type="button" onclick={() => { confirmSend = false; void start() }} disabled={busy}>Search again</button>
+      </div>
+    </div>
+    <SearchSweep {job} {engines} {filter} onFilter={(value) => { filter = value }} />
+  {/if}
+
+  {#if error || job?.error || job?.send?.error}
+    <div class="search-error" role="alert">
+      {error || job?.error?.message || job?.send?.error?.message}
+      {#if error}<button type="button" class="button-ghost" onclick={() => { error = '' }}>Dismiss</button>{/if}
+    </div>
+  {/if}
+
+  {#if job}
+    <section id="results" class="results" aria-label="Search results" tabindex="-1" bind:this={resultsArea}>
+      {#if confirmSend && job.status !== 'running' && job.results.length > 0}
+        <div class="search-notice">
+          <p>Review the result before sending it to SABnzbd.</p>
+          <button type="button" onclick={() => {
+            const result = job?.results.find(({ id }) => id === job?.hit?.resultId) ?? job?.results[0]
+            if (result) openSend(result)
+          }}>Review send</button>
+        </div>
+      {/if}
+      {#if job.results.length}
+        <div class="results-toolbar">
+          <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'}</h2>
+          <label>Sort
+            <select bind:value={sort}>
+              <option value="newest">Newest</option>
+              <option value="size">Size</option>
+              <option value="files">Files</option>
+              <option value="complete">Completeness</option>
+            </select>
+          </label>
+        </div>
+        {#if filter && !shown.length}
+          <p class="empty-state">This engine has no matches. <button class="button-ghost" type="button" onclick={() => { filter = '' }}>Clear filter</button></p>
+        {:else}
+          <table class="result-table">
+            <thead>
+              <tr><th scope="col">Subject</th><th scope="col">Size</th><th scope="col">Files</th><th scope="col">Age</th><th scope="col">Complete</th><th scope="col">Actions</th></tr>
+            </thead>
+            <tbody>
+              {#each shown as result (result.id)}
+                {@const parts = resultParts(result.subject)}
+                {@const record = sent[result.id]}
+                <tr>
+                  <td>
+                    <button class="result-subject mono" type="button" aria-expanded={expanded === result.id} onclick={() => { expanded = expanded === result.id ? '' : result.id }}>
+                      {parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}
+                    </button>
+                    <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}{result.complete === undefined ? '' : `, ${result.complete}% complete`}</p>
+                  </td>
+                  <td class="desktop-result-meta">{size(result.size)}</td>
+                  <td class="desktop-result-meta">{result.files}</td>
+                  <td class="desktop-result-meta">{age(result.postedAt)}</td>
+                  <td class="desktop-result-meta">{result.complete === undefined ? '—' : `${result.complete}%`}</td>
+                  <td class="result-actions">
+                    <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                    {#if record}
+                      <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{statusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
+                    {/if}
+                  </td>
+                </tr>
+                {#if expanded === result.id}
+                  <tr class="result-details">
+                    <td colspan="6">
+                      <div>
+                        <span>{result.poster || 'Poster unavailable'}</span>
+                        {#if result.groups?.length}<span class="mono">{result.groups.join(', ')}</span>{/if}
+                        <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
+                        <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
+                      </div>
+                    </td>
+                  </tr>
+                {/if}
+              {/each}
+            </tbody>
+          </table>
+        {/if}
+      {:else if job.status === 'running'}
+        <p class="empty-state" role="status">Searching for posts…</p>
+      {:else if job.status === 'done'}
+        <p class="empty-state">Nothing found. Check the header for typos and try again.</p>
+      {/if}
+    </section>
+  {/if}
+
+  {#if target}
+    <SendDrawer
+      result={target}
+      initialName={job?.query.title || title || header}
+      initialPassword={password}
+      initialCategory={category}
+      onClose={() => { target = null }}
+      onSent={showSend}
+      {download}
+    />
+  {/if}
+  {#if notice}<p class="toast" role="status">{notice}</p>{/if}
+</div>
+
+<style>
+  .search-page { min-width: 0; }
+  .search-intro { margin-block: 1.5rem 1rem; }
+  .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
+  .search-intro p, .search-hint { margin-block: .375rem 0; }
+  .header-slip { display: grid; gap: 1rem; padding: clamp(.75rem, 3vw, 1.5rem); border: 1px solid var(--line); border-radius: 10px; background: var(--petrol-raised); }
+  .header-field, .query-fields label, .password-field { display: grid; gap: .375rem; min-width: 0; }
+  .header-field input { font-size: var(--t-hero, 1.8rem); font-weight: 500; }
+  .query-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .query-fields input, .header-field input { width: 100%; min-width: 0; }
+  .password-field span { display: flex; gap: .5rem; }
+  .password-field button { flex-shrink: 0; }
+  .query-options[open] .query-fields { margin-block: .75rem; }
+  summary { cursor: pointer; padding-block: .5rem; }
+  fieldset { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block-end: .5rem; border: 1px solid var(--line); }
+  .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
+  .group-list { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0; margin: .5rem 0 0; list-style: none; }
+  .group-list button { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
+  .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: .75rem; }
+  .query-summary h1 { margin: 0; font-size: var(--t-lead, 1.2rem); overflow-wrap: anywhere; }
+  .query-summary p { margin-block: .25rem 0; overflow-wrap: anywhere; }
+  .form-actions, .results-toolbar, .result-actions, .search-notice { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .form-actions { justify-content: end; }
+  .results-toolbar { justify-content: space-between; margin-block-end: .5rem; }
+  .results-toolbar h2 { margin: 0; }
+  .result-table { width: 100%; border-collapse: collapse; }
+  .result-table thead { position: sticky; top: var(--app-bar-height, 3rem); background: var(--petrol-raised); }
+  .result-table td, .result-table th { text-align: left; padding: .5rem; border-bottom: 1px solid var(--line); }
+  .result-table .desktop-result-meta { white-space: nowrap; }
+  .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
+  .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
+  .result-details div { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .875rem; overflow-wrap: anywhere; }
+  .result-table td.result-actions { display: table-cell; }
+  .result-actions span { margin-block-start: .375rem; }
+  .status-pill { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 2rem; white-space: nowrap; }
+  .status-pill[data-status="completed"] { color: var(--verdigris); }
+  .status-pill[data-status="failed"] { border-color: var(--signal); }
+  .mobile-result-meta { display: none; }
+  .search-error { margin-block: .75rem; padding: .5rem .75rem; border-inline-start: .2rem solid var(--signal); }
+  .search-notice { margin-block: .75rem; }
+  .search-notice p { margin: 0; }
+  .empty-state { min-height: 2.75rem; }
+  .toast { position: fixed; inset: auto auto 1rem 1rem; max-width: min(32rem, calc(100% - 2rem)); padding: .75rem 1rem; margin: 0; background: var(--petrol-raised); border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
+  @media (max-width: 767px) {
+    .query-fields { grid-template-columns: 1fr; }
+    .result-table, .result-table tbody, .result-table tr, .result-table td { display: block; }
+    .result-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .result-table .desktop-result-meta { display: none; }
+    .result-table td.result-actions { display: flex; }
+    .result-table tbody td { border: 0; padding-block: .25rem; }
+    .result-table tr { border-bottom: 1px solid var(--line); padding-block: .375rem; }
+    .mobile-result-meta { display: block; margin: 0 0 .25rem; }
+    .toast { inset: 1rem 1rem auto; }
+  }
+</style>

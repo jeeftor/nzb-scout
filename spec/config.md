@@ -89,9 +89,11 @@ history:
 ## Settings API
 
 - `GET /api/v1/config` returns each field's effective `value`, `source` (`default`, `file`, `env`, `env-file` or `flag`), and `editable` status. Fields overridden by env, `_FILE` or flags are locked. List fields use the same names and per-field overrides as env configuration.
+- The response contains a `fields` map keyed by dotted paths such as `server.listen` and `engines.easynews.enabled`, plus `restartRequired`. A field may report `pending` and a lock `reason`.
 - `PATCH /api/v1/config` accepts a partial YAML-shaped JSON object. Named list items are addressed by name, and only fields supplied in the patch change. Reject unknown, locked or secret fields and validate the merged configuration before writing. A rejected edit leaves the file untouched.
 - Save changes atomically in the config directory. The response includes the active values and the saved values awaiting restart. When the deployment supplies a read-only config, all fields are locked and edits return a read-only error.
 - Secret fields report their source and whether they are set. Edit credentials through the deployment environment or the managed config file. The API accepts edits to non-secret fields.
+- Manage outbound destinations (`sabnzbd.url` and provider hosts, ports, and TLS), `server.listen`, `server.base_url`, trusted user headers, and `data_dir` through YAML or the deployment environment. Lock these fields in the Settings API because they control credential destinations, the HTTP trust boundary, and filesystem access.
 
 ## Secrets and redaction
 - Secret fields carry a `secret:"true"` struct tag.

@@ -4,7 +4,7 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: M4 API candidate.** The API searches NZBIndex and Easynews, accepts NZBLNK job input, sends NZBs to SABnzbd, and exposes live job events and history. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
+> **Status: M5 web UI candidate.** Search NZBIndex and Easynews, send NZBs to SABnzbd, and view history and Settings in the browser. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
 
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
@@ -20,7 +20,7 @@ See [spec/milestones.md](spec/milestones.md).
 
 ## Service skeleton
 
-Run `make` to see the available targets. Use `make build` to build `bin/nzb-scout`.
+Run `make` to see the available targets. With Go and Node.js installed, use `make build` to build `bin/nzb-scout` with the embedded UI. The Docker build bundles the UI too.
 
 ```sh
 bin/nzb-scout config example
