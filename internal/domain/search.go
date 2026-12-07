@@ -16,20 +16,21 @@ type Query struct {
 
 // Result is an indexer candidate. Its reference and cache hashes are internal.
 type Result struct {
-	ID         string    `json:"id"`
-	JobID      string    `json:"jobId"`
-	Engines    []string  `json:"engines"`
-	Subject    string    `json:"subject"`
-	Poster     string    `json:"poster"`
-	PostedAt   time.Time `json:"postedAt"`
-	Size       int64     `json:"size"`
-	Files      int       `json:"files"`
-	Groups     []string  `json:"groups"`
-	Complete   *float64  `json:"complete,omitempty"`
-	NZBReady   bool      `json:"nzbReady"`
-	Ref        string    `json:"-"`
-	SHA256     string    `json:"-"`
-	MsgsetHash string    `json:"-"`
+	ID          string    `json:"id"`
+	JobID       string    `json:"jobId"`
+	Engines     []string  `json:"engines"`
+	Subject     string    `json:"subject"`
+	Poster      string    `json:"poster"`
+	PostedAt    time.Time `json:"postedAt"`
+	Size        int64     `json:"size"`
+	Files       int       `json:"files"`
+	Groups      []string  `json:"groups"`
+	Complete    *float64  `json:"complete,omitempty"`
+	NZBReady    bool      `json:"nzbReady"`
+	CanonicalID string    `json:"canonicalId,omitempty"`
+	Ref         string    `json:"-"`
+	SHA256      string    `json:"-"`
+	MsgsetHash  string    `json:"-"`
 }
 
 // EngineState records the status of a single engine in a job.
@@ -87,4 +88,16 @@ type SendRecord struct {
 	Paused   bool      `json:"paused"`
 	SentAt   time.Time `json:"sentAt"`
 	Status   string    `json:"status"`
+}
+
+// HistoryItem pairs a persisted job with its confirmed sends.
+type HistoryItem struct {
+	Job   *Job         `json:"job"`
+	Sends []SendRecord `json:"sends"`
+}
+
+// HistoryPage contains recent jobs and an optional cursor for older jobs.
+type HistoryPage struct {
+	Items      []HistoryItem `json:"items"`
+	NextCursor string        `json:"nextCursor,omitempty"`
 }

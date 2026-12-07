@@ -55,11 +55,21 @@ func (s *Store) GetJob(ctx context.Context, id string) (*domain.Job, error) {
 		return nil, fmt.Errorf("begin job read: %w", err)
 	}
 	defer tx.Rollback()
+	job, err := readJob(ctx, tx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish job read: %w", err)
+	}
+	return job, nil
+}
 
+func readJob(ctx context.Context, tx *sql.Tx, id string) (*domain.Job, error) {
 	job := domain.Job{ID: id, Results: []domain.Result{}}
 	var queryJSON, enginesJSON, createdAt, outcomeJSON string
 	var finishedAt sql.NullString
-	err = tx.QueryRowContext(ctx, `SELECT query_json, status, engines_json, created_at, finished_at, outcome_json
+	err := tx.QueryRowContext(ctx, `SELECT query_json, status, engines_json, created_at, finished_at, outcome_json
 		FROM jobs WHERE id = ?`, id).Scan(&queryJSON, &job.Status, &enginesJSON, &createdAt, &finishedAt, &outcomeJSON)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
@@ -94,7 +104,7 @@ func (s *Store) GetJob(ctx context.Context, id string) (*domain.Job, error) {
 		job.FinishedAt = &finished
 	}
 
-	rows, err := tx.QueryContext(ctx, resultSelect+` WHERE job_id = ? ORDER BY position, id`, id)
+	rows, err := tx.QueryContext(ctx, resultSelect+` WHERE job_id = ? AND canonical_id IS NULL ORDER BY position, id`, id)
 	if err != nil {
 		return nil, fmt.Errorf("list job results: %w", err)
 	}
@@ -108,9 +118,6 @@ func (s *Store) GetJob(ctx context.Context, id string) (*domain.Job, error) {
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate job results: %w", err)
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("finish job read: %w", err)
 	}
 	return &job, nil
 }

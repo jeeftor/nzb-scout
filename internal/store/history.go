@@ -1,0 +1,171 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/oklog/ulid/v2"
+)
+
+// ErrInvalidHistoryCursor indicates that a history cursor is not a ULID.
+var ErrInvalidHistoryCursor = errors.New("invalid history cursor")
+
+// History lists the newest matching jobs and their confirmed sends. The next
+// cursor is the last returned job ID when an older match exists.
+func (s *Store) History(ctx context.Context, limit int, cursor, query string) (domain.HistoryPage, error) {
+	if limit <= 0 || limit == math.MaxInt {
+		return domain.HistoryPage{}, errors.New("invalid history limit")
+	}
+	if cursor != "" {
+		id, err := ulid.ParseStrict(cursor)
+		if err != nil {
+			return domain.HistoryPage{}, ErrInvalidHistoryCursor
+		}
+		cursor = id.String()
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return domain.HistoryPage{}, fmt.Errorf("begin history read: %w", err)
+	}
+	defer tx.Rollback()
+
+	ids, err := historyIDs(ctx, tx, limit+1, cursor, query)
+	if err != nil {
+		return domain.HistoryPage{}, err
+	}
+	page := domain.HistoryPage{}
+	if len(ids) > limit {
+		ids = ids[:limit]
+		page.NextCursor = ids[len(ids)-1]
+	}
+	page.Items = make([]domain.HistoryItem, 0, len(ids))
+	for _, id := range ids {
+		job, err := readJob(ctx, tx, id)
+		if err != nil {
+			return domain.HistoryPage{}, err
+		}
+		sends, err := historySends(ctx, tx, id)
+		if err != nil {
+			return domain.HistoryPage{}, err
+		}
+		page.Items = append(page.Items, domain.HistoryItem{Job: job, Sends: sends})
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.HistoryPage{}, fmt.Errorf("finish history read: %w", err)
+	}
+	return page, nil
+}
+
+func historyIDs(ctx context.Context, tx *sql.Tx, limit int, cursor, query string) ([]string, error) {
+	// ULIDs sort by creation time. A cursor still works when its job was pruned.
+	rows, err := tx.QueryContext(ctx, `SELECT id FROM jobs
+		WHERE (?1 = '' OR id < ?1)
+		  AND (?2 = '' OR instr(lower(json_extract(query_json, '$.header')), lower(?2)) > 0
+		              OR instr(lower(json_extract(query_json, '$.title')), lower(?2)) > 0)
+		ORDER BY id DESC LIMIT ?3`, cursor, query, limit)
+	if err != nil {
+		return nil, fmt.Errorf("list history jobs: %w", err)
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read history job ID: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate history job IDs: %w", err)
+	}
+	return ids, nil
+}
+
+func historySends(ctx context.Context, tx *sql.Tx, jobID string) ([]domain.SendRecord, error) {
+	// An aliased result remains a result row so an older send retains its result ID.
+	rows, err := tx.QueryContext(ctx, `SELECT sends.id, sends.result_id, sends.nzo_id, sends.category,
+		sends.priority, sends.paused, sends.name, sends.user, sends.sent_at, sends.last_status
+		FROM sends JOIN results ON sends.result_id = results.id
+		WHERE results.job_id = ? ORDER BY rtrim(sends.sent_at, 'Z') DESC, sends.id DESC`, jobID)
+	if err != nil {
+		return nil, fmt.Errorf("list history sends: %w", err)
+	}
+	defer rows.Close()
+	sends := []domain.SendRecord{}
+	for rows.Next() {
+		var send domain.SendRecord
+		var sentAt string
+		if err := rows.Scan(&send.ID, &send.ResultID, &send.NzoID, &send.Category, &send.Priority, &send.Paused,
+			&send.Name, &send.User, &sentAt, &send.Status); err != nil {
+			return nil, fmt.Errorf("read history send: %w", err)
+		}
+		send.SentAt, err = time.Parse(time.RFC3339Nano, sentAt)
+		if err != nil {
+			return nil, fmt.Errorf("decode history send time: %w", err)
+		}
+		sends = append(sends, send)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate history sends: %w", err)
+	}
+	return sends, nil
+}
+
+// PruneHistory removes jobs finished before the cutoff. It returns cache
+// hashes that no remaining result referenced when the transaction committed.
+func (s *Store) PruneHistory(ctx context.Context, before time.Time) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin history pruning: %w", err)
+	}
+	defer tx.Rollback()
+
+	// UTC timestamps have optional fractional seconds. Remove the suffix so a
+	// timestamp on an exact second sorts before its fractional continuations.
+	cutoff := strings.TrimSuffix(formatTime(before), "Z")
+	const expiredJobs = `SELECT id FROM jobs WHERE status <> 'running' AND rtrim(finished_at, 'Z') < ?`
+	hashes, err := expiredCacheHashes(ctx, tx, expiredJobs, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE id IN (`+expiredJobs+`)`, cutoff); err != nil {
+		return nil, fmt.Errorf("delete expired history jobs: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, fmt.Errorf("commit history pruning: %w", err)
+	}
+	return hashes, nil
+}
+
+func expiredCacheHashes(ctx context.Context, tx *sql.Tx, expiredJobs, cutoff string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `WITH expired_jobs AS (`+expiredJobs+`)
+		SELECT DISTINCT expired.nzb_sha256 FROM results AS expired
+		WHERE expired.job_id IN (SELECT id FROM expired_jobs)
+		  AND expired.nzb_sha256 <> ''
+		  AND NOT EXISTS (
+		    SELECT 1 FROM results AS retained WHERE retained.nzb_sha256 = expired.nzb_sha256
+		      AND retained.job_id NOT IN (SELECT id FROM expired_jobs)
+		  )`, cutoff)
+	if err != nil {
+		return nil, fmt.Errorf("list expired NZB cache hashes: %w", err)
+	}
+	defer rows.Close()
+	var hashes []string
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, fmt.Errorf("read expired NZB cache hash: %w", err)
+		}
+		hashes = append(hashes, sha)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate expired NZB cache hashes: %w", err)
+	}
+	return hashes, nil
+}

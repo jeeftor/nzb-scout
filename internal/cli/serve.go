@@ -15,6 +15,7 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/engines"
+	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
@@ -49,6 +50,16 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	defer database.Close()
 	if err := database.RecoverJobs(ctx); err != nil {
 		return fmt.Errorf("recover interrupted jobs: %w", err)
+	}
+	expired, err := database.PruneHistory(ctx, time.Now().Add(-cfg.History.Retention))
+	if err != nil {
+		return fmt.Errorf("prune expired history: %w", err)
+	}
+	cache := nzb.OpenCache(cfg.DataDir)
+	for _, hash := range expired {
+		if err := cache.Remove(hash); err != nil {
+			logger.Warn("Could not remove an expired NZB", "error", err)
+		}
 	}
 	downloader, err := sab.New(cfg.SABnzbd.URL, cfg.SABnzbd.APIKey, cfg.SABnzbd.Timeout)
 	if err != nil {

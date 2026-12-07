@@ -20,3 +20,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 14 | 2026-12-07 | Save optional archive passwords with jobs and support explicit SABnzbd-style filename export | Resend and export work after restart. SABnzbd API keys and provider credentials remain secret. |
 | 15 | 2026-12-07 | One-shot jobs continue after the HTTP wait, and polling reports the send outcome | A slow response does not require a second upload. Preserve unknown outcomes without automatic retry. Select the first candidate with a usable NZB before attempting a send. |
 | 16 | 2026-12-07 | Accept the `nzblnk:?` and `nzblnk://?` link forms | Both forms map to the same job input. Keep the header required and use it as the title fallback. |
+| 17 | 2026-12-07 | Deduplicate fetched NZBs by message-ID set within each job and retain duplicate IDs | Exact comparison avoids hiding lookalike posts and preserves prior result and send references. |

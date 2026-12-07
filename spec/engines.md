@@ -50,7 +50,7 @@ For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try
   - sort files with par2 index files first, then by filename;
   - validate that it parses.
 - The normalized NZB is stored by its sha256. `msgset_hash` is the sha256 of the sorted message-ID set.
-- **Dedupe:** results from different engines with the same `msgset_hash` merge into one Result that lists all their engines. Because the hash needs the NZB, dedupe runs when NZBs are fetched. Before that, results are deduped heuristically on subject, size and poster.
+- **Dedupe:** within a job, results with the same `msgset_hash` merge once their NZBs have been fetched. Keep the first cached result as canonical and list all of its source engines. Already-issued duplicate result IDs stay resolvable and retain their own NZB and metadata. Keep candidates separate until exact comparison is possible.
 
 ## Completeness check
 - `STAT <message-id>` is sent to each provider in `check.providers`, over a pool with at most `providers[].connections` connections.

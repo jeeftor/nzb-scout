@@ -4,7 +4,7 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: M3 API candidate.** The API searches NZBIndex, falls back to Easynews when configured, accepts NZBLNK job input, and can send an NZB to SABnzbd. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
+> **Status: M4 API candidate.** The API searches NZBIndex and Easynews, accepts NZBLNK job input, sends NZBs to SABnzbd, and exposes live job events and history. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
 
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
@@ -54,6 +54,10 @@ curl -i 'http://127.0.0.1:8080/api/v1/jobs' \
   -H 'Content-Type: application/json' \
   -d '{"nzblnk":"nzblnk:?h=KNOWN_TEST_HEADER&t=Example"}'
 ```
+
+## M4 job events and history
+
+Append `/events` to the job's `Location` URL and use `curl -N` to read the live stream. It starts with a snapshot and stays open after search completion for later sends. Use `/api/v1/history` for persisted jobs and sends. Pass `limit`, `q`, and the returned `nextCursor` to page through filtered history.
 
 ## License and credits
 

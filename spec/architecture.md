@@ -88,6 +88,7 @@ type Result struct {
   Groups   []string
   Complete *float64   // indexer-reported completeness, if any
   NZBReady bool
+  CanonicalID string // set on a result that merged into another result in the same job
   ref      engineRef  // engine-private (ids, sigs); never serialized to clients
 }
 
@@ -128,11 +129,11 @@ type SendRecord struct {
 - **Database:** SQLite at `<data_dir>/nzb-scout.db` in WAL mode.
 - **Tables:**
   - `jobs(id, query_json, status, engines_json, created_at, finished_at, outcome_json)`
-  - `results(id, job_id, engines_json, subject, poster, posted_at, size, files, groups_json, ref_json, nzb_sha256, msgset_hash, complete, position)`
+  - `results(id, job_id, engines_json, subject, poster, posted_at, size, files, groups_json, ref_json, nzb_sha256, msgset_hash, complete, position, canonical_id, cache_sequence)`
   - `checks(id, result_id, provider, checked, present, sampled, created_at)`
   - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status)`
 - **Migrations:** embedded, and versioned with `PRAGMA user_version`.
 - **Archive passwords:** save the search password in `query_json` for resend and export. Job, history and SSE payloads omit it.
-- **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`, cleaned up together with history retention. Cached NZBs may contain archive password metadata.
+- **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`. Cached NZBs may contain archive password metadata. Startup prunes expired finished jobs and deletes their cached files when no remaining result references them.
 - **Running jobs:** the in-memory state is authoritative while a job runs. It's written through to SQLite on each state change, so a restart marks interrupted jobs as `failed` with the error "interrupted by restart".
 - **One-shot sends:** persist the chosen result and `sending` state before uploading. Commit confirmed send records and the terminal job outcome together. A restart marks an interrupted `sending` outcome `unknown` and keeps the job available for polling.

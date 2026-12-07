@@ -19,6 +19,9 @@ var initialMigration string
 //go:embed migrations/002_job_outcomes.sql
 var jobOutcomesMigration string
 
+//go:embed migrations/003_result_dedupe.sql
+var resultDedupeMigration string
+
 // Store holds the connection pool for the application's state database.
 type Store struct {
 	db *sql.DB
@@ -54,7 +57,7 @@ func Open(ctx context.Context, dataDir string) (*Store, error) {
 		return nil, fmt.Errorf("open SQLite database %q: %w", path, err)
 	}
 
-	if err := migrate(ctx, db, []string{initialMigration, jobOutcomesMigration}); err != nil {
+	if err := migrate(ctx, db, []string{initialMigration, jobOutcomesMigration, resultDedupeMigration}); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("migrate database %q: %w", path, err)
 	}
