@@ -24,6 +24,8 @@ type Engine interface {
 
 Engines with missing credentials report `disabled`, and the UI says why (see ui.md).
 
+Direct NNTP search first probes article ranges to locate the requested date window. It then streams overview metadata for that range in batches and matches subjects locally. It builds NZBs from the matching message IDs without fetching article bodies. The persistent NZB cache stores generated NZBs. Direct search keeps no persistent cache of overview records, so a new scan fetches those records again.
+
 ## NZBLNK
 - `nzblnk://?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` maps to a Query. Unknown params are ignored.
 - `Format(Query)` round-trips with `Parse`. The UI uses it for "Copy as nzblnk".
@@ -31,16 +33,17 @@ Engines with missing credentials report `disabled`, and the UI says why (see ui.
 ## Orchestration
 1. A job is created from `POST /api/v1/jobs` or from a query-string entry point.
 2. Engines that fail `Validate` are marked `skipped`, with the reason.
-3. The remaining engines run concurrently, up to `search.concurrency` at a time, in config order.
-4. **With `FirstHit`:** the first engine to return one or more results wins. The other engines are cancelled and marked `skipped` ("another engine found it first"), and the job is `done`.
-5. **Without `FirstHit`:** every engine runs to the end.
+3. Run eligible engines in three stages: public indexers (`nzbindex`, `binsearch`, and `nzbking` when enabled), Easynews, then direct NNTP. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages.
+4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct NNTP only runs if the request has a group and post date.
+5. **Without `FirstHit`:** complete every eligible engine in each stage, then advance even when results were found.
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.
 
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.
 - Normalization:
-  - set `<head><meta type="title">` and `<meta type="password">`, when known;
+  - set `<head><meta type="title">` when known;
+  - set `<head><meta type="password">` from the search password when provided. Otherwise preserve any password in the source NZB;
   - drop duplicate segments;
   - sort files with par2 index files first, then by filename;
   - validate that it parses.

@@ -20,6 +20,10 @@ curl --get 'http://nzb.example.net:8080/api/v1/search' \
 
 The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
+By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a group and post date. See [search orchestration](engines.md#orchestration).
+
+The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
+
 One-shot response:
 ```json
 { "job": { …Job }, "results": [ …Result ],
@@ -42,7 +46,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | DELETE | `/jobs/{id}` | | cancel, `204` |
 | GET | `/jobs/{id}/events` | | SSE (below) |
 | GET | `/results/{id}` | | `Result` |
-| GET | `/results/{id}/nzb` | | `application/x-nzb`, `Content-Disposition: attachment; filename="<name>.nzb"` |
+| GET | `/results/{id}/nzb` | `include_password=1` (optional) | `application/x-nzb` attachment. Default filename `<name>.nzb`. With `include_password=1`, use `<name> {{<password>}}.nzb`. Return `409` if a password is missing or cannot be represented unchanged in a SABnzbd-compatible filename. |
 | POST | `/results/{id}/check` | `{ full?, providers? }` | `202 { checkId }` |
 | GET | `/results/{id}/check` | | `CheckReport` (latest) |
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
@@ -61,6 +65,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
+- **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
 
 ## SSE: `GET /api/v1/jobs/{id}/events`
 ```
