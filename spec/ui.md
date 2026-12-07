@@ -70,12 +70,12 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 - Left-aligned workspace, max width 1280px, with 24px gutters (16px on phones). Use a narrower measure for the idle search form. Pair connection summaries on wider Settings screens and stack them in the same reading order on phones.
 - **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
 - **App bar:** 60px tall on desktop. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
-- Show the running build version with the wordmark on Search, History, and Settings.
+- Show the running build version with the wordmark across Search, History, Settings, and User Script.
 
 ### Search, empty (lg)
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ nzb-scout        Search   History   Settings                             │
+│ nzb-scout        Search   History   Settings   User Script               │
 ├──────────────────────────────────────────────────────────────────────────┤
 │                                                                          │
 │  Search Usenet                                 (heading, --t-mark)       │
@@ -97,7 +97,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 The wordmark collapses, and the header slip shrinks to one line, with the header in mono at `--t-lead`.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ nzb-scout        Search   History   Settings                             │
+│ nzb-scout        Search   History   Settings   User Script               │
 ├──────────────────────────────────────────────────────────────────────────┤
 │ ┌ b7Kq2LmZx9Pw4T   Some.Show.S01E01   pw ●●●●●   [Edit] [Search again] ┐ │
 │                                                                          │
@@ -138,7 +138,8 @@ The wordmark collapses, and the header slip shrinks to one line, with the header
 │ Some.Show.S01E01.720p…     │
 │ 1.98 GB, 31 files, 3 d old │
 ├────────────────────────────┤
-│  Search  History  Settings │
+│ Search History Settings User │
+│                        Script│
 └────────────────────────────┘
 ```
 
@@ -186,6 +187,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
   - **Providers:** host, connections, **Test connection**.
   - **SABnzbd:** URL, reachable yes/no, categories.
   - **Shortcuts:** the bookmarklet as a draggable link, a **Register nzblnk handler** button, and copyable example URLs for `/search?…` and `/api/v1/search?…` built from `server.base_url`.
+- **User Script** (`/user-script`). Preview the abook.link handoff in a dedicated tab. The planned script reads the visible Search value as the Usenet header after you manually thank a post. It can include the optional NZB password, title, and author when present. The preview gives you a manual path to Search with those details. Installation and page reading are future work.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy
