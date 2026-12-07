@@ -71,7 +71,8 @@ func (editor *Editor) view(forSetup bool) (SettingsView, error) {
 	if err != nil {
 		return SettingsView{}, err
 	}
-	return viewSettings(editor.active, saved, editor.readOnly(info), forSetup), nil
+	inPlace := info.Mode().IsRegular() && isFileMount(editor.active.FilePath)
+	return viewSettings(editor.active, saved, editor.readOnly(info, inPlace), forSetup), nil
 }
 
 // Patch modifies only the supplied editable fields and atomically replaces the saved YAML.
@@ -102,7 +103,9 @@ func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, 
 	if err != nil {
 		return SettingsView{}, err
 	}
-	if editor.readOnly(info) {
+	path := editor.active.FilePath
+	inPlace := info.Mode().IsRegular() && isFileMount(path)
+	if editor.readOnly(info, inPlace) {
 		return SettingsView{}, fmt.Errorf("%w: the config file is read-only", ErrLocked)
 	}
 
@@ -154,7 +157,11 @@ func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, 
 	if forSetup && writesCredential(fields, candidate) {
 		mode &= 0o700
 	}
-	if err := saveSettings(editor.active.FilePath, info, original, output.Bytes(), mode); err != nil {
+	save := saveSettings
+	if inPlace {
+		save = saveMountedSettings
+	}
+	if err := save(path, info, original, output.Bytes(), mode); err != nil {
 		if errors.Is(err, fs.ErrPermission) || errors.Is(err, syscall.EROFS) {
 			return SettingsView{}, fmt.Errorf("%w: the config file is read-only", ErrLocked)
 		}
@@ -189,13 +196,15 @@ func (editor *Editor) readSaved() ([]byte, *Config, fs.FileInfo, error) {
 	return data, saved, info, err
 }
 
-func (editor *Editor) readOnly(info fs.FileInfo) bool {
+func (editor *Editor) readOnly(info fs.FileInfo, inPlace bool) bool {
 	if !info.Mode().IsRegular() || info.Mode().Perm()&0o222 == 0 {
 		return true
 	}
-	dir, err := os.Stat(filepath.Dir(editor.active.FilePath))
-	if err != nil || dir.Mode().Perm()&0o222 == 0 {
-		return true
+	if !inPlace {
+		dir, err := os.Stat(filepath.Dir(editor.active.FilePath))
+		if err != nil || dir.Mode().Perm()&0o222 == 0 {
+			return true
+		}
 	}
 	// Opening without truncation detects read-only mounts with writable mode bits.
 	file, err := os.OpenFile(editor.active.FilePath, os.O_WRONLY, 0)
@@ -575,7 +584,7 @@ func saveSettings(path string, info fs.FileInfo, original, output []byte, mode f
 	current, readErr := os.ReadFile(path)
 	if statErr != nil || readErr != nil || !os.SameFile(info, currentInfo) ||
 		info.Mode() != currentInfo.Mode() || !bytes.Equal(original, current) {
-		return fmt.Errorf("%w: the config file changed while saving. Reload Settings and try again.", ErrLocked)
+		return errConfigChanged
 	}
 	return os.Rename(file.Name(), path)
 }

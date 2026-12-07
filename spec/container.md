@@ -19,7 +19,7 @@ A multi-stage `Dockerfile`:
 
 ## Runtime contract
 - **Writes:** state goes to `data_dir` (default `/data`). Config creation and edits write to the config directory (default `/config`). NZBs and uploads are handled in memory. The root filesystem supports `read_only: true`.
-- **Startup:** the app creates a missing config file, `<data_dir>/nzb/` and the database. If a required write fails due to permissions, it exits `1` with a message naming the path, UID/GID and how to fix it. An existing read-only config file can be used with Settings locked.
+- **Startup:** the app creates a missing config file, `<data_dir>/nzb/` and the database. If a required write fails due to permissions, it exits `1` with a message naming the path, UID/GID and how to fix it. For an existing config file, both writable directory binds and writable single-file binds support Settings. A read-only config keeps Settings locked.
 - **User:** runs fine under any UID/GID given by `user:`. The app looks up no user database.
 - **Shutdown:** on SIGTERM, it stops accepting connections, cancels running jobs (marking them `cancelled`), lets in-flight sends finish for up to 10 s, then exits `0`.
 - **Logs:** go to stdout as JSON (slog), one line per request at `debug`. Startup reports the build, enabled engines and configuration state without credentials, including exact settings for a missing SABnzbd key. Every send is logged at `info`, with the user, name and category.

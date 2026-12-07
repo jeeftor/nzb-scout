@@ -68,3 +68,5 @@ jobs:
         run: sh scripts/container-smoke.sh "$IMAGE"
       - name: Check the example Compose deployment
         run: sh scripts/compose-smoke.sh "$IMAGE"
+      - name: Check writable and read-only config file binds
+        run: sh scripts/config-bind-smoke.sh "$IMAGE"
