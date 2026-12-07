@@ -70,6 +70,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 - Left-aligned workspace, max width 1280px, with 24px gutters (16px on phones). Use a narrower measure for the idle search form. Pair connection summaries on wider Settings screens and stack them in the same reading order on phones.
 - **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
 - **App bar:** 60px tall on desktop. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
+- Show the running build version with the wordmark on Search, History, and Settings.
 
 ### Search, empty (lg)
 ```
@@ -180,7 +181,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 - **History:** a table of past jobs with columns header (mono), title, when, outcome ("Found by Easynews", "Nothing found", "Failed"), and sends with their pills. A search box filters by header or title. Row actions: **Open** (goes to `/jobs/:id`) and **Search again**. Empty: "No searches yet. Searches you run show up here."
 - **Settings:** shows the effective configuration and lets you edit YAML-backed, non-secret fields. Each field shows its source. Environment and flag overrides are locked and labeled. Credentials show whether they are set. After saving, show which changes are pending restart and keep the active values visible until restart.
   - **Connection setup:** authenticate with the deployment's setup key to save SABnzbd, Easynews and NNTP settings. Offer a saved SABnzbd connection test and optional server discovery. Show exact YAML paths and environment variable names for locked and missing deployment-managed fields. Keep saved credentials out of form values.
-  - **Build information:** the footer shows the version, commit and build date from `GET /version`. The M1 placeholder already shows the version in its footer.
+  - **Build information:** the shared app bar shows the version and the Settings footer shows the commit and build date from `GET /version`.
   - **Engines:** order, on/off with `disabledReason`, health (last success, median time), and **Test** buttons.
   - **Providers:** host, connections, **Test connection**.
   - **SABnzbd:** URL, reachable yes/no, categories.
