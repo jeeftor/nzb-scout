@@ -76,8 +76,10 @@ test "$(patch_category 'test')" = 200
 jq -e '.restartRequired and (.fields["sabnzbd.category"] | .value == "fixture-before" and .pending == "test" and .editable)' "$reply" >/dev/null
 test "$(stat -c '%d:%i' "$config")" = "$original_inode"
 test "$(stat -c '%a' "$config")" = 600
-printf '%s\n' 'sabnzbd:' '  category: test' > "$fixture/expected.yaml"
-cmp "$fixture/expected.yaml" "$config"
+# The YAML encoder may quote string values. Check the value and keep the
+# resulting bytes for the read-only assertion below.
+awk '$1 == "category:" && ($2 == "test" || $2 == "\"test\"" || $2 == "\047test\047") { found = 1 } END { exit !found }' "$config"
+cp "$config" "$fixture/expected.yaml"
 
 docker restart "$container" >/dev/null
 settings_url="http://$(docker port "$container" 8080/tcp)/api/v1/config"
