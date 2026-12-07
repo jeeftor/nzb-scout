@@ -19,9 +19,7 @@ func (s *Service) NZB(ctx context.Context, id string, includePassword bool) ([]b
 	if err != nil {
 		return nil, "", err
 	}
-	fetchCtx, cancel := context.WithTimeout(ctx, s.options.Timeout)
-	defer cancel()
-	normalized, err := s.loadNZB(fetchCtx, result, query)
+	normalized, err := s.loadNZB(ctx, result, query)
 	if err != nil {
 		return nil, "", &domain.Problem{Code: "nzb_unavailable", Message: "The result did not provide a usable NZB."}
 	}
@@ -38,9 +36,7 @@ func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*do
 	if err != nil {
 		return nil, err
 	}
-	fetchCtx, cancel := context.WithTimeout(ctx, s.options.Timeout)
-	normalized, err := s.loadNZB(fetchCtx, result, query)
-	cancel()
+	normalized, err := s.loadNZB(ctx, result, query)
 	if err != nil {
 		return nil, &domain.Problem{Code: "nzb_unavailable", Message: "The result did not provide a usable NZB."}
 	}
@@ -80,10 +76,7 @@ func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query doma
 			return nzb.Normalized{}, fmt.Errorf("read cached NZB: %w", err)
 		}
 	}
-	if s.engine == nil || !contains(result.Engines, s.engine.Name()) {
-		return nzb.Normalized{}, errors.New("the result engine is unavailable")
-	}
-	data, err := s.engine.FetchNZB(ctx, *result)
+	data, err := s.fetchResult(ctx, *result)
 	if err != nil {
 		return nzb.Normalized{}, err
 	}
@@ -99,6 +92,26 @@ func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query doma
 	}
 	result.SHA256, result.MsgsetHash, result.NZBReady = normalized.SHA256, normalized.MsgsetHash, true
 	return normalized, nil
+}
+
+func (s *Service) fetchResult(ctx context.Context, result domain.Result) ([]byte, error) {
+	if len(result.Engines) > 0 {
+		if registration, ok := s.registration(result.Engines[0]); ok {
+			fetchCtx, cancel := context.WithTimeout(ctx, registration.Timeout)
+			defer cancel()
+			return registration.Engine.FetchNZB(fetchCtx, result)
+		}
+	}
+	return nil, errors.New("the result engine is unavailable")
+}
+
+func (s *Service) registration(name string) (Registration, bool) {
+	for _, registration := range s.engines {
+		if registration.Engine.Name() == name {
+			return registration, true
+		}
+	}
+	return Registration{}, false
 }
 
 func (s *Service) upload(ctx context.Context, id string, query domain.Query, normalized nzb.Normalized, options SendOptions) (*domain.SendRecord, error) {

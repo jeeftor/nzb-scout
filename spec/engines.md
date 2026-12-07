@@ -10,7 +10,7 @@ type Engine interface {
 }
 ```
 - **Timeouts:** each engine has its own (config `engines[].timeout`).
-- **HTTP client:** HTTP engines share one `http.Client` with User-Agent `nzb-scout/<version>`.
+- **HTTP clients:** HTTP engines share Go's default connection pool, decline redirects, and send `nzb-scout/<version>` as the User-Agent.
 - **Health:** each engine keeps in memory its last success, last error and p50 latency over the last 50 calls.
 
 ## Adapters
@@ -27,7 +27,7 @@ Engines with missing credentials report `disabled`, and the UI says why (see ui.
 Direct NNTP search first probes article ranges to locate the requested date window. It then streams overview metadata for that range in batches and matches subjects locally. It builds NZBs from the matching message IDs without fetching article bodies. The persistent NZB cache stores generated NZBs. Direct search keeps no persistent cache of overview records, so a new scan fetches those records again.
 
 ## NZBLNK
-- `nzblnk://?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` maps to a Query. Unknown params are ignored.
+- Accept `nzblnk:?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` and the `nzblnk://?` form. The header is required and the title defaults to it. Repeated `g` values retain their order. Unknown params are ignored.
 - `Format(Query)` round-trips with `Parse`. The UI uses it for "Copy as nzblnk".
 
 ## Orchestration
@@ -39,7 +39,7 @@ Direct NNTP search first probes article ranges to locate the requested date wind
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.
 
-For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try candidates in engine result order. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads. In M2, NZBIndex is the only available engine.
+For a one-shot send, a usable hit must fetch and normalize into a valid NZB. Try candidates in engine result order. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads. M3 tries NZBIndex first and Easynews next when enabled and configured.
 
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.

@@ -123,12 +123,12 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h searchHandlers) createJob(w http.ResponseWriter, r *http.Request) {
-	var input queryInput
+	var input json.RawMessage
 	if err := decodeJSON(w, r, &input, false); err != nil {
 		h.failure(w, err)
 		return
 	}
-	query, err := input.query(h.options.FirstHit)
+	query, err := parseJobInput(input, h.options.FirstHit)
 	if err != nil {
 		h.failure(w, err)
 		return

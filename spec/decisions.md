@@ -19,3 +19,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 13 | 2026-12-07 | Search public indexers first, then Easynews, then direct NNTP | Search the header through public indexers before using account-backed search or scanning groups. Public indexers can still run concurrently. |
 | 14 | 2026-12-07 | Save optional archive passwords with jobs and support explicit SABnzbd-style filename export | Resend and export work after restart. SABnzbd API keys and provider credentials remain secret. |
 | 15 | 2026-12-07 | One-shot jobs continue after the HTTP wait, and polling reports the send outcome | A slow response does not require a second upload. Preserve unknown outcomes without automatic retry. Select the first candidate with a usable NZB before attempting a send. |
+| 16 | 2026-12-07 | Accept the `nzblnk:?` and `nzblnk://?` link forms | Both forms map to the same job input. Keep the header required and use it as the title fallback. |
