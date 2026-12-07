@@ -15,7 +15,7 @@ Scripts / bookmarklets ──HTTP────┤
   Easynews  NZBIndex BinSearch NZBKing  NNTP providers
 ```
 - **Runtime:** Go 1.25, with `net/http` and the Go 1.22+ pattern router (no web framework).
-- **UI:** Vite + Svelte 5 + TypeScript, built to `web/dist` and embedded with `go:embed`. There is no Node at runtime.
+- **UI:** Vite + Svelte 5 + TypeScript, built to `web/dist` and embedded with `go:embed`. The UI uses the same HTTP API as scripts, with SSE for live updates. There is no Node at runtime.
 - **Libraries:**
   - `github.com/Tensai75/nntpDirectSearch` — direct search
   - `github.com/Tensai75/nzbparser` — NZB parse/write
@@ -23,7 +23,7 @@ Scripts / bookmarklets ──HTTP────┤
   - `github.com/PuerkitoBio/goquery` — HTML scrapers
   - `modernc.org/sqlite` — pure-Go SQLite, so the build needs no cgo
   - `gopkg.in/yaml.v3` — config
-- **Licensing:** the project is MIT. Engine logic is ported from nzb-monkey-go (MIT), with attribution in `NOTICE`.
+- **Licensing:** the project is MIT. The search adapters and SABnzbd handoff are ported from nzb-monkey-go. Its copyright and MIT license are preserved in `NOTICE` and included with distributions containing the ported code.
 
 ## Repository layout
 ```
