@@ -54,14 +54,14 @@ providers:                      # NNTP: directsearch + completeness check
     password: ""                # secret
     connections: 20
 
-engines:                        # list order = priority
-  - { name: easynews,     enabled: true,  timeout: 30s }
+engines:                        # list order within each search stage
   - { name: nzbindex,     enabled: true,  timeout: 30s }
   - { name: binsearch,    enabled: true,  timeout: 30s }
+  - { name: nzbking,      enabled: false, timeout: 30s }
+  - { name: easynews,     enabled: true,  timeout: 30s }
   - { name: directsearch, enabled: true,  timeout: 10m,
       provider: primary, hours_back: 12, hours_forward: 12,
       step: 20000, connections: 20, first_group_only: false }
-  - { name: nzbking,      enabled: false, timeout: 30s }
 
 search:
   concurrency: 4

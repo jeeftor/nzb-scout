@@ -69,11 +69,11 @@ nzb-scout/
 type Query struct {
   Header   string     // required
   Title    string     // display + SAB job name; default = Header
-  Password string     // optional
+  Password string     // optional archive password, saved with the job; omitted from job responses
   Groups   []string   // optional; required by directsearch
   Date     *time.Time // optional; required by directsearch
-  Engines  []string   // optional subset; default = enabled engines in config order
-  FirstHit bool       // cancel remaining engines after the first non-empty result
+  Engines  []string   // optional subset; defaults to all enabled engines
+  FirstHit bool       // stop the staged search after the first non-empty result
 }
 
 type Result struct {
@@ -132,5 +132,6 @@ type SendRecord struct {
   - `checks(id, result_id, provider, checked, present, sampled, created_at)`
   - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status)`
 - **Migrations:** embedded, and versioned with `PRAGMA user_version`.
-- **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`, cleaned up together with history retention.
+- **Archive passwords:** save the search password in `query_json` for resend and export. Job, history and SSE payloads omit it.
+- **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`, cleaned up together with history retention. Cached NZBs may contain archive password metadata.
 - **Running jobs:** the in-memory state is authoritative while a job runs. It's written through to SQLite on each state change, so a restart marks interrupted jobs as `failed` with the error "interrupted by restart".

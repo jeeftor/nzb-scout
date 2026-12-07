@@ -6,7 +6,7 @@
 - **Character:** a scout working at night. It's quiet until it finds something, then unmistakable. The UI should feel like an instrument, not a dashboard.
 
 ## Design principles
-1. **The sweep is the one memorable thing.** The engine race (§Sweep) gets the only colour, motion and personality on the page. Everything else stays quiet and disciplined.
+1. **The sweep is the one memorable thing.** The search progress (§Sweep) gets the only colour, motion and personality on the page. Everything else stays quiet and disciplined.
 2. **Amber means found.** The accent colour is reserved for a hit and for the single primary action that follows it ("Send to SABnzbd"). It never decorates.
 3. **Usenet data looks like data.** Headers, subjects and message IDs are set in the mono face. Everything a person reads (labels, buttons, messages) is in the sans. Mono is never used for labels.
 4. **Rows, not cards.** Results are a table on desktop and a list on phones. There are no card grids.
@@ -99,18 +99,18 @@ The wordmark collapses, and the header slip shrinks to one line, with the header
 ├──────────────────────────────────────────────────────────────────────────┤
 │ ┌ b7Kq2LmZx9Pw4T   Some.Show.S01E01   pw ●●●●●   [Edit] [Search again] ┐ │
 │                                                                          │
-│  Easynews      ████████████████████▌  Found 3 in 1.4 s     (sodium lane) │
-│  NZBIndex      ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, Easynews found it  │
-│  BinSearch     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, Easynews found it  │
-│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a group and post date  │
+│  NZBIndex      ████████████████████▌  Found 3 in 1.4 s     (sodium lane) │
+│  BinSearch     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, NZBIndex found it  │
 │  NZBKing       ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Turned off in settings      │
+│  Easynews      ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Skipped, NZBIndex found it  │
+│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a group and post date  │
 │                0s        1s        2s        3s                          │
 │                                                                          │
 │  3 posts                                                 Sort: Newest ▾  │
 │ ─────────────────────────────────────────────────────────────────────────│
 │  Subject                              Size     Files  Age   Complete     │
 │  [Some.Show.S01E01.1080p…b7Kq2LmZx9]  4.21 GB  63     3 d   99.8%  [Send to SABnzbd] │
-│     poster@example  alt.binaries.x    Easynews, NZBIndex  [Check] [NZB]  │
+│     poster@example  alt.binaries.x    NZBIndex  [Check] [NZB]  │
 │  [Some.Show.S01E01.720p…]             1.98 GB  31     3 d   Check        │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
@@ -123,9 +123,9 @@ The wordmark collapses, and the header slip shrinks to one line, with the header
 │ │ b7Kq2LmZx9Pw4T         │ │
 │ │ Some.Show.S01E01  ●●●● │ │
 │ └────────────────────────┘ │
-│ Easynews   ███████▌ 3, 1.4s│
-│ NZBIndex   ━━━━━━  stopped │
+│ NZBIndex   ███████▌ 3, 1.4s│
 │ BinSearch  ━━━━━━  stopped │
+│ Easynews   ┄┄┄┄┄┄  skipped │
 │ Direct     ┄┄┄┄┄┄  skipped │
 │                            │
 │ Some.Show.S01E01.1080p…    │
@@ -153,7 +153,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | found | `--sodium` fill to the stop time, `--sodium-wash` behind the lane | Found 3 in 1.4 s |
 | none | `--lichen` solid to the stop time | Nothing found in 2.1 s |
 | error | `--lichen` to the stop time, ending in a `--signal` cap | NZBIndex didn't respond in 30 s. Try again |
-| skipped (first hit) | solid `--line`, full width | Stopped, Easynews found it |
+| skipped (first hit) | solid `--line` if stopped, dotted `--line` before starting | Stopped, NZBIndex found it / Skipped, NZBIndex found it |
 | skipped (validation) | dotted `--line` | Needs a group and post date |
 | disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
 
@@ -170,7 +170,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
 | **CheckBadge** | `Check` (a ghost button) → `Checking 34%` → `99.8%` (verdigris), `94.1%` (sodium with dashed outline), or `61.0%` (signal). Hovering or focusing shows a per-provider breakdown. |
-| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), Password (prefilled), Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
+| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), optional Password, Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**, with an **Include password in filename** option for sharing or manual upload. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
 | **SabStatusPill** | Sits on the row after a send. It shows Queued, Downloading 34%, Paused, Completed (verdigris) or Failed (signal), polling every 3 s and stopping at a final state. Clicking it opens SABnzbd in a new tab, if `sabnzbd.url` is browser-reachable (a config flag). |
 | **Toasts** | Bottom-left on desktop, top on phones. They auto-dismiss after 5 s, but errors stay until dismissed. At most three are shown. |
 | **EmptyState** | Text and one action, with no illustrations. |

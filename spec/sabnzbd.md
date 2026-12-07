@@ -24,4 +24,5 @@ All calls go to `{sabnzbd.url}/api` with `output=json&apikey=…`.
   - history `Completed` → `completed`; `Failed` → `failed`
   - otherwise `unknown`
 - **Name:** defaults to the Query title, else the header. Characters that are invalid in filenames are replaced.
+- **Archive password:** optional. Prefer the password supplied with the send, then the password supplied with the search, then any password read from the source NZB. Send the selected value through SABnzbd's `password` field. Omit that field if no password is available. The automatic upload uses the plain filename and job name. Users can explicitly export a `Title {{password}}.nzb` filename for manual upload or sharing.
 - **Host whitelist:** SABnzbd rejects requests whose `Host` isn't in its `host_whitelist`. If the container hostname is refused, either add it to the whitelist or point `sabnzbd.url` at an address SAB accepts. The startup probe error must say this.
