@@ -140,14 +140,16 @@
 
 <svelte:head><title>History · nzb-scout</title></svelte:head>
 
-<div class="page-heading"><h1>History</h1></div>
-<form class="history-filter" onsubmit={filterNow}>
-  <label for="history-filter">Filter by header or title</label>
-  <div class="filter-inputs">
-    <input id="history-filter" type="search" bind:value={filter} oninput={filterSoon} />
-    <button type="submit" class="button-ghost">Filter</button>
-  </div>
-</form>
+<header class="history-heading">
+  <h1>History</h1>
+  <form class="history-filter" onsubmit={filterNow}>
+    <label for="history-filter">Filter by header or title</label>
+    <div class="filter-inputs">
+      <input id="history-filter" type="search" bind:value={filter} oninput={filterSoon} />
+      <button type="submit" class="button-ghost">Filter</button>
+    </div>
+  </form>
+</header>
 
 {#if failure}
   <div class="history-error" role="alert">
@@ -157,34 +159,41 @@
 {/if}
 
 {#if items.length}
-  <table class="history-table">
-    <thead><tr><th scope="col">Header</th><th scope="col">Title</th><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">Sends</th><th scope="col">Actions</th></tr></thead>
-    <tbody>
-      {#each items as { job, sends } (job.id)}
-        <tr>
-          <td class="history-header mono">{job.query.header}</td>
-          <td class="history-title">{job.query.title}</td>
-          <td class="history-date"><time datetime={job.createdAt}>{dateLabel(job.createdAt)}</time></td>
-          <td class="history-outcome">{outcome(job)}</td>
-          <td class="history-sends">
-            {#if sends.length}
-              <ul>
-                {#each sends as send (send.id)}
-                  <li><span>{send.name}</span> <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
-                {/each}
-              </ul>
-            {:else}<span class="muted">No sends</span>{/if}
-          </td>
-          <td class="history-actions">
-            <a class="button-ghost" href={`/jobs/${encodeURIComponent(job.id)}`}>Open</a>
-            <a class="button-ghost" href={repeatSearch(job.query)}>Search again</a>
-          </td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
+  <div class="history-surface">
+    <!-- svelte-ignore a11y_no_redundant_roles (Mobile display overrides can remove native table semantics.) -->
+    <table class="history-table" aria-label="Search history" role="table">
+      <thead><tr><th scope="col">Header</th><th scope="col">Title</th><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">Sends</th><th scope="col">Actions</th></tr></thead>
+      <!-- svelte-ignore a11y_no_redundant_roles (Keep rowgroup semantics with block layout.) -->
+      <tbody role="rowgroup">
+        {#each items as { job, sends } (job.id)}
+          <!-- svelte-ignore a11y_no_redundant_roles (Keep row semantics with grid layout.) -->
+          <tr role="row">
+            <td class="history-header mono" role="cell">{job.query.header}</td>
+            <td class="history-title" role="cell">{job.query.title}</td>
+            <td class="history-date" role="cell"><time datetime={job.createdAt}>{dateLabel(job.createdAt)}</time></td>
+            <td class="history-outcome" class:found={job.status === 'done' && !!job.hit} role="cell">{outcome(job)}</td>
+            <td class="history-sends" role="cell">
+              {#if sends.length}
+                <ul>
+                  {#each sends as send (send.id)}
+                    <li><span>{send.name}</span> <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
+                  {/each}
+                </ul>
+              {:else}<span class="muted">No sends</span>{/if}
+            </td>
+            <td class="history-actions" role="cell">
+              <div class="row-actions">
+                <a class="button-ghost" href={`/jobs/${encodeURIComponent(job.id)}`}>Open</a>
+                <a class="button-ghost" href={repeatSearch(job.query)}>Search again</a>
+              </div>
+            </td>
+          </tr>
+        {/each}
+      </tbody>
+    </table>
+  </div>
 {:else if !loading && !failure}
-  <p class="empty-state" role="status">{appliedFilter ? 'No searches match this filter.' : 'No searches yet. Searches you run show up here.'}</p>
+  <div class="history-surface"><p class="empty-state" role="status">{appliedFilter ? 'No searches match this filter.' : 'No searches yet. Searches you run show up here.'}</p></div>
 {/if}
 
 {#if loading}
@@ -194,26 +203,39 @@
 {/if}
 
 <style>
-  .history-filter { display: grid; gap: 4px; max-width: 28rem; margin-block: 16px 24px; }
+  .history-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; margin-block-end: 24px; }
+  .history-heading h1 { margin: 0; }
+  .history-filter { display: grid; gap: 6px; inline-size: min(100%, 26rem); }
   .filter-inputs { display: flex; gap: 8px; }
-  .filter-inputs input { flex: 1; min-width: 0; }
-  .history-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .filter-inputs input { flex: 1; min-inline-size: 0; background: var(--petrol-raised); }
+  .history-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-block-end: 16px; }
+  .history-error p { margin: 0; color: var(--signal-text); }
+  .history-surface { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
+  .history-surface .empty-state { margin: 0; padding: 20px; }
   .history-table { width: 100%; }
-  .history-header, .history-title { overflow-wrap: anywhere; }
-  .history-date, .history-outcome { color: var(--lichen); }
+  .history-table th, .history-table td { padding: 14px 16px; }
+  .history-table th { background: var(--surface-subtle); color: var(--lichen); white-space: nowrap; }
+  .history-table th:first-child { border-start-start-radius: calc(var(--panel-radius) - 1px); }
+  .history-table th:last-child { border-start-end-radius: calc(var(--panel-radius) - 1px); }
+  .history-table tbody tr:last-child td { border-block-end: 0; }
+  .history-table td { overflow-wrap: anywhere; }
+  .history-title { font-weight: 600; }
+  .history-date, .history-outcome, .history-sends { color: var(--lichen); }
+  .history-outcome.found { color: var(--sodium-text); font-weight: 600; }
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
+  .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
-  .history-actions a { white-space: nowrap; margin: 2px; }
+  .history-actions a { white-space: nowrap; }
   .load-more { margin-top: 16px; }
-  @media (max-width: 767px) {
+  @media (max-width: 1023px) {
     .history-table, .history-table tbody { display: block; }
     .history-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-    .history-table tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; padding-block: 12px; border-bottom: 1px solid var(--line); }
-    .history-table td { display: block; padding: 0; border: 0; min-width: 0; }
-    .history-header { grid-column: 1 / -1; }
-    .history-title { grid-column: 1 / -1; }
-    .history-sends, .history-actions { grid-column: 1 / -1; }
-    .history-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    .history-actions a { margin: 0; }
+    .history-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 14px; border-block-end: 1px solid var(--line); }
+    .history-table tbody tr:last-child { border-block-end: 0; }
+    .history-table td { display: block; padding: 0; border: 0; min-inline-size: 0; }
+    .history-header, .history-title, .history-sends, .history-actions { grid-column: 1 / -1; }
+    .history-header, .history-date, .history-outcome { font-size: var(--t-small); }
+    .history-outcome { justify-self: end; text-align: end; }
+    .history-actions { margin-block-start: 4px; }
   }
 </style>

@@ -205,9 +205,10 @@
 
 <svelte:head><title>Settings · nzb-scout</title></svelte:head>
 
-<div class="page-heading"><h1>Settings</h1></div>
+<header class="settings-heading"><h1>Settings</h1></header>
 
-<section aria-labelledby="settings-engines">
+<div class="service-grid">
+<section class="settings-panel engine-panel" aria-labelledby="settings-engines">
   <h2 id="settings-engines">Search engines</h2>
   {#if engines?.length}
     <ul class="summary-list">
@@ -215,7 +216,7 @@
         <li class="engine-row">
           <div>
             <strong>{engineLabels[engine.name] ?? engine.name}</strong>
-            <span class="muted">{engine.enabled ? 'On' : 'Off'}</span>
+            <span class="status-pill" data-status={engine.enabled ? 'completed' : undefined}>{engine.enabled ? 'On' : 'Off'}</span>
             {#if engine.disabledReason}<p class="muted">{engine.disabledReason}</p>{/if}
             {#if engine.lastOk || engine.lastError || engine.p50Ms !== undefined}
               <p class="muted">
@@ -240,14 +241,15 @@
   {/if}
 </section>
 
-<section aria-labelledby="settings-providers">
+<section class="settings-panel" aria-labelledby="settings-providers">
   <h2 id="settings-providers">Providers</h2>
   {#if providers?.length}
     <ul class="summary-list">
       {#each providers as provider (provider.name)}
         <li class="provider-row">
           <div>
-            <strong>{provider.name}</strong><span class="mono">{provider.host}</span>
+            <strong>{provider.name}</strong>
+            {#if provider.host}<p class="mono provider-host">{provider.host}</p>{/if}
             <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}</p>
             {#if provider.disabledReason}<p class="muted">{provider.disabledReason}</p>{/if}
           </div>
@@ -265,18 +267,19 @@
   {/if}
 </section>
 
-<section aria-labelledby="settings-sabnzbd">
+<section class="settings-panel" aria-labelledby="settings-sabnzbd">
   <h2 id="settings-sabnzbd">SABnzbd</h2>
   <dl class="connection-info">
     <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
-    <dt>Connection</dt><dd>{categories ? 'Reachable' : categoryError || 'Checking…'}</dd>
+    <dt>Connection</dt><dd class:failed={!!categoryError}>{#if categories}<span class="status-pill" data-status="completed">Reachable</span>{:else}{categoryError || 'Checking…'}{/if}</dd>
     {#if categories}
       <dt>Categories</dt><dd>{categories.length ? categories.join(', ') : 'No categories configured'}</dd>
     {/if}
   </dl>
 </section>
+</div>
 
-<section aria-labelledby="settings-configuration">
+<section class="settings-panel" aria-labelledby="settings-configuration">
   <h2 id="settings-configuration">Configuration</h2>
   {#if configError}<p role="alert" class="failed">{configError}</p>{/if}
   {#if view}
@@ -295,7 +298,11 @@
                 <div class="field-label">
                   {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
                   {:else}<strong>{displayName(path)}</strong>{/if}
-                  <p id={`${fieldId}-source`} class="muted">{sourceLabels[field.source] ?? field.source}{#if field.reason}<br />{field.reason}{/if}</p>
+                  <div id={`${fieldId}-source`} class="field-source muted">
+                    <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
+                    {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
+                    {#if field.reason}<p>{field.reason}</p>{/if}
+                  </div>
                 </div>
                 <div class="field-control">
                   {#if field.set !== undefined}
@@ -330,11 +337,11 @@
           </details>
         {/each}
         <div class="form-actions config-actions">
-          <button type="submit" class="button-ghost" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
           {#if Object.keys(drafts).length}<button type="button" class="button-ghost" onclick={() => { drafts = {}; configError = '' }}>Discard edits</button>{/if}
+          <button type="submit" class="button-action" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
         </div>
       </fieldset>
-      {#if saveStatus}<p role="status">{saveStatus}</p>{/if}
+      {#if saveStatus}<p role="status" class="save-status">{saveStatus}</p>{/if}
     </form>
   {:else if configError}
     <button type="button" class="button-ghost" onclick={() => loadConfig()}>Try again</button>
@@ -344,7 +351,7 @@
 </section>
 
 {#if appBase}
-  <section aria-labelledby="settings-shortcuts">
+  <section class="settings-panel" aria-labelledby="settings-shortcuts">
     <h2 id="settings-shortcuts">Shortcuts</h2>
     <div class="shortcut-actions">
       <a class="button-ghost" href={bookmarklet} draggable="true">nzb-scout bookmarklet</a>
@@ -364,45 +371,68 @@
 {/if}
 
 {#if version}
-  <footer class="muted">
-    <span>nzb-scout {version.version}</span>
+  <footer class="build-info muted">
+    <strong>nzb-scout {version.version}</strong>
     {#if version.commit && version.commit !== 'unknown'}<span>Commit <code>{version.commit.slice(0, 12)}</code></span>{/if}
     {#if version.buildDate && version.buildDate !== 'unknown'}<span>Built <time datetime={version.buildDate}>{new Date(version.buildDate).toLocaleDateString()}</time></span>{/if}
   </footer>
 {/if}
 
 <style>
-  section { margin-block: 24px; }
-  section > h2 { margin-bottom: 8px; }
-  .summary-list { border-block-start: 1px solid var(--line); list-style: none; margin: 0; padding: 0; }
-  .engine-row, .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; border-bottom: 1px solid var(--line); padding-block: 8px; align-items: center; overflow-wrap: anywhere; }
-  .summary-list strong { margin-right: 8px; }
+  .settings-heading h1 { margin: 0 0 20px; }
+  .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }
+  .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
+  .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .settings-panel > h2 { margin-block-end: 14px; }
+  .settings-panel > p:last-child { margin-block-end: 0; }
+  .summary-list { list-style: none; margin: 0; padding: 0; }
+  .engine-row, .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; border-block-start: 1px solid var(--line); padding-block: 12px; align-items: start; overflow-wrap: anywhere; }
+  .engine-row:last-child, .provider-row:last-child { padding-block-end: 0; }
+  .summary-list .status-pill { margin-inline-start: 4px; }
   .summary-list p { margin: 4px 0 0; }
-  .connection-test { grid-column: 1 / -1; }
-  .connection-info { display: grid; grid-template-columns: minmax(5rem, auto) minmax(0, 1fr); gap: 4px 16px; margin: 0; }
+  .provider-host { font-size: var(--t-small); }
+  .connection-test { grid-column: 1 / -1; color: var(--lichen); }
+  .connection-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 0; }
   .connection-info dd { margin: 0; overflow-wrap: anywhere; }
-  .connection-info dt { color: var(--lichen); }
+  .connection-info dt { color: var(--lichen); padding-block-start: 1px; }
   fieldset { padding: 0; border: 0; min-inline-size: 0; margin: 0; }
-  details { border-top: 1px solid var(--line); }
-  details:last-of-type { border-bottom: 1px solid var(--line); }
-  summary { padding-block: 8px; font-weight: 600; cursor: pointer; }
-  .config-row { display: grid; grid-template-columns: minmax(9rem, 1fr) minmax(0, 1.3fr); gap: 12px; border-top: 1px solid var(--line); padding-block: 8px; align-items: baseline; }
-  .field-label p { margin: 4px 0 0; font-size: var(--t-small); }
+  details { border-block-start: 1px solid var(--line); }
+  details:last-of-type { border-block-end: 1px solid var(--line); }
+  summary { min-block-size: 44px; padding: 10px 8px; align-content: center; border-radius: 8px; font-weight: 600; cursor: pointer; }
+  summary:hover, details[open] summary { background: var(--surface-subtle); }
+  summary::marker { color: var(--lichen); }
+  .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
+  .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
+  .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
+  .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
+  .field-source p { flex-basis: 100%; margin: 0; }
   .field-control input:not([type='checkbox']), .field-control select { width: 100%; }
   .field-control input[type='checkbox'] { inline-size: 1.2rem; block-size: 1.2rem; }
   .field-readonly { overflow-wrap: anywhere; }
   .field-note { margin: 4px 0 0; color: var(--lichen); font-size: var(--t-small); }
-  .config-actions { margin-top: 12px; }
+  .config-actions { margin-block-start: 14px; }
+  .save-status { margin: 12px 0 0; }
   .failed { color: var(--signal-text); }
-  .pending-note { font-weight: 600; }
-  .shortcut-actions, footer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .url-example { margin-block: 8px; }
-  .url-example > div { display: flex; gap: 8px; margin-top: 4px; }
+  .pending-note { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); font-weight: 600; }
+  .shortcut-actions, .build-info { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
+  .shortcut-actions { margin-block-end: 10px; }
+  .url-example + .url-example { margin-block-start: 12px; }
+  .url-example > div { display: flex; gap: 8px; margin-block-start: 4px; }
   .url-example input { min-width: 0; flex: 1; }
-  footer { border-top: 1px solid var(--line); padding-block: 12px; font-size: var(--t-small); }
+  .build-info { border-block-start: 1px solid var(--line); gap: 4px 12px; padding-block: 12px; font-size: var(--t-small); }
+  .build-info strong { color: var(--bone); }
+  @media (min-width: 820px) {
+    .settings-heading h1 { margin-block-end: 24px; }
+    .service-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 20px; }
+    .engine-panel { grid-row: 1 / 3; }
+    .config-row { grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
+  }
   @media (max-width: 639px) {
-    summary { min-height: 44px; }
-    .config-row { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+    .provider-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .provider-row button { justify-self: start; }
+    .connection-info .mono { font-size: var(--t-small); }
+    .config-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .config-row:has(input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
     .config-row:has(input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
   }
 </style>

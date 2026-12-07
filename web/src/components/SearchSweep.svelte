@@ -94,7 +94,8 @@
 </script>
 
 {#if lanes.length}
-  <section class="sweep" aria-label="Search engines">
+  <section class="sweep" aria-labelledby="sweep-title">
+    <h2 id="sweep-title">Search engines</h2>
     <div class="sweep-lanes">
       {#each lanes as lane (lane.name)}
         <button
@@ -107,7 +108,7 @@
           onclick={() => onFilter(filter === lane.name ? '' : lane.name)}
         >
           <span class="lane-name">{names[lane.name] || lane.name}</span>
-          <span class="lane-track" aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
+          <span class="lane-track" class:elapsed-track={lane.name !== 'directsearch' || !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
           <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
@@ -126,12 +127,21 @@
 {/if}
 
 <style>
-  .sweep { margin-block: 1.5rem; }
+  .sweep {
+    padding: clamp(.625rem, 1.75vw, 1rem);
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+  }
+  .sweep h2 { margin: .25rem .5rem .875rem; }
+  .sweep-lanes { border-block-start: 1px solid var(--line); }
+  .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
+  .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
   .lane-axis {
     display: grid;
     grid-template-columns: var(--lane-columns, minmax(7rem, .8fr) minmax(0, 2.2fr) minmax(13rem, 1.2fr));
     gap: var(--lane-gap, .75rem);
-    padding: .25rem calc(.5rem + 1px) 0;
+    padding: .5rem calc(.5rem + 1px) .125rem;
     font-size: var(--t-small, .8rem);
   }
   .axis-ticks { grid-column: 2; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); white-space: nowrap; }
@@ -141,6 +151,7 @@
   .axis-ticks span:last-child { grid-column: 6; justify-self: end; }
   .sr-update { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   @media (max-width: 639px) {
+    .sweep h2 { margin: .25rem .25rem .625rem; }
     .lane-axis { display: none; }
   }
 </style>

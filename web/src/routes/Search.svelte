@@ -564,13 +564,13 @@
   </button>
 {/snippet}
 
-<div class="search-page">
+<div class="search-page" class:editing>
   {#if editing}
     <div class="search-intro">
-      <h1>nzb-scout</h1>
-      <p>Find a Usenet post by its header and send it to SABnzbd.</p>
+      <h1>Search Usenet</h1>
+      <p class="muted">Find a post by its header and send it to SABnzbd.</p>
     </div>
-    <form class="header-slip" onsubmit={(event) => { event.preventDefault(); void start() }}>
+    <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
       <label class="header-field">
         Header
         <input class="mono" bind:this={headerInput} bind:value={header} oninput={syncURL} maxlength="512" spellcheck="false" autocapitalize="off" autocomplete="off" required />
@@ -625,7 +625,7 @@
         <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
       </details>
       <div class="form-actions">
-        <button type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
+        <button class="button-action" type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
       </div>
     </form>
     <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
@@ -665,7 +665,7 @@
       {/if}
       {#if job.results.length}
         <div class="results-toolbar">
-          <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'}</h2>
+          <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
           <label>Sort
             <select bind:value={sort}>
               <option value="newest">Newest</option>
@@ -768,36 +768,48 @@
 </div>
 
 <style>
-  .search-page { min-width: 0; }
-  .search-intro { margin-block: 1.5rem 1rem; }
+  .search-page { min-width: 0; gap: clamp(1rem, 3vw, 1.75rem); }
+  .search-page.editing { max-width: 54rem; }
+  .search-intro { padding-block: clamp(.25rem, 2vw, 1.25rem) .25rem; }
   .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
-  .search-intro p, .search-hint { margin-block: .375rem 0; }
-  .header-slip { display: grid; gap: 1rem; padding: clamp(.75rem, 3vw, 1.5rem); border: 1px solid var(--line); border-radius: 10px; background: var(--petrol-raised); }
+  .search-intro p { margin-block: .5rem 0; }
+  .search-hint { margin: -.25rem 0 0; padding-inline: .125rem; font-size: var(--t-small); }
+  .header-slip { padding: clamp(1rem, 3vw, 1.75rem); }
   .header-field, .query-fields label, .password-field { display: grid; gap: .375rem; min-width: 0; }
-  .header-field input { font-size: var(--t-hero, 1.8rem); font-weight: 500; }
-  .query-fields { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+  .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
+  .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
+  .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
   .password-field span { display: flex; gap: .5rem; }
   .password-field button { flex-shrink: 0; }
-  .query-options[open] .query-fields { margin-block: .75rem; }
-  summary { cursor: pointer; padding-block: .5rem; }
-  fieldset { display: flex; flex-wrap: wrap; gap: .5rem 1rem; margin-block-end: .5rem; border: 1px solid var(--line); }
+  .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
+  .query-options[open] { padding-block-end: .5rem; }
+  .query-options[open] .query-fields { margin-block: .25rem .75rem; }
+  summary { padding-block: .5rem; font-weight: 600; }
+  fieldset { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-end: .25rem; }
   .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
   .group-list { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0; margin: .5rem 0 0; list-style: none; }
   .group-list button { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
-  .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: .75rem; }
-  .query-summary h1 { margin: 0; font-size: var(--t-lead, 1.2rem); overflow-wrap: anywhere; }
-  .query-summary p { margin-block: .25rem 0; overflow-wrap: anywhere; }
+  .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: clamp(1rem, 2vw, 1.5rem); }
+  .query-summary > div { min-width: 0; }
+  .query-summary h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
+  .query-summary p { margin-block: .375rem 0; color: var(--lichen); overflow-wrap: anywhere; }
   .form-actions, .results-toolbar, .result-actions, .search-notice { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .form-actions { justify-content: end; }
-  .results-toolbar { justify-content: space-between; margin-block-end: .5rem; }
+  .search-form .button-action { min-inline-size: 7rem; }
+  .results { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
+  .results:empty { border: 0; box-shadow: none; }
+  .results-toolbar { justify-content: space-between; padding: .875rem clamp(.875rem, 2vw, 1.25rem); }
+  .results-toolbar label { display: flex; align-items: center; gap: .5rem; color: var(--lichen); }
   .results-toolbar h2 { margin: 0; }
   .result-table { width: 100%; border-collapse: collapse; }
-  .result-table thead { position: sticky; top: var(--app-bar-height, 3rem); background: var(--petrol-raised); }
-  .result-table td, .result-table th { text-align: left; padding: .5rem; border-bottom: 1px solid var(--line); }
+  .result-table thead th { background: var(--surface-subtle); }
+  .result-table td, .result-table th { text-align: left; padding: .625rem clamp(.5rem, 1.5vw, 1.25rem); border-top: 1px solid var(--line); border-bottom: 0; }
+  .result-table tbody tr:not(.result-details):focus-within { background: var(--sodium-wash); }
   .result-table .desktop-result-meta { white-space: nowrap; }
   .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
   .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
+  .result-details { background: var(--surface-subtle); }
   .result-details div { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .875rem; overflow-wrap: anywhere; }
   .result-check { margin-block-start: .5rem; }
   .result-check p { margin: .5rem 0; }
@@ -816,9 +828,9 @@
   .status-pill[data-status="failed"] { border-color: var(--signal); }
   .mobile-result-meta { display: none; }
   .search-error { margin-block: .75rem; padding: .5rem .75rem; border-inline-start: .2rem solid var(--signal); }
-  .search-notice { margin-block: .75rem; }
+  .search-notice { padding: .75rem 1rem; border-block-end: 1px solid var(--line); }
   .search-notice p { margin: 0; }
-  .empty-state { min-height: 2.75rem; }
+  .empty-state { min-height: 2.75rem; margin: 0; padding: 1rem; }
   .toast { position: fixed; inset: auto auto 1rem 1rem; max-width: min(32rem, calc(100% - 2rem)); padding: .75rem 1rem; margin: 0; background: var(--petrol-raised); border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
   @media (max-width: 767px) {
     .query-fields { grid-template-columns: 1fr; }
@@ -826,10 +838,14 @@
     .result-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .result-table .desktop-result-meta { display: none; }
     .result-table td.result-actions { display: flex; }
-    .result-table tbody td { border: 0; padding-block: .25rem; }
-    .result-table tr { border-bottom: 1px solid var(--line); padding-block: .375rem; }
+    .result-table tbody td { border: 0; padding: .25rem .875rem; }
+    .result-table tbody tr { border-block-start: 1px solid var(--line); padding-block: .5rem; }
     .mobile-result-meta { display: block; margin: 0 0 .25rem; }
     .mobile-check { display: block; }
     .toast { inset: 1rem 1rem auto; }
+  }
+  @media (max-width: 639px) {
+    .header-field input { font-size: clamp(1.25rem, 5vw, 1.55rem); }
+    .search-form .button-action { width: 100%; }
   }
 </style>
