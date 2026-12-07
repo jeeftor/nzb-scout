@@ -10,7 +10,7 @@
 
 - Work on a dedicated branch. When a milestone meets its acceptance criteria, squash-merge its pull request into `master` as one commit labeled with the milestone, such as `M1: Service skeleton`, `M2: NZBIndex and SABnzbd`, or `M3: Easynews and NZBLNK`.
 - Use CI for automated checks and container smoke tests. Run acceptance that needs real providers or SABnzbd on a deployed test host. Record which checks ran and their results. Keep site-specific deployment files and credentials outside this repository.
-- Follow the [release spec](spec/release.md) for publishing. Once the release workflow is available, `master` publishes edge builds and `vX.Y.Z` tags publish versioned releases. Milestone numbers label commits. SemVer tags identify releases.
+- Follow the [release spec](spec/release.md) for publishing. `master` publishes edge builds, and milestone branches publish commit-specific candidates for external acceptance. Milestone numbers label commits. SemVer tags identify versioned releases starting at M7.
 
 ## Project conventions
 

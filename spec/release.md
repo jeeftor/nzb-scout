@@ -1,19 +1,21 @@
 # CI and release
 
-## CI (`.github/workflows/ci.yml`, on pull requests and pushes)
+## CI (`.github/workflows/ci.yml`)
+- Run on pull requests and as a prerequisite for publishing a pushed commit.
 - **M1:** run `go vet`, `go test -race ./...`, and build the image. Run it read-only as an arbitrary UID with writable config and data mounts. Check `/healthz` and the image size.
 - **Build caches:** cache Go modules through GitHub Actions and use BuildKit's GitHub Actions cache for the CI Docker build, including intermediate layers. Load the built image and smoke-test that image.
 - **With the API:** lint `api/openapi.yaml` and validate HTTP handler contracts. Add `golangci-lint` and `govulncheck` as the service grows.
 - **With the web UI:** run `npm ci`, `npm run check` (svelte-check), `npm test`, `npm audit --omit=dev`, and Playwright + axe in both themes. Check that generated `web/src/lib/api.ts` matches the committed OpenAPI spec.
 
 ## Release (`.github/workflows/release.yml`)
-- **Pushes to `master`:**
-  - publish `ghcr.io/<owner>/nzb-scout:edge` and `:sha-<short>`.
-- **`vX.Y.Z` tags:**
+- **Milestone branches:** after CI passes on a push to `feature/m[0-9]*`, publish `ghcr.io/<owner>/nzb-scout:sha-<short>` for `linux/amd64` and `linux/arm64`. The short SHA uses 12 characters. Pull this commit-specific image for deployed milestone acceptance. A rerun reuses the image if the tag already exists.
+- **Pushes to `master`:** after CI passes, publish the same commit-specific image. Point `:edge` at that image when the commit is still the tip of `master`.
+- GitHub Container Registry packages start private. Make the package public in its settings if the deployment host needs anonymous pulls. A private package requires a credential with package read access.
+- **`vX.Y.Z` tags (M7):**
   - publish `:X.Y.Z`, `:X.Y`, `:latest`, built with buildx for `linux/amd64` and `linux/arm64`;
   - attach an SBOM and provenance attestation;
   - create a GitHub release with notes generated from commits.
-- **Image builds:** use a separate BuildKit cache scope for release builds so CI and release jobs can reuse their own layers.
+- **Image builds:** use a separate BuildKit cache scope for publishing. Import the CI cache as well to reuse common layers. Cross-compile the static Go binary for each target on the builder's native platform.
 - **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The full UI shows the same build information in the Settings footer.
 
 ## Versioning
