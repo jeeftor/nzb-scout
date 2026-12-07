@@ -16,5 +16,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M10 | **Writable file mounts:** save Settings and connection setup to a configuration file bind-mounted directly into a Linux container | A fixture container saves a writable bind mount and the host file keeps the new value after restart. A read-only file bind stays locked. |
 | M11 | **Engine diagnostics:** report safe failure details for Settings tests and search jobs | Test timeout, HTTP failure, malformed response, and redaction with fixtures. Confirm a valid empty response remains a successful search. |
 | M12 | **Visible build version:** show the running version on every screen and in the first server startup log | Check Search, History, and Settings at phone and desktop widths. Verify the first log matches `/version` even at `warn` or `error`. |
+| M13 | **User Script preview** (ui.md). Add an abook.link setup tab with the proposed handoff and a manual path to Search. | Open the tab directly and from navigation at phone and desktop widths. Verify the manual path and app version. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

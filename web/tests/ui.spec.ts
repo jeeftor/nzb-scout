@@ -96,7 +96,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         const buildVersion = page.getByText(fixtureVersion, { exact: true });
         const headerVersion = page.getByRole('banner').getByText(fixtureVersion, { exact: true });
-        for (const screen of ['Search', 'History', 'Settings']) {
+        for (const screen of ['Search', 'History', 'Settings', 'User Script']) {
           if (screen === 'Search') {
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
@@ -123,6 +123,12 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
           await page.screenshot({ path: testInfo.outputPath(`${screen.toLowerCase()}.png`), fullPage: true, animations: 'disabled' });
           await checkAccessibility(page);
+          if (screen === 'User Script') {
+            await page.reload();
+            await expect(page.getByRole('heading', { name: 'abook.link', exact: true })).toBeVisible();
+            await page.getByRole('link', { name: 'Open Search', exact: true }).press('Enter');
+            await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
+          }
           if (screen === 'Search') {
             const send = page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first();
             await send.click();

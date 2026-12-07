@@ -6,11 +6,18 @@
   import Search from './routes/Search.svelte';
   import History from './routes/History.svelte';
   import Settings from './routes/Settings.svelte';
+  import UserScript from './routes/UserScript.svelte';
 
   type Theme = 'light' | 'dark';
   type Version = paths['/version']['get']['responses'][200]['content']['application/json'];
   const url = new URL(window.location.href);
-  const page = url.pathname === '/history' ? 'history' : url.pathname === '/settings' ? 'settings' : 'search';
+  const tabs = [
+    { path: '/search', label: 'Search' },
+    { path: '/history', label: 'History' },
+    { path: '/settings', label: 'Settings' },
+    { path: '/user-script', label: 'User Script' },
+  ];
+  const page = tabs.find(({ path }) => path === url.pathname)?.path ?? '/search';
   const canAutoSend = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-auto-send"]')?.content === '1';
   const system = window.matchMedia('(prefers-color-scheme: light)');
   const storageKey = 'nzb-scout.theme';
@@ -65,9 +72,9 @@
       </span>
     </a>
     <nav class="app-nav" aria-label="Main navigation">
-      <a href="/search" aria-current={page === 'search' ? 'page' : undefined}>Search</a>
-      <a href="/history" aria-current={page === 'history' ? 'page' : undefined}>History</a>
-      <a href="/settings" aria-current={page === 'settings' ? 'page' : undefined}>Settings</a>
+      {#each tabs as { path, label } (path)}
+        <a href={path} aria-current={page === path ? 'page' : undefined}>{label}</a>
+      {/each}
     </nav>
     <button class="theme-toggle" type="button" onclick={toggleTheme}>
       {theme === 'dark' ? 'Light theme' : 'Dark theme'}
@@ -76,10 +83,12 @@
 </header>
 
 <main class="app-main" id="main-content" tabindex="-1">
-  {#if page === 'history'}
+  {#if page === '/history'}
     <History />
-  {:else if page === 'settings'}
+  {:else if page === '/settings'}
     <Settings {version} />
+  {:else if page === '/user-script'}
+    <UserScript />
   {:else}
     <Search {url} {canAutoSend} />
   {/if}
