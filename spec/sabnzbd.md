@@ -11,7 +11,7 @@ All calls go to `{sabnzbd.url}/api` with `output=json`. Calls that require the k
 | Send | multipart `POST mode=addfile&nzbname=<name>&password=<pw>&cat=<cat>&priority=<p>`, with the NZB in file field `name` |
 | Status | `mode=queue&nzo_ids=<id>`; if the job isn't in the queue, `mode=history&nzo_ids=<id>` |
 
-- **Send success:** `status: true` and a non-empty `nzo_ids`. Anything else is an error, and SAB's own message is passed through.
+- **Send success:** `status: true` and a non-empty `nzo_ids`. Preserve the first returned ID for this single-file upload. A definite rejection returns an error. A lost response after sending, an upstream 5xx, or an unreadable success response leaves acceptance unknown. Never retry an uncertain upload automatically. Redact keys and passwords from upstream errors.
 - **Priority:**
   - `-100`: SAB default
   - `-2`: paused (also set by `paused: true`)

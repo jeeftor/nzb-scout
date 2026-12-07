@@ -7,7 +7,7 @@ These are first-class features: links built by hand, by bookmarklets or by scrip
 |---|---|
 | `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
 | `GET /nzblnk?link=nzblnk://…` (or raw `t,h,p,g,d` params) | Same as `/search`, filled in from an NZBLNK. Intended as the browser's `nzblnk` protocol handler (`navigator.registerProtocolHandler` requires the `web+` prefix, so the UI registers `web+nzblnk` and documents that limitation). |
-| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
+| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&first_hit=true&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
 
 Example from a trusted LAN:
 
@@ -24,7 +24,7 @@ By default the search tries public indexers, then Easynews, then direct NNTP, st
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
 
-One-shot response:
+One-shot response fields:
 ```json
 { "job": { …Job }, "results": [ …Result ],
   "hit":  { "engine": "nzbindex", "resultId": "…" },
@@ -32,9 +32,13 @@ One-shot response:
   "check": { …CheckReport } }
 ```
 - `200`: found (and sent, if asked).
-- `404`: the job finished with no results.
-- `202`: still running when `wait` ran out. Poll `/api/v1/jobs/{id}`.
-- `502`: found, but the send to SABnzbd failed. The body includes the error.
+- `404`: the search finished with no usable result and no upstream error prevented completing the search.
+- `202`: the job is still running. The `Location` header points to `/api/v1/jobs/{id}`. A timeout or client disconnect does not cancel the job. `wait=0` returns immediately when the job is still running.
+- `409`: the job was cancelled while the one-shot caller was waiting.
+- `502`: an upstream failure prevented the search, NZB fetch, or send from completing. The response includes the job and the error.
+- `503`: no requested engine is available or the active-job limit is reached.
+
+For `send=1`, poll the original job URL after `202`. The job carries a `send` outcome with `pending`, `sending`, `sent`, `failed`, `unknown`, or `skipped` status. A successful outcome includes the send record with its SABnzbd ID. An unknown outcome means SABnzbd may already have accepted the upload. Check its queue before sending again. Each new one-shot GET creates a new job. An interrupted send is never retried automatically.
 
 ## REST `/api/v1`
 Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types are generated from it.
@@ -43,7 +47,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 |---|---|---|---|
 | POST | `/jobs` | `Query`, or `{ "nzblnk": "…" }` | `201 Job` |
 | GET | `/jobs/{id}` | | `Job` |
-| DELETE | `/jobs/{id}` | | cancel, `204` |
+| DELETE | `/jobs/{id}` | | Request cancellation, `204`. Return `409` if the SABnzbd upload already started. |
 | GET | `/jobs/{id}/events` | | SSE (below) |
 | GET | `/results/{id}` | | `Result` |
 | GET | `/results/{id}/nzb` | `include_password=1` (optional) | `application/x-nzb` attachment. Default filename `<name>.nzb`. With `include_password=1`, use `<name> {{<password>}}.nzb`. Return `409` if a password is missing or cannot be represented unchanged in a SABnzbd-compatible filename. |
@@ -64,6 +68,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
+- **M2 scope:** one-shot search, job creation, polling and cancellation, result retrieval, NZB export, SABnzbd send, categories and status. Search uses NZBIndex. NZBLNK starts in M3, event streaming and history in M4, and completeness checks in M6.
+- **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.
 
 ## Health endpoints
 

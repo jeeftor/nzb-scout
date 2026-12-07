@@ -4,7 +4,7 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: M1 service skeleton.** The binary loads configuration, opens its SQLite store, and serves a placeholder page and health endpoints. Search and SABnzbd uploads are planned for M2. The [spec](spec/README.md) is the source of truth.
+> **Status: M2 API candidate.** The binary searches NZBIndex and can send an NZB to SABnzbd. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
 
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
@@ -29,6 +29,19 @@ bin/nzb-scout --config ./config/config.yaml serve
 ```
 
 Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. Use `GET /version` or `nzb-scout version` for build information. The placeholder page shows the build version in its footer.
+
+## M2 external acceptance
+
+On your test host, set `NZBSCOUT_SABNZBD_URL` and supply your full SABnzbd API key through `NZBSCOUT_SABNZBD_API_KEY_FILE` or the host's secret configuration. Use a known header and the SABnzbd test category in your deployment.
+
+```sh
+curl --get 'http://127.0.0.1:8080/api/v1/search' \
+  --data-urlencode 'header=KNOWN_TEST_HEADER' \
+  --data-urlencode 'title=Fixture Audiobook' \
+  --data-urlencode 'send=1' --data-urlencode 'paused=1' --data-urlencode 'cat=test'
+```
+
+Add `--data-urlencode 'password=EXAMPLE_ARCHIVE_PASSWORD'` if the test archive needs it. If the response is `202`, poll its `Location` URL and verify the `send.record.nzoId` in SABnzbd. Confirm the title, category, paused state, and unpacking password. An `unknown` send means you should check the SABnzbd queue before submitting again.
 
 ## License and credits
 

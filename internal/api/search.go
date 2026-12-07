@@ -1,0 +1,347 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"net/url"
+	"time"
+
+	apispec "github.com/jeeftor/nzb-scout/api"
+	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/sab"
+	"github.com/jeeftor/nzb-scout/internal/search"
+	"github.com/jeeftor/nzb-scout/internal/store"
+)
+
+type searchHandlers struct {
+	database *store.Store
+	service  *search.Service
+	options  Options
+	logger   *slog.Logger
+}
+
+func mountSearch(mux *http.ServeMux, database *store.Store, options Options, logger *slog.Logger) {
+	handlers := searchHandlers{database, options.Search, options, logger}
+	routes := http.NewServeMux()
+	routes.HandleFunc("GET /api/v1/search", handlers.oneShot)
+	routes.HandleFunc("HEAD /api/v1/search", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Allow", "GET")
+		writeProblem(w, http.StatusMethodNotAllowed, &domain.Problem{Code: "method_not_allowed", Message: "Use GET to start a search."})
+	})
+	routes.HandleFunc("POST /api/v1/jobs", handlers.mutation(handlers.createJob))
+	routes.HandleFunc("GET /api/v1/jobs/{id}", handlers.getJob)
+	routes.HandleFunc("DELETE /api/v1/jobs/{id}", handlers.mutation(handlers.cancelJob))
+	routes.HandleFunc("GET /api/v1/results/{id}", handlers.getResult)
+	routes.HandleFunc("GET /api/v1/results/{id}/nzb", handlers.download)
+	routes.HandleFunc("POST /api/v1/results/{id}/send", handlers.mutation(handlers.send))
+	routes.HandleFunc("GET /api/v1/sab/categories", handlers.categories)
+	routes.HandleFunc("GET /api/v1/sab/status/{nzoId}", handlers.sabStatus)
+	routes.HandleFunc("GET /api/v1/openapi.json", handlers.openAPI)
+	mux.Handle("/api/v1/", authenticate(routes))
+}
+
+func authenticate(next http.Handler) http.Handler { return next }
+
+type oneShotResponse struct {
+	Job     *domain.Job        `json:"job"`
+	Results []domain.Result    `json:"results"`
+	Hit     *domain.Hit        `json:"hit,omitempty"`
+	Sent    *domain.SendRecord `json:"sent,omitempty"`
+	Error   *domain.Problem    `json:"error,omitempty"`
+}
+
+func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
+	query, send, wait, err := parseOneShot(r.URL.RawQuery, h.options.FirstHit)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	if send != nil {
+		if !h.allowMutation(w, r) {
+			return
+		}
+		send.User = h.user(r)
+	}
+	job, done, err := h.service.Start(r.Context(), query, send)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+	timer := time.NewTimer(wait)
+	defer timer.Stop()
+	select {
+	case <-done:
+	case <-timer.C:
+	case <-r.Context().Done():
+		return
+	}
+	job, err = h.database.GetJob(r.Context(), job.ID)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	if job.Status == "running" {
+		select {
+		case <-done:
+			job, err = h.database.GetJob(r.Context(), job.ID)
+			if err != nil {
+				h.failure(w, err)
+				return
+			}
+			if job.Status == "running" {
+				writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "state_unavailable", Message: "The job outcome could not be saved. Check SABnzbd before submitting again."})
+				return
+			}
+		default:
+		}
+	}
+	response := oneShotResponse{Job: job, Results: job.Results, Hit: job.Hit, Error: job.Error}
+	if job.Send != nil {
+		response.Sent = job.Send.Record
+		if job.Send.Error != nil {
+			response.Error = job.Send.Error
+		}
+	}
+	status := http.StatusOK
+	switch {
+	case job.Status == "running":
+		status = http.StatusAccepted
+	case job.Status == "cancelled":
+		status = http.StatusConflict
+		response.Error = &domain.Problem{Code: "cancelled", Message: "The search was cancelled."}
+	case response.Error != nil:
+		status = http.StatusBadGateway
+	case len(job.Results) == 0:
+		status = http.StatusNotFound
+	}
+	writeJSON(w, status, response)
+}
+
+func (h searchHandlers) createJob(w http.ResponseWriter, r *http.Request) {
+	var input queryInput
+	if err := decodeJSON(w, r, &input, false); err != nil {
+		h.failure(w, err)
+		return
+	}
+	query, err := input.query(h.options.FirstHit)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	job, _, err := h.service.Start(r.Context(), query, nil)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.Header().Set("Location", "/api/v1/jobs/"+job.ID)
+	writeJSON(w, http.StatusCreated, job)
+}
+
+func (h searchHandlers) getJob(w http.ResponseWriter, r *http.Request) {
+	job, err := h.database.GetJob(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, job)
+}
+
+func (h searchHandlers) cancelJob(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.Cancel(r.Context(), r.PathValue("id")); err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func (h searchHandlers) getResult(w http.ResponseWriter, r *http.Request) {
+	result, err := h.database.GetResult(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
+func (h searchHandlers) download(w http.ResponseWriter, r *http.Request) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		h.failure(w, invalidQuery("The export query string is invalid."))
+		return
+	}
+	include, err := flag(values, "include_password")
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	data, filename, err := h.service.NZB(r.Context(), r.PathValue("id"), include)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-nzb")
+	w.Header().Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": filename}))
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(data)
+}
+
+func (h searchHandlers) send(w http.ResponseWriter, r *http.Request) {
+	var input sendInput
+	if err := decodeJSON(w, r, &input, true); err != nil {
+		h.failure(w, err)
+		return
+	}
+	options, err := input.options()
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	options.User = h.user(r)
+	record, err := h.service.Send(r.Context(), r.PathValue("id"), options)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, record)
+}
+
+func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
+	categories, err := h.service.Categories(r.Context())
+	if err != nil {
+		h.failure(w, search.SendProblem(err))
+		return
+	}
+	if categories == nil {
+		categories = []string{}
+	}
+	writeJSON(w, http.StatusOK, categories)
+}
+
+func (h searchHandlers) sabStatus(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("nzoId")
+	if !validInput(id, 256) {
+		h.failure(w, invalidQuery("The SABnzbd job ID is invalid."))
+		return
+	}
+	status, err := h.service.Status(r.Context(), id)
+	if err != nil {
+		h.failure(w, search.SendProblem(err))
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
+func (h searchHandlers) openAPI(w http.ResponseWriter, _ *http.Request) {
+	data, err := apispec.JSON()
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(data)
+}
+
+func (h searchHandlers) mutation(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if h.allowMutation(w, r) {
+			next(w, r)
+		}
+	}
+}
+
+func (h searchHandlers) allowMutation(w http.ResponseWriter, r *http.Request) bool {
+	origin := "http://" + r.Host
+	if r.TLS != nil {
+		origin = "https://" + r.Host
+	}
+	if public, err := url.Parse(h.options.BaseURL); err == nil && public.Host != "" {
+		origin = public.Scheme + "://" + public.Host
+	}
+	for header, allowed := range map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"} {
+		for _, value := range r.Header.Values(header) {
+			if value != allowed {
+				writeProblem(w, http.StatusForbidden, &domain.Problem{Code: "cross_origin", Message: "Use this app's origin to change jobs or send an NZB."})
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func (h searchHandlers) user(r *http.Request) string {
+	for _, name := range h.options.TrustedUserHeaders {
+		if user := r.Header.Get(name); user != "" && validInput(user, 256) {
+			return user
+		}
+	}
+	return ""
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, target any, optional bool) error {
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(target); err != nil {
+		if optional && errors.Is(err, io.EOF) {
+			return nil
+		}
+		return decodingProblem(err)
+	}
+	var extra json.RawMessage
+	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
+		return decodingProblem(err)
+	}
+	return nil
+}
+
+func decodingProblem(err error) *domain.Problem {
+	var sizeError *http.MaxBytesError
+	if errors.As(err, &sizeError) {
+		return &domain.Problem{Code: "body_too_large", Message: "The request body must be at most 1 MiB."}
+	}
+	return invalidQuery("Send a single JSON object with valid fields.")
+}
+
+func (h searchHandlers) failure(w http.ResponseWriter, err error) {
+	var problem *domain.Problem
+	if errors.As(err, &problem) {
+		status := http.StatusBadRequest
+		switch problem.Code {
+		case "busy", "engine_unavailable", sab.CodeNotConfigured:
+			status = http.StatusServiceUnavailable
+		case "body_too_large":
+			status = http.StatusRequestEntityTooLarge
+		case "archive_password_unavailable", "send_in_progress":
+			status = http.StatusConflict
+		case "nzb_unavailable", sab.CodeRejected, sab.CodeUnreachable, sab.CodeSendUnknown:
+			status = http.StatusBadGateway
+		case "internal_error":
+			status = http.StatusInternalServerError
+		}
+		writeProblem(w, status, problem)
+		return
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "not_found", Message: "The requested job or result was not found."})
+		return
+	}
+	h.logger.Error("Could not complete API request", "error", err)
+	writeProblem(w, http.StatusInternalServerError, &domain.Problem{Code: "internal_error", Message: "The request could not be completed. Check the server logs."})
+}
+
+func writeProblem(w http.ResponseWriter, status int, problem *domain.Problem) {
+	writeJSON(w, status, struct {
+		Error *domain.Problem `json:"error"`
+	}{problem})
+}
+
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

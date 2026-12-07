@@ -1,0 +1,231 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"mime"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/getkin/kin-openapi/openapi3"
+	"github.com/getkin/kin-openapi/openapi3filter"
+	"github.com/getkin/kin-openapi/routers/legacy"
+	apispec "github.com/jeeftor/nzb-scout/api"
+	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/sab"
+	"github.com/jeeftor/nzb-scout/internal/search"
+	"github.com/jeeftor/nzb-scout/internal/store"
+)
+
+type fixtureIndex struct {
+	gate    <-chan struct{}
+	results []domain.Result
+	calls   atomic.Int32
+}
+
+func (f *fixtureIndex) Name() string                { return "nzbindex" }
+func (f *fixtureIndex) Validate(domain.Query) error { return nil }
+func (f *fixtureIndex) Search(ctx context.Context, _ domain.Query, _ func(int64, int64)) ([]domain.Result, error) {
+	f.calls.Add(1)
+	if f.gate != nil {
+		select {
+		case <-f.gate:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	return append([]domain.Result(nil), f.results...), nil
+}
+
+func (f *fixtureIndex) FetchNZB(_ context.Context, result domain.Result) ([]byte, error) {
+	if result.Ref == "bad" {
+		return []byte(`<html>broken result</html>`), nil
+	}
+	return []byte(`<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><head><meta type="password">source-password</meta></head>` +
+		`<file poster="fixture" date="1700000000" subject="&quot;fixture.rar&quot; yEnc (1/1)"><groups>` +
+		`<group>alt.binaries.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file></nzb>`), nil
+}
+
+func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.HandlerFunc) (http.Handler, *store.Store) {
+	t.Helper()
+	dir := t.TempDir()
+	database, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	fixture := httptest.NewServer(download)
+	t.Cleanup(fixture.Close)
+	client, err := sab.New(fixture.URL+"/sabnzbd", "fixture-key", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.DiscardHandler)
+	service := search.New(database, engine, client, search.Options{
+		DataDir: dir, Category: "default", Priority: -100, Limit: 4, Timeout: 2 * time.Second, Logger: logger,
+	})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if err := service.Shutdown(ctx); err != nil {
+			t.Error(err)
+		}
+	})
+	return NewHandler(database, Options{Logger: logger, Search: service, FirstHit: true}), database
+}
+
+func requestAPI(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest(method, path, strings.NewReader(body)))
+	return response
+}
+
+func checkContract(t *testing.T, method, path string, response *httptest.ResponseRecorder) {
+	t.Helper()
+	document, err := apispec.JSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	schema, err := openapi3.NewLoader().LoadFromData(document)
+	if err != nil {
+		t.Fatal(err)
+	}
+	router, err := legacy.NewRouter(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request := httptest.NewRequest(method, path, nil)
+	route, params, err := router.FindRoute(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input := openapi3filter.ResponseValidationInput{
+		RequestValidationInput: &openapi3filter.RequestValidationInput{Request: request, PathParams: params, Route: route},
+		Status:                 response.Code, Header: response.Header(),
+	}
+	input.SetBodyBytes(response.Body.Bytes())
+	if err := openapi3filter.ValidateResponse(t.Context(), &input); err != nil {
+		t.Fatalf("response does not match OpenAPI: %v", err)
+	}
+}
+
+func pollJob(t *testing.T, handler http.Handler, location string) domain.Job {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		response := requestAPI(handler, http.MethodGet, location, "")
+		var job domain.Job
+		if err := json.Unmarshal(response.Body.Bytes(), &job); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("poll returned %d: %s (%v)", response.Code, response.Body, err)
+		}
+		if job.Status != "running" {
+			return job
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatal("job did not reach a terminal state")
+	return domain.Job{}
+}
+
+func TestOneShotTimeoutThenSendAndExport(t *testing.T) {
+	gate := make(chan struct{})
+	index := &fixtureIndex{gate: gate, results: []domain.Result{{Ref: "bad", Subject: "broken"}, {Ref: "good", Subject: "usable"}}}
+	var sentCount atomic.Int32
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, r *http.Request) {
+		sentCount.Add(1)
+		if err := r.ParseMultipartForm(1 << 20); err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer r.MultipartForm.RemoveAll()
+		if r.URL.Path != "/sabnzbd/api" || r.URL.Query().Get("apikey") != "fixture-key" ||
+			r.FormValue("mode") != "addfile" || r.FormValue("cat") != "test" ||
+			r.FormValue("priority") != "-2" || r.FormValue("password") != "fixture-pass" ||
+			r.FormValue("nzbname") != "My Audiobook" {
+			t.Error("unexpected SABnzbd upload fields")
+		}
+		file, header, err := r.FormFile("name")
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer file.Close()
+		body, err := io.ReadAll(file)
+		if err != nil || header.Filename != "My Audiobook.nzb" || !strings.Contains(string(body), "fixture@example.test") {
+			t.Error("SABnzbd did not receive the next usable NZB with a plain filename")
+		}
+		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["fixture_nzo"]}`)
+	})
+	path := "/api/v1/search?header=abc&title=My%20Audiobook&password=fixture-pass&send=1&paused=1&cat=test&wait=0"
+	start := requestAPI(handler, http.MethodGet, path, "")
+	location := start.Header().Get("Location")
+	if start.Code != http.StatusAccepted || !strings.HasPrefix(location, "/api/v1/jobs/") || strings.Contains(start.Body.String(), "fixture-pass") {
+		t.Fatalf("expected redacted 202 and job URL, got %d %q: %s", start.Code, location, start.Body)
+	}
+	checkContract(t, http.MethodGet, path, start)
+	close(gate)
+	job := pollJob(t, handler, location)
+	if job.Status != "done" || job.Send == nil || job.Send.Status != "sent" || job.Send.Record == nil ||
+		job.Send.Record.NzoID != "fixture_nzo" || !job.Send.Record.Paused || len(job.Results) != 2 || job.Hit == nil || job.Hit.ResultID != job.Results[1].ID {
+		t.Fatalf("unexpected terminal job: %+v", job)
+	}
+	fixturePath := "/api/v1/results/" + job.Hit.ResultID + "/nzb"
+	for _, item := range []struct{ suffix, name string }{
+		{"", "My Audiobook.nzb"}, {"?include_password=1", "My Audiobook {{fixture-pass}}.nzb"},
+	} {
+		export := requestAPI(handler, http.MethodGet, fixturePath+item.suffix, "")
+		_, params, err := mime.ParseMediaType(export.Header().Get("Content-Disposition"))
+		if export.Code != http.StatusOK || err != nil || params["filename"] != item.name || export.Header().Get("Cache-Control") != "no-store" {
+			t.Errorf("unexpected export %d with filename %q: %v", export.Code, params["filename"], err)
+		}
+	}
+	checkContract(t, http.MethodGet, location, requestAPI(handler, http.MethodGet, location, ""))
+	if sentCount.Load() != 1 {
+		t.Errorf("sent %d uploads, expected one", sentCount.Load())
+	}
+}
+
+func TestSearchSendsOnlyOnExplicitAuthorizedRequest(t *testing.T) {
+	index := &fixtureIndex{results: []domain.Result{{Ref: "good", Subject: "usable"}}}
+	var uploads atomic.Int32
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, _ *http.Request) {
+		uploads.Add(1)
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+	path := "/api/v1/search?header=abc&send=1"
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	req.Header.Set("Origin", "https://elsewhere.example")
+	crossOrigin := httptest.NewRecorder()
+	handler.ServeHTTP(crossOrigin, req)
+	if crossOrigin.Code != http.StatusForbidden {
+		t.Fatalf("cross-origin send returned %d", crossOrigin.Code)
+	}
+	if result := requestAPI(handler, http.MethodHead, path, ""); result.Code != http.StatusMethodNotAllowed {
+		t.Fatalf("HEAD send returned %d", result.Code)
+	}
+	if index.calls.Load() != 0 || uploads.Load() != 0 {
+		t.Fatal("a denied call started an outbound request")
+	}
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"test","firstHit":false}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
+	}
+	job := pollJob(t, handler, created.Header().Get("Location"))
+	if job.Query.FirstHit || job.Send != nil || uploads.Load() != 0 {
+		t.Fatal("search-only request changed the first-hit override or sent an upload")
+	}
+	attempt := requestAPI(handler, http.MethodGet, path, "")
+	var response oneShotResponse
+	if err := json.Unmarshal(attempt.Body.Bytes(), &response); err != nil || attempt.Code != http.StatusBadGateway ||
+		response.Job == nil || response.Job.Send == nil || response.Job.Send.Status != "unknown" || uploads.Load() != 1 {
+		t.Fatalf("ambiguous upload result %d: %s", attempt.Code, attempt.Body)
+	}
+}
