@@ -5,24 +5,28 @@ on:
     branches:
       - master
       - 'feature/m[0-9]*'
+    tags:
+      - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions: {}
 
 jobs:
   check:
     name: Check the commit
+    if: '!github.event.deleted'
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   publish:
     name: Publish the image to GHCR
+    if: github.ref_type == 'branch'
     needs: check
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
-      group: publish-${{ github.sha }}
-      cancel-in-progress: false
+      group: ${{ github.ref == 'refs/heads/master' && 'publish-master' || format('publish-{0}', github.sha) }}
+      queue: max
     permissions:
       contents: read
       packages: write
@@ -85,4 +89,155 @@ jobs:
             docker buildx imagetools create --tag "$IMAGE:edge" "$IMAGE:$TAG"
           else
             printf '%s\n' 'Master advanced while CI ran. Skipping the edge update.'
+          fi
+
+  release:
+    name: Publish the versioned release
+    if: github.ref_type == 'tag'
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    concurrency:
+      group: stable-release
+      queue: max
+    permissions:
+      contents: write
+      packages: write
+    defaults:
+      run:
+        shell: bash
+    env:
+      SEMVER: '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the release tag and set image metadata
+        id: metadata
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if [[ $GITHUB_REF_NAME != "v$version" || ! $version =~ $SEMVER || ${#version} -gt 128 ]]; then
+            printf 'Expected a stable release tag in the form vX.Y.Z.\n' >&2
+            exit 1
+          fi
+          commit=$(git rev-parse HEAD)
+          if [[ $(git rev-parse "$GITHUB_REF^{commit}") != "$commit" ]] ||
+             ! git merge-base --is-ancestor "$commit" refs/remotes/origin/master; then
+            printf 'The release tag must point to a commit reachable from master.\n' >&2
+            exit 1
+          fi
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
+          printf 'image=ghcr.io/%s/nzb-scout\nversion=%s\ncommit=%s\ndate=%s\n' \
+            "$owner" "$version" "$commit" "$date" >> "$GITHUB_OUTPUT"
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Sign in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check for an existing release image
+        id: existing
+        env:
+          REF: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.version }}
+        run: |
+          if output=$(docker buildx imagetools inspect "$REF" --raw 2>&1); then
+            printf 'found=true\n' >> "$GITHUB_OUTPUT"
+          elif [[ $output == "ERROR: $REF: not found" ]]; then
+            printf 'found=false\n' >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$output" >&2
+            exit 1
+          fi
+      - name: Build and publish the versioned image
+        if: steps.existing.outputs.found == 'false'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.version }}
+          build-args: |
+            VERSION=${{ steps.metadata.outputs.version }}
+            COMMIT=${{ steps.metadata.outputs.commit }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          annotations: |
+            index:org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            index:org.opencontainers.image.revision=${{ steps.metadata.outputs.commit }}
+          sbom: true
+          provenance: mode=max
+          cache-from: |
+            type=gha,scope=nzb-scout-publish
+            type=gha,scope=nzb-scout-ci
+          cache-to: type=gha,mode=max,scope=nzb-scout-publish
+      - name: Verify and promote the release image
+        id: promote
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          COMMIT: ${{ steps.metadata.outputs.commit }}
+        run: |
+          index=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest}}')
+          jq -e --arg version "$VERSION" --arg commit "$COMMIT" '
+            . as $index
+            | [.manifests[] | select(.platform.os == "linux")] as $images
+            | .annotations["org.opencontainers.image.version"] == $version
+              and .annotations["org.opencontainers.image.revision"] == $commit
+              and ([$images[].platform.architecture] | sort) == ["amd64", "arm64"]
+              and all($images[]; .digest as $image | any($index.manifests[];
+                .annotations["vnd.docker.reference.type"] == "attestation-manifest"
+                and .annotations["vnd.docker.reference.digest"] == $image))
+          ' <<< "$index" >/dev/null
+          digest=$(jq -er '.digest | select(test("^sha256:[a-f0-9]{64}$"))' <<< "$index")
+          attestations=$(jq -r '.manifests[] | select(.annotations["vnd.docker.reference.type"] == "attestation-manifest") | .digest' <<< "$index")
+          while IFS= read -r attestation; do
+            docker buildx imagetools inspect "$IMAGE@$attestation" --raw | jq -e '
+              [.layers[].annotations["in-toto.io/predicate-type"] | strings] as $types
+              | any($types[]; . == "https://spdx.dev/Document")
+                and any($types[]; startswith("https://slsa.dev/provenance/"))
+            ' >/dev/null
+          done <<< "$attestations"
+
+          latest=false
+          for alias in "${VERSION%.*}" latest; do
+            ref=$IMAGE:$alias
+            if manifest=$(docker buildx imagetools inspect "$ref" --raw 2>&1); then
+              current=$(jq -er '.annotations["org.opencontainers.image.version"]' <<< "$manifest")
+              if [[ ! $current =~ $SEMVER ]]; then
+                printf 'Invalid version metadata on %s.\n' "$ref" >&2
+                exit 1
+              fi
+              newest=$(printf '%s\n' "$VERSION" "$current" | sort -V | tail -n 1)
+              if [[ $newest != "$VERSION" ]]; then
+                printf 'Keeping %s at %s.\n' "$ref" "$current"
+                continue
+              fi
+            elif [[ $manifest != "ERROR: $ref: not found" ]]; then
+              printf '%s\n' "$manifest" >&2
+              exit 1
+            fi
+            docker buildx imagetools create --tag "$ref" "$IMAGE@$digest"
+            if [[ $alias == latest ]]; then
+              latest=true
+            fi
+          done
+          printf 'digest=%s\nlatest=%s\n' "$digest" "$latest" >> "$GITHUB_OUTPUT"
+      - name: Record the GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.metadata.outputs.image }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          DIGEST: ${{ steps.promote.outputs.digest }}
+          LATEST: ${{ steps.promote.outputs.latest }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            if [[ $LATEST == true ]]; then
+              gh release edit "$GITHUB_REF_NAME" --latest --verify-tag
+            fi
+          else
+            notes=$(printf "Container image \`%s:%s\`\n\nPinned image \`%s@%s\`\n" "$IMAGE" "$VERSION" "$IMAGE" "$DIGEST")
+            gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$notes" --latest="$LATEST"
           fi

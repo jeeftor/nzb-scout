@@ -4,8 +4,6 @@
 
 A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-> **Status: M6 search and completeness candidate.** Search public indexers, Easynews, and direct NNTP, check result availability by provider, and send NZBs to SABnzbd. Live acceptance runs on a deployment outside GitHub Actions. The [spec](spec/README.md) is the source of truth.
-
 ## At a glance
 - **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
 - **Pretty web UI** for manual searches, with live per-engine progress. See [UI spec](spec/ui.md).
@@ -16,9 +14,28 @@ A self-hosted API that finds Usenet posts by **header / title / password**, buil
 - **Packaging:** a single static Go binary in a `scratch` container, running read-only and as a non-root user. See [container.md](spec/container.md).
 
 ## Roadmap
-See [spec/milestones.md](spec/milestones.md).
+See [milestone acceptance](spec/milestones.md) and [image publishing](spec/release.md) for release details.
 
-## Service skeleton
+## Run with Docker Compose
+
+Create a local `.env` with the SABnzbd URL as seen from the container. Put your full SABnzbd API key in `secrets/sab_api_key` using an editor. Keep the containing directory private and make the mounted file readable by the container user.
+
+```dotenv
+SABNZBD_URL=http://sabnzbd.example.net:8080
+```
+
+```sh
+mkdir -p secrets
+chmod 0700 secrets
+# After saving the API key file
+chmod 0444 secrets/sab_api_key
+docker compose -f compose.example.yaml up -d
+curl -fsS http://127.0.0.1:8080/version
+```
+
+Open `http://127.0.0.1:8080/` for Search, History, and Settings. Configuration and NZBs persist in Docker named volumes. The example binds to loopback. Set `NZBSCOUT_IMAGE` in `.env` to use a milestone candidate instead of the default `latest` image. Optional Easynews and direct NNTP settings are listed in [the container spec](spec/container.md#example-deployment-composeexampleyaml).
+
+## Build locally
 
 Run `make` to see the available targets. With Go and Node.js installed, use `make build` to build `bin/nzb-scout` with the embedded UI. The Docker build bundles the UI too.
 

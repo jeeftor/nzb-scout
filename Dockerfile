@@ -27,6 +27,9 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags ui -trimpath -ldflags "
     -X github.com/jeeftor/nzb-scout/internal/cli.commit=${COMMIT} \
     -X github.com/jeeftor/nzb-scout/internal/cli.buildDate=${BUILD_DATE}" \
     -o /out/nzb-scout .
+# Docker copies these directory permissions into fresh named volumes.
+RUN mkdir -p /out/volume-seed/config /out/volume-seed/data \
+    && chmod 0700 /out/volume-seed/config /out/volume-seed/data
 
 FROM scratch
 ARG VERSION=dev
@@ -39,6 +42,7 @@ LABEL org.opencontainers.image.source="https://github.com/jeeftor/nzb-scout" \
 COPY --from=build /out/nzb-scout /nzb-scout
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY LICENSE NOTICE /
+COPY --from=build --chown=65532:65532 /out/volume-seed/ /
 WORKDIR /data
 VOLUME ["/config", "/data"]
 EXPOSE 8080

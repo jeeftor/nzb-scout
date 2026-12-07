@@ -66,3 +66,5 @@ jobs:
           cache-to: type=gha,mode=max,scope=nzb-scout-ci
       - name: Check the read-only container
         run: sh scripts/container-smoke.sh "$IMAGE"
+      - name: Check the example Compose deployment
+        run: sh scripts/compose-smoke.sh "$IMAGE"

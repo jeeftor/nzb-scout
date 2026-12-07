@@ -12,9 +12,12 @@
 - **Pushes to `master`:** after CI passes, publish the same commit-specific image. Point `:edge` at that image when the commit is still the tip of `master`.
 - GitHub Container Registry packages start private. Make the package public in its settings if the deployment host needs anonymous pulls. A private package requires a credential with package read access.
 - **`vX.Y.Z` tags (M7):**
+  - the tagged commit must be reachable from `master`;
   - publish `:X.Y.Z`, `:X.Y`, `:latest`, built with buildx for `linux/amd64` and `linux/arm64`;
+  - inject `X.Y.Z` into the binary and OCI image metadata, and keep aliases on the newest released version they represent;
   - attach an SBOM and provenance attestation;
   - create a GitHub release with notes generated from commits.
+- CI smoke-tests the example Compose deployment using the image built by that run and fixture configuration.
 - **Image builds:** use a separate BuildKit cache scope for publishing. Import the CI cache as well to reuse common layers. Cross-compile the static Go binary for each target on the builder's native platform.
 - **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The full UI shows the same build information in the Settings footer.
 
