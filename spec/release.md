@@ -23,4 +23,5 @@
 
 ## Versioning
 - **Semver, pre-1.0:** minor versions may break config or API, as long as the release notes say so. The query-string entry points (api.md) are kept backward compatible even before 1.0.
+- **Release cadence:** publish each independently verified change requested for release under its own SemVer tag after it lands on `master`.
 - **Spec version:** tracks the milestone scope (spec/README.md).

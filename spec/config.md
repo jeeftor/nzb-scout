@@ -9,7 +9,7 @@
 - **File location:** the `--config` flag, else `NZBSCOUT_CONFIG`, else `/config/config.yaml`.
   - On first `serve`, create the missing config file from the embedded example. Never copy environment values into YAML. Create the file with mode `0600`, and leave an existing file untouched. `config validate` and `config print` only read configuration.
   - A file that exists but can't be parsed is fatal.
-- **Mounts:** mount the config directory at `/config` and application state at `/data`. A writable config directory is required to create or edit the file. An existing read-only config can be used with managed settings. Supply credentials through env or `_FILE` where possible.
+- **Mounts:** mount the config directory at `/config` and application state at `/data`. Creating a missing config requires a writable directory. Settings can edit a file in a writable directory or an existing writable file bind-mounted directly into a Linux container. An existing read-only config keeps Settings locked. Supply credentials through env or `_FILE` where possible.
 - **Secrets:** each secret value can come from a file instead, through `<VAR>_FILE`. The file's contents are trimmed. If both are set, `_FILE` wins.
 - **Strict parsing:** validate YAML nodes against the config schema. Unknown and duplicate keys are fatal and reported with their line and column.
 - **Semantic validation:**
@@ -102,7 +102,7 @@ history:
 - `GET /api/v1/config` returns each field's effective `value`, `source` (`default`, `file`, `env`, `env-file` or `flag`), and `editable` status. Fields overridden by env, `_FILE` or flags are locked. List fields use the same names and per-field overrides as env configuration.
 - The response contains a `fields` map keyed by dotted paths such as `server.listen` and `engines.easynews.enabled`, plus `restartRequired`. A field may report `pending` and a lock `reason`.
 - `PATCH /api/v1/config` accepts a partial YAML-shaped JSON object. Named list items are addressed by name, and only fields supplied in the patch change. Reject unknown, locked or secret fields and validate the merged configuration before writing. A rejected edit leaves the file untouched.
-- Save changes atomically in the config directory. The response includes the active values and the saved values awaiting restart. When the deployment supplies a read-only config, all fields are locked and edits return a read-only error.
+- Save changes atomically in the config directory. A directly mounted file keeps its inode and is written in place after validating the complete candidate and rechecking the current file under an advisory file lock. Attempt to restore the original content after a failed in-place write. External tools must cooperate with the advisory lock to serialize writes. Use a directory mount when external readers need to see only complete writes. The response includes the active values and saved values awaiting restart. A read-only file keeps all fields locked.
 - Secret fields report their source and whether they are set. Edit credentials through the deployment environment or the managed config file. The API accepts edits to non-secret fields.
 - Manage outbound destinations (`sabnzbd.url` and provider hosts, ports, and TLS), `server.listen`, `server.base_url`, trusted user headers, and `data_dir` through YAML or the deployment environment. Lock these fields in the Settings API because they control credential destinations, the HTTP trust boundary, and filesystem access.
 

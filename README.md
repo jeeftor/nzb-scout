@@ -41,6 +41,10 @@ For browser-based setup, set `NZBSCOUT_SERVER_SETUP_KEY` to a separate secret in
 
 Behind a reverse proxy, set `NZBSCOUT_SERVER_BASE_URL` (YAML `server.base_url`) to the URL you open in the browser, such as `https://nzb.example.net`, and restart nzb-scout. This keeps Settings saves, tests, and sends on the expected origin.
 
+### Mount your own configuration
+
+To keep the YAML in your deployment checkout, replace the example's `config:/config` volume with `./config:/config`. Make the directory writable by the container user. nzb-scout reuses an existing `./config/config.yaml` and creates one on first start if it is missing. A pre-existing file bind such as `./config.yaml:/config/config.yaml:rw` also supports Settings edits on Linux. `:ro` mounts and environment-managed fields stay locked. Directory mounts let nzb-scout save with an atomic rename.
+
 ## Build locally
 
 Run `make` to see the available targets. With Go and Node.js installed, use `make build` to build `bin/nzb-scout` with the embedded UI. The Docker build bundles the UI too.
