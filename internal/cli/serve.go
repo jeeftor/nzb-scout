@@ -32,12 +32,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err := level.UnmarshalText([]byte(cfg.Log.Level)); err != nil {
 		return fmt.Errorf("configure log level: %w", err)
 	}
-	logOptions := &slog.HandlerOptions{Level: level}
-	var logHandler slog.Handler = slog.NewJSONHandler(stdout, logOptions)
-	if cfg.Log.Format == "text" {
-		logHandler = slog.NewTextHandler(stdout, logOptions)
-	}
-	logger := slog.New(logHandler)
+	logger := newServeLogger(stdout, cfg.Log.Format, level)
 	logStartup(logger, cfg)
 
 	database, err := store.Open(ctx, cfg.DataDir)
@@ -139,6 +134,20 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	return errors.Join(serverErr, <-jobShutdown)
 }
 
+func newServeLogger(stdout io.Writer, format string, level slog.Level) *slog.Logger {
+	var filter slog.LevelVar // Start at Info so the build is always reported first.
+	options := &slog.HandlerOptions{Level: &filter}
+	var handler slog.Handler = slog.NewJSONHandler(stdout, options)
+	if format == "text" {
+		handler = slog.NewTextHandler(stdout, options)
+	}
+	logger := slog.New(handler)
+	build := buildInfo()
+	logger.Info("Starting nzb-scout", "version", build.Version, "commit", build.Commit, "buildDate", build.BuildDate)
+	filter.Set(level)
+	return logger
+}
+
 func logStartup(logger *slog.Logger, cfg *config.Config) {
 	engines := make([]string, 0, len(cfg.Engines))
 	for _, engine := range cfg.Engines {
@@ -146,7 +155,7 @@ func logStartup(logger *slog.Logger, cfg *config.Config) {
 			engines = append(engines, engine.Name)
 		}
 	}
-	logger.Info("Starting nzb-scout", "version", version, "commit", commit, "config", cfg.FilePath,
+	logger.Info("Configuration loaded", "config", cfg.FilePath,
 		"search_engines", engines, "sabnzbd_key_set", cfg.SABnzbd.APIKey != "", "setup_enabled", cfg.Server.SetupKey != "",
 		"browser_origin_configured", cfg.Server.BaseURL != "")
 	if cfg.SABnzbd.APIKey == "" {

@@ -10,6 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
+const fixtureVersion = '0.5.0-fixture';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -73,7 +74,7 @@ async function mockAPI(page: Page) {
       case '/api/v1/sab/categories': return route.fulfill({ json: ['test', 'audio'] });
       case `/api/v1/sab/status/${send.nzoId}`: return route.fulfill({ json: { status: 'paused', percent: 0, eta: '', sizeLeft: '1.1 GB' } });
       case '/readyz': return route.fulfill({ json: { status: 'ready' } });
-      case '/version': return route.fulfill({ json: { version: '0.5.0-fixture', commit: 'abc123456789', buildDate: createdAt } });
+      case '/version': return route.fulfill({ json: { version: fixtureVersion, commit: 'abc123456789', buildDate: createdAt } });
       default: return route.fulfill({ status: 404, json: { error: { message: 'No browser fixture for this endpoint.' } } });
     }
   });
@@ -93,10 +94,13 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
       test('navigation and accessibility across the job flow', async ({ page }, testInfo) => {
         await mockAPI(page);
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
+        const buildVersion = page.getByText(fixtureVersion, { exact: true });
+        const headerVersion = page.getByRole('banner').getByText(fixtureVersion, { exact: true });
         for (const screen of ['Search', 'History', 'Settings']) {
           if (screen === 'Search') {
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
+            await expect(headerVersion).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
             await page.screenshot({ path: testInfo.outputPath('search-form.png'), fullPage: true, animations: 'disabled' });
             await checkAccessibility(page);
@@ -106,8 +110,14 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
             await navigation.getByRole('link', { name: screen }).click();
             await expect(page.getByRole('heading', { name: screen, exact: true })).toBeVisible();
             if (screen === 'History') await expect(page.getByText('Example Audiobook', { exact: true }).first()).toBeVisible();
-            if (screen === 'Settings') await expect(page.getByText(/0\.5\.0-fixture/)).toBeVisible();
+            if (screen === 'Settings') {
+              const buildInfo = page.locator('footer');
+              await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
+              await expect(buildInfo.locator('time')).toHaveAttribute('datetime', createdAt);
+            }
           }
+          await expect(headerVersion).toBeVisible();
+          await expect(buildVersion).toHaveCount(1);
           await expect(navigation.getByRole('link', { name: screen })).toHaveAttribute('aria-current', 'page');
           await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);

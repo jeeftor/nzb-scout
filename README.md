@@ -55,7 +55,7 @@ bin/nzb-scout --config ./config/config.yaml config print
 bin/nzb-scout --config ./config/config.yaml serve
 ```
 
-Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. Use `GET /version` or `nzb-scout version` for build information. The browser footer also shows the build version.
+Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. The app bar and first startup log show the build version. You can also read the build information with `GET /version` or `nzb-scout version`.
 
 ## M2 external acceptance
 

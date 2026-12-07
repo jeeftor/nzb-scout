@@ -14,6 +14,10 @@
   type TestState = { running: boolean; text: string; failed: boolean }
   type TestTarget = 'engines' | 'providers'
 
+  const { version }: { version: Version | null | undefined } = $props()
+  const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
+  const buildDate = $derived(version?.buildDate === 'unknown' ? '' : version?.buildDate)
+
   const sourceLabels: Record<string, string> = {
     default: 'Default', file: 'Config file', env: 'Environment', 'env-file': 'Environment file', flag: 'Command-line flag',
   }
@@ -34,7 +38,6 @@
   let engines = $state<Engine[] | null>(null)
   let providers = $state<Provider[] | null>(null)
   let categories = $state<string[] | null>(null)
-  let version = $state<Version | null>(null)
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
@@ -72,7 +75,6 @@
       .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
     void request<string[]>('/api/v1/sab/categories', { signal }).then((items) => { categories = items })
       .catch(() => { if (!signal.aborted) categoryError = 'Could not read categories. Check your SABnzbd connection.' })
-    void request<Version>('/version', { signal }).then((info) => { version = info }).catch(() => {})
     return () => pending.abort()
   })
 
@@ -389,11 +391,10 @@
   </section>
 {/if}
 
-{#if version}
+{#if buildCommit || buildDate}
   <footer class="build-info muted">
-    <strong>nzb-scout {version.version}</strong>
-    {#if version.commit && version.commit !== 'unknown'}<span>Commit <code>{version.commit.slice(0, 12)}</code></span>{/if}
-    {#if version.buildDate && version.buildDate !== 'unknown'}<span>Built <time datetime={version.buildDate}>{new Date(version.buildDate).toLocaleDateString()}</time></span>{/if}
+    {#if buildCommit}<span>Commit <code>{buildCommit}</code></span>{/if}
+    {#if buildDate}<span>Built <time datetime={buildDate}>{new Date(buildDate).toLocaleDateString()}</time></span>{/if}
   </footer>
 {/if}
 
@@ -441,7 +442,6 @@
   .url-example > div { display: flex; gap: 8px; margin-block-start: 4px; }
   .url-example input { min-width: 0; flex: 1; }
   .build-info { border-block-start: 1px solid var(--line); gap: 4px 12px; padding-block: 12px; font-size: var(--t-small); }
-  .build-info strong { color: var(--bone); }
   @media (min-width: 820px) {
     .settings-heading h1 { margin-block-end: 24px; }
     .service-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 20px; }

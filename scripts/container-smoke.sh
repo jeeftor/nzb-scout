@@ -10,6 +10,7 @@ fi
 printf 'Image size: %s bytes\n' "$size"
 
 container=$(docker run --detach --read-only --user 12345:12345 --network none \
+    --env NZBSCOUT_LOG_LEVEL=error \
     --tmpfs /config:rw,uid=12345,gid=12345,mode=0700 \
     --tmpfs /data:rw,uid=12345,gid=12345,mode=0700 "$image")
 trap 'docker rm -f "$container" >/dev/null' EXIT
@@ -25,6 +26,8 @@ while [ "$attempt" -lt 30 ]; do
             "nzb-scout $expected_version (commit $expected_commit, built "*) printf '%s\n' "$version" ;;
             *) printf '%s\n' 'The executable version does not match the image labels.' >&2; exit 1 ;;
         esac
+        docker logs "$container" | sed -n '1p' | jq -e --arg version "$expected_version" --arg commit "$expected_commit" \
+            '.msg == "Starting nzb-scout" and .version == $version and .commit == $commit and (.buildDate | length > 0)' >/dev/null
         exit 0
     fi
     if [ "$(docker inspect --format '{{.State.Running}}' "$container")" != true ]; then
