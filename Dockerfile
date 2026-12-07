@@ -1,4 +1,4 @@
-FROM golang:1.25-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
@@ -9,7 +9,9 @@ COPY . .
 ARG VERSION=dev
 ARG COMMIT=unknown
 ARG BUILD_DATE=unknown
-RUN go build -trimpath -ldflags "-s -w \
+ARG TARGETOS
+ARG TARGETARCH
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags "-s -w \
     -X github.com/jeeftor/nzb-scout/internal/cli.version=${VERSION} \
     -X github.com/jeeftor/nzb-scout/internal/cli.commit=${COMMIT} \
     -X github.com/jeeftor/nzb-scout/internal/cli.buildDate=${BUILD_DATE}" \
