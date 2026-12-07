@@ -39,6 +39,8 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	routes.HandleFunc("GET /api/v1/results/{id}", handlers.getResult)
 	routes.HandleFunc("GET /api/v1/history", handlers.history)
 	routes.HandleFunc("GET /api/v1/results/{id}/nzb", handlers.download)
+	routes.HandleFunc("GET /api/v1/results/{id}/check", handlers.latestCheck)
+	routes.HandleFunc("POST /api/v1/results/{id}/check", handlers.mutation(handlers.startCheck))
 	routes.HandleFunc("POST /api/v1/results/{id}/send", handlers.mutation(handlers.send))
 	routes.HandleFunc("GET /api/v1/sab/categories", handlers.categories)
 	routes.HandleFunc("GET /api/v1/sab/status/{nzoId}", handlers.sabStatus)
@@ -56,26 +58,33 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 func authenticate(next http.Handler) http.Handler { return next }
 
 type oneShotResponse struct {
-	Job     *domain.Job        `json:"job"`
-	Results []domain.Result    `json:"results"`
-	Hit     *domain.Hit        `json:"hit,omitempty"`
-	Sent    *domain.SendRecord `json:"sent,omitempty"`
-	Error   *domain.Problem    `json:"error,omitempty"`
+	Job     *domain.Job         `json:"job"`
+	Results []domain.Result     `json:"results"`
+	Hit     *domain.Hit         `json:"hit,omitempty"`
+	Sent    *domain.SendRecord  `json:"sent,omitempty"`
+	Check   *domain.CheckReport `json:"check,omitempty"`
+	Error   *domain.Problem     `json:"error,omitempty"`
 }
 
 func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
-	query, send, wait, err := parseOneShot(r.URL.RawQuery, h.options.FirstHit)
+	query, send, check, wait, err := parseOneShot(r.URL.RawQuery, h.options.FirstHit)
 	if err != nil {
 		h.failure(w, err)
 		return
 	}
-	if send != nil {
+	if send != nil || check {
 		if !h.allowMutation(w, r) {
 			return
 		}
+	}
+	if send != nil {
 		send.User = h.user(r)
 	}
-	job, done, err := h.service.Start(r.Context(), query, send)
+	start := h.service.Start
+	if check {
+		start = h.service.StartChecked
+	}
+	job, done, err := start(r.Context(), query, send)
 	if err != nil {
 		h.failure(w, err)
 		return
@@ -110,6 +119,12 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	response := oneShotResponse{Job: job, Results: job.Results, Hit: job.Hit, Error: job.Error}
+	if check && job.Hit != nil {
+		response.Check, err = h.service.LatestCheck(r.Context(), job.Hit.ResultID)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			h.logger.Warn("Could not read requested completeness check", "jobId", job.ID, "error", err)
+		}
+	}
 	if job.Send != nil {
 		response.Sent = job.Send.Record
 		if job.Send.Error != nil {
@@ -320,11 +335,11 @@ func (h searchHandlers) failure(w http.ResponseWriter, err error) {
 	if errors.As(err, &problem) {
 		status := http.StatusBadRequest
 		switch problem.Code {
-		case "busy", "engine_unavailable", sab.CodeNotConfigured:
+		case "busy", "engine_unavailable", "check_unavailable", sab.CodeNotConfigured:
 			status = http.StatusServiceUnavailable
 		case "body_too_large":
 			status = http.StatusRequestEntityTooLarge
-		case "archive_password_unavailable", "send_in_progress":
+		case "archive_password_unavailable", "send_in_progress", "check_in_progress":
 			status = http.StatusConflict
 		case "nzb_unavailable", sab.CodeRejected, sab.CodeUnreachable, sab.CodeSendUnknown:
 			status = http.StatusBadGateway

@@ -1,0 +1,36 @@
+<!doctype html>
+<title>NZBKing - Usenet Indexer</title>
+<form id="nzblist" action="/nzb/" method="post">
+  <div class="search-results">
+    <div class="search-results-group">
+      <div class="search-result"><div class="search-subject-hdr">Subject</div></div>
+      <div class="search-result">
+        <div class="search-select"><input type="checkbox" name="nzb" value="abcdef000000000000000001"></div>
+        <div class="search-subject">
+          Sample &amp; chapter (1GB edition)
+          <br>
+          <a href="https://www.nzbking.com/nzb:abcdef000000000000000001/">NZB</a>
+          <a href="https://www.nzbking.com/details:abcdef000000000000000001/">Details</a>
+          parts: 10/10 size: 28GB
+        </div>
+        <div class="search-poster"><a href="/poster/example">Example poster</a></div>
+        <div class="search-groups">alt.binaries.example, alt.binaries.test</div>
+        <div class="search-age">19d</div>
+      </div>
+    </div>
+    <div class="search-results-group">
+      <div class="search-result">
+        <div class="search-subject">
+          Next result<br>
+          <a href="/details:abcdef000000000000000002/">Details</a>
+        </div>
+      </div>
+      <div class="search-result">
+        <div class="search-subject">
+          Unsafe link<br>
+          <a href="//example.invalid/nzb:abcdef/">NZB</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>

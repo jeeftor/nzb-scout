@@ -111,15 +111,21 @@ func (s *Service) indexCachedResult(ctx context.Context, result domain.Result, n
 	}
 	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
-	job, err := s.database.GetJob(refreshCtx, result.JobID)
-	if err != nil {
-		// The NZB is saved. Reconnection will recover the current result list.
-		s.options.Logger.Warn("Could not load updated search results", "jobId", result.JobID, "error", err)
-		s.events.disconnect(result.JobID)
-		return nil
+	if event, ok := s.readResultListEvent(refreshCtx, result.JobID); ok {
+		s.events.publish(result.JobID, event)
 	}
-	s.events.publish(result.JobID, Event{Name: "results", Data: resultsEvent{Results: job.Results}})
 	return nil
+}
+
+func (s *Service) readResultListEvent(ctx context.Context, jobID string) (Event, bool) {
+	job, err := s.database.GetJob(ctx, jobID)
+	if err != nil {
+		// Reconnection will recover the current result list after a failed read.
+		s.options.Logger.Warn("Could not load updated search results", "jobId", jobID, "error", err)
+		s.events.disconnect(jobID)
+		return Event{}, false
+	}
+	return Event{Name: "results", Data: resultsEvent{Results: job.Results}}, true
 }
 
 func (s *Service) fetchResult(ctx context.Context, result domain.Result) ([]byte, error) {

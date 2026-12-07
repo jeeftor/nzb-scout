@@ -144,7 +144,7 @@ The wordmark collapses, and the header slip shrinks to one line, with the header
 This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary.
 
 - **Time axis:** the track's x-axis is elapsed time, shared by every lane. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
-- **Direct search:** shows scan progress instead of time (`scanned / total` articles). Its summary reads "Scanning alt.binaries.x, 41% of 2.1M headers".
+- **Direct search:** shows scan progress instead of time (`scanned / total` article positions across selected groups). Its summary reads "Scanning 41% of 2.1M headers".
 
 | State | Track | Summary text (examples) |
 |---|---|---|

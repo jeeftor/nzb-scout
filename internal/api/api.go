@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
 	"github.com/jeeftor/nzb-scout/web"
@@ -25,6 +26,7 @@ type Options struct {
 	Search             *search.Service
 	Config             *config.Config
 	ConfigEditor       *config.Editor
+	Providers          map[string]*nntp.Provider
 	BaseURL            string
 	TrustedUserHeaders []string
 	FirstHit           bool

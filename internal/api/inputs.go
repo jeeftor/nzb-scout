@@ -61,10 +61,10 @@ func parseJobInput(raw json.RawMessage, defaultFirstHit bool) (domain.Query, err
 	return input.query(defaultFirstHit)
 }
 
-func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendOptions, time.Duration, error) {
+func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendOptions, bool, time.Duration, error) {
 	values, err := url.ParseQuery(raw)
 	if err != nil {
-		return domain.Query{}, nil, 0, invalidQuery("The search query string is invalid.")
+		return domain.Query{}, nil, false, 0, invalidQuery("The search query string is invalid.")
 	}
 	input := queryInput{
 		Header: valueOrAlias(values, "header", "h"), Title: valueOrAlias(values, "title", "t"),
@@ -84,35 +84,32 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 			value = true
 		case "false":
 		default:
-			return domain.Query{}, nil, 0, invalidQuery("Set first_hit to true or false.")
+			return domain.Query{}, nil, false, 0, invalidQuery("Set first_hit to true or false.")
 		}
 		input.FirstHit = &value
 	}
 	query, err := input.query(defaultFirstHit)
 	if err != nil {
-		return domain.Query{}, nil, 0, err
+		return domain.Query{}, nil, false, 0, err
 	}
 	wait := 60
 	if values.Has("wait") {
 		wait, err = strconv.Atoi(values.Get("wait"))
 		if err != nil || wait < 0 || wait > 300 {
-			return domain.Query{}, nil, 0, invalidQuery("Set wait to a whole number from 0 to 300 seconds.")
+			return domain.Query{}, nil, false, 0, invalidQuery("Set wait to a whole number from 0 to 300 seconds.")
 		}
 	}
 	check, err := flag(values, "check")
 	if err != nil {
-		return domain.Query{}, nil, 0, err
-	}
-	if check {
-		return domain.Query{}, nil, 0, &domain.Problem{Code: "check_unavailable", Message: "Completeness checks are not available in this milestone."}
+		return domain.Query{}, nil, false, 0, err
 	}
 	shouldSend, err := flag(values, "send")
 	if err != nil {
-		return domain.Query{}, nil, 0, err
+		return domain.Query{}, nil, false, 0, err
 	}
 	paused, err := flag(values, "paused")
 	if err != nil {
-		return domain.Query{}, nil, 0, err
+		return domain.Query{}, nil, false, 0, err
 	}
 	transfer := sendInput{Paused: paused}
 	if values.Has("cat") {
@@ -122,18 +119,18 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 	if values.Has("priority") {
 		priority, err := strconv.Atoi(values.Get("priority"))
 		if err != nil {
-			return domain.Query{}, nil, 0, invalidQuery("Choose a valid SABnzbd priority.")
+			return domain.Query{}, nil, false, 0, invalidQuery("Choose a valid SABnzbd priority.")
 		}
 		transfer.Priority = &priority
 	}
 	options, err := transfer.options()
 	if err != nil {
-		return domain.Query{}, nil, 0, err
+		return domain.Query{}, nil, false, 0, err
 	}
 	if !shouldSend {
-		return query, nil, time.Duration(wait) * time.Second, nil
+		return query, nil, check, time.Duration(wait) * time.Second, nil
 	}
-	return query, &options, time.Duration(wait) * time.Second, nil
+	return query, &options, check, time.Duration(wait) * time.Second, nil
 }
 
 func valueOrAlias(values url.Values, name, alias string) string {

@@ -6,12 +6,13 @@
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let {
-    job, engines, filter, onFilter,
+    job, engines, filter, onFilter, scan,
   }: {
     job: Job
     engines: Engine[]
     filter: string
     onFilter: (name: string) => void
+    scan?: { scanned: number; total: number; group?: string }
   } = $props()
 
   const names: Record<string, string> = {
@@ -23,10 +24,9 @@
   }
 
   let clock = $state(Date.now())
-  let states = $derived(Object.values(job.engines))
-  let elapsed = $derived(Math.max(0, ((clock - Date.parse(job.createdAt) || 0)
-    - states.reduce((total, engine) => total + engine.durationMs, 0)) / 1000))
-  let longest = $derived(Math.max(job.status === 'running' ? elapsed : 0, ...states.map((engine) => engine.durationMs / 1000)))
+  let started = $state<Record<string, number>>({})
+  let longest = $derived(Math.max(0, ...Object.entries(job.engines).map(([name, engine]) =>
+    engine.status === 'searching' ? elapsed(name) : engine.durationMs / 1000)))
   let scale = $derived([3, 10, 30, 120, 600].find((limit) => longest <= limit) ?? 600)
   let lanes = $derived([
     ...engines.map((engine) => ({
@@ -37,7 +37,15 @@
     ...Object.entries(job.engines).filter(([name]) => !engines.some((engine) => name === engine.name))
       .map(([name, state]) => ({ name, state, reason: undefined })),
   ])
-  let firstFound = $derived(lanes.find(({ state }) => state?.status === 'found')?.name)
+  let firstFound = $state<string>()
+  const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+
+  $effect(() => {
+    for (const [name, engine] of Object.entries(job.engines)) {
+      if (engine.status === 'searching' && started[name] === undefined) started[name] = Date.now()
+    }
+    firstFound ??= job.hit?.engine ?? lanes.find(({ state }) => state?.status === 'found')?.name
+  })
 
   $effect(() => {
     if (job.status !== 'running') return
@@ -50,11 +58,24 @@
     return seconds < 60 ? `${Number(seconds.toFixed(1))} s` : `${Math.round(seconds / 60)} min`
   }
 
-  function label(state: EngineState | undefined, reason: string | undefined) {
+  function elapsed(name: string) {
+    return Math.max(0, (clock - (started[name] ?? clock)) / 1000)
+  }
+
+  function scanPercent() {
+    return scan?.total ? Math.min(100, Math.round(100 * scan.scanned / scan.total)) : 0
+  }
+
+  function label(name: string, state: EngineState | undefined, reason: string | undefined) {
     if (!state) return reason || 'Not selected for this search'
     switch (state.status) {
       case 'queued': return 'Waiting'
-      case 'searching': return `Searching… ${duration(elapsed)}`
+      case 'searching':
+        if (name === 'directsearch' && scan?.total) {
+          const group = scan.group ? ` ${scan.group},` : ''
+          return `Scanning${group} ${scanPercent()}% of ${headers.format(scan.total)} headers`
+        }
+        return `Searching… ${duration(elapsed(name))}`
       case 'found': return `Found ${state.count} in ${duration(state.durationMs / 1000)}`
       case 'none': return `Nothing found in ${duration(state.durationMs / 1000)}`
       case 'skipped':
@@ -64,9 +85,10 @@
     }
   }
 
-  function width(state: EngineState | undefined) {
+  function width(name: string, state: EngineState | undefined) {
     if (!state || ['queued', 'disabled'].includes(state.status) || (state.status === 'skipped' && !state.durationMs)) return '0%'
-    const seconds = state.status === 'searching' ? elapsed : state.durationMs / 1000
+    if (name === 'directsearch' && scan?.total) return `${scanPercent()}%`
+    const seconds = state.status === 'searching' ? elapsed(name) : state.durationMs / 1000
     return `${Math.min(100, Math.max(3, 100 * seconds / scale))}%`
   }
 </script>
@@ -85,8 +107,8 @@
           onclick={() => onFilter(filter === lane.name ? '' : lane.name)}
         >
           <span class="lane-name">{names[lane.name] || lane.name}</span>
-          <span class="lane-track" aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.state)}></span></span>
-          <span class="lane-status">{label(lane.state, lane.reason)}</span>
+          <span class="lane-track" aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
+          <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
     </div>
@@ -97,7 +119,7 @@
     </div>
     <div class="sr-update" aria-live="polite" aria-relevant="additions">
       {#each lanes.filter(({ state }) => state && !['queued', 'searching'].includes(state.status)) as { name, state, reason } (name)}
-        <p>{names[name] || name}. {label(state, reason)}</p>
+        <p>{names[name] || name}. {label(name, state, reason)}</p>
       {/each}
     </div>
   </section>

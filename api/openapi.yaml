@@ -3,8 +3,8 @@ info:
   title: nzb-scout API
   version: '1'
   description: >-
-    Search NZBIndex and Easynews by Usenet header, follow job events, browse search history,
-    manage settings, and optionally queue a result in SABnzbd.
+    Search by Usenet header, follow job events, check article completeness,
+    manage settings, browse search history, and optionally queue a result in SABnzbd.
 paths:
   /api/v1/search:
     get:
@@ -39,7 +39,7 @@ paths:
           in: query
           style: form
           explode: false
-          description: Eligible engines run in stage order, beginning with NZBIndex and then Easynews.
+          description: Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP.
           schema: {type: array, items: {type: string}}
         - name: first_hit
           in: query
@@ -59,8 +59,8 @@ paths:
           schema: {type: integer, enum: [0, 1]}
         - name: check
           in: query
-          description: Completeness checks start in M6.
-          schema: {type: integer, enum: [0], default: 0}
+          description: Set to 1 to sample article availability on the selected result. The report is advisory.
+          schema: {type: integer, enum: [0, 1], default: 0}
         - name: wait
           in: query
           description: Seconds to wait for the job. Use 0 to return immediately.
@@ -177,10 +177,11 @@ paths:
                   - `engine` carries `engine`, `status`, and optional `count`, `error`, and `durationMs`.
                   - `result` carries a Result to add or update.
                   - `results` carries `{ "results": [Result] }` to replace the result list after exact deduplication.
+                  - `progress` carries `engine`, `scanned`, and `total` for direct NNTP search.
+                  - `check` carries `checkId`, `resultId`, and the fields of ProviderCheck.
                   - `sent` carries a SendRecord.
                   - `done` carries `{ "status": string }`.
 
-                  Progress and completeness check events are planned for later milestones.
         '404': {$ref: '#/components/responses/NotFound'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/history:
@@ -292,6 +293,25 @@ paths:
             application/json:
               schema: {type: array, items: {$ref: '#/components/schemas/ProviderInfo'}}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers/{name}/test:
+    post:
+      operationId: testProvider
+      summary: Test a configured NNTP connection
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Outcome and latency of the test.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineTest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -337,6 +357,57 @@ paths:
             application/json:
               schema: {$ref: '#/components/schemas/ErrorReply'}
         '502': {$ref: '#/components/responses/UpstreamError'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}/check:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: latestCheck
+      summary: Read the latest completeness report for the result
+      responses:
+        '200':
+          description: Current or finished check.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CheckReport'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+    post:
+      operationId: startCheck
+      summary: Sample or check every article on the selected providers
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                full: {type: boolean, default: false}
+                providers: {type: array, items: {type: string}, description: Defaults to the configured check providers.}
+      responses:
+        '202':
+          description: Check accepted or already running with these options.
+          headers:
+            Location:
+              description: URL for the latest report on this result.
+              schema: {type: string}
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [checkId]
+                properties:
+                  checkId: {type: string}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409':
+          description: A check with different options is in progress for this result.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorReply'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}/send:
     parameters:
@@ -611,6 +682,27 @@ components:
         name: {type: string}
         host: {type: string}
         connections: {type: integer}
+        disabledReason: {type: string}
+    CheckReport:
+      type: object
+      required: [id, resultId, full, status, providers]
+      properties:
+        id: {type: string}
+        resultId: {type: string}
+        full: {type: boolean}
+        status: {type: string, enum: [running, done, failed]}
+        providers: {type: array, items: {$ref: '#/components/schemas/ProviderCheck'}}
+    ProviderCheck:
+      type: object
+      required: [provider, checked, present, total, done]
+      properties:
+        provider: {type: string}
+        checked: {type: integer, minimum: 0}
+        present: {type: integer, minimum: 0}
+        total: {type: integer, minimum: 0}
+        done: {type: boolean}
+        percent: {type: number, minimum: 0, maximum: 100}
+        error: {type: string}
     Job:
       type: object
       required: [id, status, query, engines, results, createdAt]
@@ -658,6 +750,7 @@ components:
         job: {$ref: '#/components/schemas/Job'}
         results: {type: array, items: {$ref: '#/components/schemas/Result'}}
         hit: {$ref: '#/components/schemas/Hit'}
+        check: {$ref: '#/components/schemas/CheckReport'}
         sent: {$ref: '#/components/schemas/SendRecord'}
         error: {$ref: '#/components/schemas/Problem'}
     SendOutcome:

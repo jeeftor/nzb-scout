@@ -11,7 +11,9 @@ import (
 	"sync"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/store"
@@ -21,6 +23,7 @@ import (
 // Engine supplies candidates and their NZBs.
 type Engine interface {
 	Name() string
+	// Validate returns a public reason when the engine cannot run the query.
 	Validate(domain.Query) error
 	Search(context.Context, domain.Query, func(int64, int64)) ([]domain.Result, error)
 	FetchNZB(context.Context, domain.Result) ([]byte, error)
@@ -38,6 +41,8 @@ type Options struct {
 	DataDir, Category string
 	Priority, Limit   int
 	Logger            *slog.Logger
+	Check             config.Check
+	CheckProviders    map[string]*nntp.Provider
 }
 
 // SendOptions carries overrides for a particular handoff.
@@ -60,6 +65,8 @@ type Service struct {
 	health     engineHealthBook
 	mu         sync.Mutex
 	active     map[string]*run
+	checks     map[string]*checkRun
+	providers  map[string]checkTarget
 	closed     bool
 	background sync.WaitGroup
 }
@@ -83,6 +90,7 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 	return &Service{
 		database: database, engines: engines, sab: downloader,
 		cache: nzb.OpenCache(options.DataDir), options: options, active: make(map[string]*run),
+		checks: make(map[string]*checkRun), providers: checkTargets(options.CheckProviders),
 		events: eventHub{jobs: make(map[string]map[chan Event]struct{})},
 		health: engineHealthBook{samples: make(map[string]*engineSamples)},
 	}
@@ -90,6 +98,18 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 
 // Start persists the job and runs it independently of the HTTP request.
 func (s *Service) Start(ctx context.Context, query domain.Query, send *SendOptions) (*domain.Job, <-chan struct{}, error) {
+	return s.start(ctx, query, send, false)
+}
+
+// StartChecked starts a search and samples completeness for its selected result.
+func (s *Service) StartChecked(ctx context.Context, query domain.Query, send *SendOptions) (*domain.Job, <-chan struct{}, error) {
+	if err := s.ValidateCheckProviders(nil); err != nil {
+		return nil, nil, err
+	}
+	return s.start(ctx, query, send, true)
+}
+
+func (s *Service) start(ctx context.Context, query domain.Query, send *SendOptions, check bool) (*domain.Job, <-chan struct{}, error) {
 	plan, states := s.searchPlan(query)
 	if len(states) == 0 {
 		return nil, nil, &domain.Problem{Code: "engine_unavailable", Message: "Enable or select an available search engine."}
@@ -123,6 +143,19 @@ func (s *Service) Start(ctx context.Context, query domain.Query, send *SendOptio
 	go func() {
 		defer s.remove(snapshot.ID, current)
 		s.execute(current, &snapshot, plan, send)
+		if check && snapshot.Status == "done" && snapshot.Hit != nil && current.ctx.Err() == nil {
+			checkCtx, cancel := context.WithTimeout(current.ctx, 5*time.Second)
+			_, done, err := s.startCheck(checkCtx, snapshot.Hit.ResultID, false, nil, true)
+			cancel()
+			if err != nil {
+				s.options.Logger.Warn("Could not start requested completeness check", "jobId", snapshot.ID, "error", err)
+				return
+			}
+			select {
+			case <-done:
+			case <-current.ctx.Done():
+			}
+		}
 	}()
 	return &job, current.done, nil
 }
@@ -136,7 +169,7 @@ func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]dom
 			continue
 		}
 		if err := registration.Engine.Validate(query); err != nil {
-			states[name] = domain.EngineState{Status: "skipped", Error: "This engine cannot run the supplied search."}
+			states[name] = domain.EngineState{Status: "skipped", Error: err.Error()}
 			continue
 		}
 		plan = append(plan, registration)
@@ -147,49 +180,19 @@ func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]dom
 
 func (s *Service) execute(current *run, job *domain.Job, plan []Registration, send *SendOptions) {
 	failures := 0
-	for _, registration := range plan {
-		if current.ctx.Err() != nil {
-			break
+	for start := 0; start < len(plan) && current.ctx.Err() == nil; {
+		end := start + 1
+		for end < len(plan) && plan[end].Stage == plan[start].Stage {
+			end++
 		}
-		name := registration.Engine.Name()
-		searching := domain.EngineState{Status: "searching"}
-		job.Engines[name] = searching
-		if err := s.save(job, engineTransition(name, searching)); err != nil {
+		failed, stop := s.executeStage(current, job, plan[start:end], send)
+		if stop {
 			return
 		}
-		results, state := findCandidates(current.ctx, registration, job, func(scanned, total int64) {
-			s.events.publish(job.ID, Event{Name: "progress", Data: progressEvent{Engine: name, Scanned: scanned, Total: total}})
-		})
-		job.Engines[name] = state
-		if state.Status != "skipped" {
-			s.recordEngineCall(name, state.DurationMs, state.Error)
-		}
-		if state.Status == "error" {
-			failures++
-		}
-		firstNew := len(job.Results)
-		job.Results = append(job.Results, results...)
-		events := []Event{engineTransition(name, state)}
-		for _, result := range results {
-			events = append(events, Event{Name: "result", Data: result})
-		}
-		if send == nil && len(results) > 0 && job.Hit == nil {
-			job.Hit = &domain.Hit{Engine: name, ResultID: results[0].ID}
-			if job.Query.FirstHit {
-				job.Status = "done"
-				events = append(events, skipQueued(job, name+" found a result.")...)
-				s.finish(job, events...)
-				return
-			}
-		}
-		if err := s.save(job, events...); err != nil {
-			return
-		}
-		if send != nil && job.Query.FirstHit && s.trySend(current, job, job.Results[firstNew:], *send) {
-			return
-		}
+		failures += failed
+		start = end
 	}
-	if send != nil && !job.Query.FirstHit && s.trySend(current, job, job.Results, *send) {
+	if send != nil && !job.Query.FirstHit && s.trySend(current, job, job.Results, *send, nil) {
 		return
 	}
 	if send != nil {
@@ -199,7 +202,7 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	switch {
 	case current.ctx.Err() != nil:
 		job.Status = "cancelled"
-		events = skipQueued(job, "The search was cancelled.")
+		events = skipPending(job, "The search was cancelled.")
 	case send != nil && len(job.Results) > 0:
 		job.Status = "failed"
 		job.Error = &domain.Problem{Code: "nzb_unavailable", Message: "The matching results did not provide a usable NZB."}
@@ -212,43 +215,10 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	s.finish(job, events...)
 }
 
-func findCandidates(parent context.Context, registration Registration, job *domain.Job, progress func(int64, int64)) ([]domain.Result, domain.EngineState) {
-	ctx, cancel := context.WithTimeout(parent, registration.Timeout)
-	defer cancel()
-	started := time.Now()
-	results, err := registration.Engine.Search(ctx, job.Query, func(scanned, total int64) {
-		if ctx.Err() == nil {
-			progress(scanned, total)
-		}
-	})
-	state := domain.EngineState{DurationMs: time.Since(started).Milliseconds()}
-	name := registration.Engine.Name()
-	switch {
-	case parent.Err() != nil:
-		state.Status = "skipped"
-		state.Error = "The search was cancelled."
-	case err != nil || ctx.Err() != nil:
-		state.Status = "error"
-		state.Error = name + " could not complete the search."
-	case len(results) == 0:
-		state.Status = "none"
-	default:
-		state.Status = "found"
-		state.Count = len(results)
-		for i := range results {
-			results[i].ID = ulid.Make().String()
-			results[i].JobID = job.ID
-			results[i].Engines = []string{name}
-		}
-		return results, state
-	}
-	return nil, state
-}
-
-func skipQueued(job *domain.Job, reason string) []Event {
+func skipPending(job *domain.Job, reason string) []Event {
 	var events []Event
 	for _, name := range slices.Sorted(maps.Keys(job.Engines)) {
-		if job.Engines[name].Status == "queued" {
+		if status := job.Engines[name].Status; status == "queued" || status == "searching" {
 			state := domain.EngineState{Status: "skipped", Error: reason}
 			job.Engines[name] = state
 			events = append(events, engineTransition(name, state))
@@ -257,7 +227,7 @@ func skipQueued(job *domain.Job, reason string) []Event {
 	return events
 }
 
-func (s *Service) trySend(current *run, job *domain.Job, candidates []domain.Result, options SendOptions) bool {
+func (s *Service) trySend(current *run, job *domain.Job, candidates []domain.Result, options SendOptions, cancelStage context.CancelFunc) bool {
 	// Candidate results are contiguous in their originating engine's search order.
 	// Share one fetch budget for that engine so a large batch cannot stall fallback.
 	for start := 0; start < len(candidates) && current.ctx.Err() == nil; {
@@ -268,7 +238,7 @@ func (s *Service) trySend(current *run, job *domain.Job, candidates []domain.Res
 		}
 		if registration, ok := s.registration(name); ok {
 			fetchCtx, cancel := context.WithTimeout(current.ctx, registration.Timeout)
-			attempted := s.tryEngineSend(current, fetchCtx, job, candidates[start:end], options)
+			attempted := s.tryEngineSend(current, fetchCtx, job, candidates[start:end], options, cancelStage)
 			cancel()
 			if attempted {
 				return true
@@ -279,7 +249,7 @@ func (s *Service) trySend(current *run, job *domain.Job, candidates []domain.Res
 	return false
 }
 
-func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *domain.Job, candidates []domain.Result, options SendOptions) bool {
+func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *domain.Job, candidates []domain.Result, options SendOptions, cancelStage context.CancelFunc) bool {
 	for i := range candidates {
 		if fetchCtx.Err() != nil {
 			return false
@@ -292,9 +262,12 @@ func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *dom
 		if !s.beginSend(current) {
 			return false
 		}
+		if cancelStage != nil {
+			cancelStage()
+		}
 		name := result.Engines[0]
 		job.Hit = &domain.Hit{Engine: name, ResultID: result.ID}
-		events := skipQueued(job, name+" found a usable NZB.")
+		events := skipPending(job, name+" found a usable NZB.")
 		job.Send = &domain.SendOutcome{Status: "sending"}
 		if err := s.save(job, events...); err != nil {
 			return true
@@ -345,6 +318,15 @@ func (s *Service) save(job *domain.Job, events ...Event) error {
 		s.options.Logger.Error("Could not save search job", "jobId", job.ID, "error", err)
 		return err
 	}
+	for i, event := range events {
+		if event.Name == "results" && event.Data == nil {
+			results, ok := s.readResultListEvent(ctx, job.ID)
+			if !ok {
+				return nil
+			}
+			events[i] = results
+		}
+	}
 	s.events.publish(job.ID, events...)
 	return nil
 }
@@ -382,6 +364,9 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		if !current.sending {
 			current.cancel()
 		}
+	}
+	for _, check := range s.checks {
+		check.cancel()
 	}
 	s.mu.Unlock()
 	s.events.close()

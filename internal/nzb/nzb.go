@@ -77,7 +77,7 @@ func Normalize(raw []byte, title, password string) (Normalized, error) {
 	for i := range doc.Files {
 		entry := &doc.Files[i]
 		entry.sortName = strings.ToLower(filename(entry.Subject))
-		entry.par2Index = strings.HasSuffix(entry.sortName, ".par2") && !par2Volume.MatchString(entry.sortName)
+		entry.par2Index = isPar2Index(entry.sortName)
 		seen := make(map[string]struct{}, len(entry.Segments))
 		segments := entry.Segments[:0]
 		for _, part := range entry.Segments {

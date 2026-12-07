@@ -12,6 +12,8 @@
   type OneShot = components['schemas']['OneShot']
   type Send = components['schemas']['SendRecord']
   type SABStatus = components['schemas']['SABStatus']
+  type CheckReport = components['schemas']['CheckReport']
+  type ProviderCheck = components['schemas']['ProviderCheck']
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
@@ -46,6 +48,12 @@
   let expanded = $state('')
   let sent = $state<Record<string, Send>>({})
   let status = $state<Record<string, SABStatus>>({})
+  let scan = $state<{ scanned: number; total: number; group?: string }>()
+  let checks = $state<Record<string, CheckReport>>({})
+  let activeChecks = $state<Record<string, string>>({})
+  let startingChecks = $state<Record<string, boolean>>({})
+  let checkErrors = $state<Record<string, string>>({})
+  const checkReads = new Set<string>()
   let notice = $state('')
   let error = $state('')
   let mounted = false
@@ -58,7 +66,7 @@
     .sort((left, right) => {
       if (sort === 'size') return right.size - left.size
       if (sort === 'files') return right.files - left.files
-      if (sort === 'complete') return (right.complete ?? -1) - (left.complete ?? -1)
+      if (sort === 'complete') return (completeness(right) ?? -1) - (completeness(left) ?? -1)
       return Date.parse(right.postedAt) - Date.parse(left.postedAt)
     }))
 
@@ -73,7 +81,10 @@
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
     }).catch(() => {})
-    const poll = setInterval(refreshSABStatus, 3000)
+    const poll = setInterval(() => {
+      void refreshSABStatus()
+      for (const id of Object.keys(activeChecks)) void refreshCheck(id)
+    }, 3000)
     initialise()
     return () => {
       mounted = false
@@ -247,6 +258,11 @@
 
   function attach(next: Job) {
     source?.close()
+    scan = undefined
+    checks = {}
+    activeChecks = {}
+    startingChecks = {}
+    checkErrors = {}
     receive(next)
     editing = false
     const path = `/api/v1/jobs/${encodeURIComponent(next.id)}`
@@ -270,9 +286,19 @@
         // EventSource reconnects automatically.
       }
     }
-    listen<Job>('snapshot', receive)
+    listen<Job>('snapshot', (snapshot) => {
+      receive(snapshot)
+      for (const id of new Set([...Object.keys(checks), expanded])) if (id) void refreshCheck(id)
+    })
     listen<EngineState & { engine: string }>('engine', ({ engine, ...state }) => {
       if (job) job.engines = { ...job.engines, [engine]: state }
+    })
+    listen<{ engine: string; scanned: number; total: number; group?: string }>('progress', ({ engine, ...progress }) => {
+      if (engine === 'directsearch') scan = progress
+    })
+    listen<{ checkId: string; resultId: string }>('check', ({ checkId, resultId }) => {
+      activeChecks[resultId] = checkId
+      void refreshCheck(resultId)
     })
     listen<Result>('result', (result) => {
       if (job && !job.results.some(({ id }) => id === result.id)) job.results = [...job.results, result]
@@ -284,6 +310,72 @@
       void refresh()
     })
     connection.onerror = refresh
+  }
+
+  function checkPath(id: string) {
+    return `/api/v1/results/${encodeURIComponent(id)}/check`
+  }
+
+  async function refreshCheck(id: string) {
+    const jobId = job?.id
+    if (!jobId || checkReads.has(id)) return
+    checkReads.add(id)
+    try {
+      const report = await request<CheckReport>(checkPath(id))
+      if (!mounted || job?.id !== jobId) return
+      checks[id] = report
+      if (report.status === 'running') activeChecks[id] ??= report.id
+      else if (activeChecks[id] === report.id) delete activeChecks[id]
+    } catch {
+      // A result may not have been checked yet. Active checks retry on the next poll.
+    } finally {
+      checkReads.delete(id)
+    }
+  }
+
+  async function runCheck(id: string, full: boolean) {
+    const jobId = job?.id
+    if (!jobId || startingChecks[id] || activeChecks[id]) return
+    startingChecks[id] = true
+    delete checkErrors[id]
+    try {
+      const reply = await post<{ checkId: string }>(checkPath(id), { full })
+      if (!mounted || job?.id !== jobId) return
+      // A fast check may already have finished and sent its result over SSE.
+      if (checks[id]?.id !== reply.checkId || checks[id]?.status === 'running') activeChecks[id] = reply.checkId
+      await refreshCheck(id)
+    } catch (failure) {
+      if (mounted && job?.id === jobId) checkErrors[id] = message(failure, 'Could not start the completeness check.')
+    } finally {
+      if (mounted && job?.id === jobId) delete startingChecks[id]
+    }
+  }
+
+  function toggleResult(id: string) {
+    expanded = expanded === id ? '' : id
+    if (expanded) void refreshCheck(id)
+  }
+
+  function currentCheck(id: string) {
+    const report = checks[id]
+    return !activeChecks[id] || report?.id === activeChecks[id] ? report : undefined
+  }
+
+  function completeness(result: Result) {
+    const scores = currentCheck(result.id)?.providers.flatMap((provider) => provider.percent === undefined ? [] : [provider.percent])
+    return scores?.length ? Math.max(...scores) : result.complete
+  }
+
+  function checkProgress(rows: ProviderCheck[]) {
+    const total = rows.reduce((sum, row) => sum + row.total, 0)
+    return total ? `${Math.round(100 * rows.reduce((sum, row) => sum + row.checked, 0) / total)}%` : ''
+  }
+
+  function providerSummary(row: ProviderCheck) {
+    if (row.error) return row.error
+    if (row.percent !== undefined) return `${row.percent.toFixed(1)}% · ${row.present} of ${row.total} present`
+    if (row.done) return 'Check finished'
+    return `${row.checked} of ${row.total} checked`
   }
 
   async function refreshSABStatus() {
@@ -354,6 +446,11 @@
       case 'Enter':
         event.preventDefault()
         target = result
+        break
+      case 'c':
+        event.preventDefault()
+        expanded = result.id
+        void runCheck(result.id, false)
         break
       case 'd':
         event.preventDefault()
@@ -439,6 +536,34 @@
 
 <svelte:window onpaste={paste} onkeydown={keydown} />
 
+{#snippet checkBadge(result: Result)}
+  {@const report = currentCheck(result.id)}
+  {@const running = !!(startingChecks[result.id] || activeChecks[result.id])}
+  {@const percent = completeness(result)}
+  {@const tone = report && !running ? report.status === 'failed' ? 'incomplete' : percent === undefined ? undefined : percent >= 99.5 ? 'completed' : percent >= 90 ? 'degraded' : 'incomplete' : undefined}
+  <button
+    type="button"
+    class="button-ghost check-badge"
+    data-tone={tone}
+    aria-expanded={expanded === result.id}
+    title={report?.providers.map((row) => `${row.provider}: ${providerSummary(row)}`).join('\n') || undefined}
+    onclick={() => {
+      if (running || report) toggleResult(result.id)
+      else {
+        expanded = result.id
+        void runCheck(result.id, false)
+      }
+    }}
+  >
+    {#if running}Checking {checkProgress(report?.providers ?? [])}
+    {:else if report?.status === 'failed'}Check failed
+    {:else if report && percent !== undefined}{percent.toFixed(1)}%
+    {:else if report}View check
+    {:else}Check
+    {/if}
+  </button>
+{/snippet}
+
 <div class="search-page">
   {#if editing}
     <div class="search-intro">
@@ -515,7 +640,9 @@
         <button type="button" onclick={() => { confirmSend = false; void start() }} disabled={busy}>Search again</button>
       </div>
     </div>
-    <SearchSweep {job} {engines} {filter} onFilter={(value) => { filter = value }} />
+    {#key job.id}
+      <SearchSweep {job} {engines} {filter} {scan} onFilter={(value) => { filter = value }} />
+    {/key}
   {/if}
 
   {#if error || job?.error || job?.send?.error}
@@ -561,7 +688,7 @@
                 {@const record = sent[result.id]}
                 <tr>
                   <td>
-                    <button class="result-subject mono" type="button" aria-expanded={expanded === result.id} onclick={() => { expanded = expanded === result.id ? '' : result.id }}>
+                    <button class="result-subject mono" type="button" aria-expanded={expanded === result.id} onclick={() => toggleResult(result.id)}>
                       {parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}
                     </button>
                     <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}{result.complete === undefined ? '' : `, ${result.complete}% complete`}</p>
@@ -569,15 +696,21 @@
                   <td class="desktop-result-meta">{size(result.size)}</td>
                   <td class="desktop-result-meta">{result.files}</td>
                   <td class="desktop-result-meta">{age(result.postedAt)}</td>
-                  <td class="desktop-result-meta">{result.complete === undefined ? '—' : `${result.complete}%`}</td>
+                  <td class="desktop-result-meta">
+                    {@render checkBadge(result)}
+                    {#if result.complete !== undefined && !currentCheck(result.id)}<span class="indexer-complete muted">{result.complete}% from indexer</span>{/if}
+                  </td>
                   <td class="result-actions">
                     <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                    <div class="mobile-check">{@render checkBadge(result)}</div>
                     {#if record}
                       <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{statusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
                     {/if}
                   </td>
                 </tr>
                 {#if expanded === result.id}
+                  {@const report = currentCheck(result.id)}
+                  {@const running = !!(startingChecks[result.id] || activeChecks[result.id])}
                   <tr class="result-details">
                     <td colspan="6">
                       <div>
@@ -586,6 +719,25 @@
                         <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
                         <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
                       </div>
+                      <section class="result-check" aria-label="Completeness check">
+                        {#if report}
+                          <p class="muted">{report.full ? 'Full check' : 'Sample check'}</p>
+                          <ul class="provider-checks">
+                            {#each report.providers as row (row.provider)}
+                              <li>
+                                <strong>{row.provider}</strong>
+                                <progress max={row.total || undefined} value={row.total ? (row.done && !row.error ? row.present : row.checked) : undefined} aria-label={row.done && !row.error ? `Available articles on ${row.provider}` : `Articles checked on ${row.provider}`}></progress>
+                                <span class:check-failed={!!row.error}>{providerSummary(row)}</span>
+                              </li>
+                            {/each}
+                          </ul>
+                        {/if}
+                        {#if checkErrors[result.id]}<p class="check-failed" role="alert">{checkErrors[result.id]}</p>{/if}
+                        <div>
+                          <button type="button" class="button-ghost" onclick={() => runCheck(result.id, false)} disabled={running}>Check sample</button>
+                          <button type="button" class="button-ghost" onclick={() => runCheck(result.id, true)} disabled={running}>Check all segments</button>
+                        </div>
+                      </section>
                     </td>
                   </tr>
                 {/if}
@@ -647,6 +799,16 @@
   .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
   .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
   .result-details div { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .875rem; overflow-wrap: anywhere; }
+  .result-check { margin-block-start: .5rem; }
+  .result-check p { margin: .5rem 0; }
+  .provider-checks { list-style: none; padding: 0; margin: 0 0 .5rem; }
+  .provider-checks li { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; margin-block: .25rem; overflow-wrap: anywhere; }
+  .provider-checks progress { accent-color: var(--verdigris); max-width: 100%; }
+  .check-failed, .check-badge[data-tone="incomplete"] { color: var(--signal-text); }
+  .check-badge[data-tone="degraded"] { border: 1px dashed currentColor; color: var(--sodium-text); }
+  .check-badge[data-tone="completed"] { color: var(--verdigris); }
+  .indexer-complete { display: block; font-size: var(--t-small); }
+  .mobile-check { display: none; }
   .result-table td.result-actions { display: table-cell; }
   .result-actions span { margin-block-start: .375rem; }
   .status-pill { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 2rem; white-space: nowrap; }
@@ -667,6 +829,7 @@
     .result-table tbody td { border: 0; padding-block: .25rem; }
     .result-table tr { border-bottom: 1px solid var(--line); padding-block: .375rem; }
     .mobile-result-meta { display: block; margin: 0 0 .25rem; }
+    .mobile-check { display: block; }
     .toast { inset: 1rem 1rem auto; }
   }
 </style>

@@ -5,6 +5,7 @@ import type { components } from '../src/lib/schema';
 
 type Job = components['schemas']['Job'];
 type SendRecord = components['schemas']['SendRecord'];
+type CheckReport = components['schemas']['CheckReport'];
 
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
@@ -181,4 +182,94 @@ test('settings lock environment fields and save file edits for restart', async (
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+});
+
+test('direct search displays the fraction of headers scanned', async ({ page }) => {
+  await mockAPI(page);
+  const directJob: Job = {
+    ...job, status: 'running', results: [],
+    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+  };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: directJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: [
+      `event: snapshot\ndata: ${JSON.stringify(directJob)}\n\n`,
+      'event: progress\ndata: {"engine":"directsearch","scanned":861000,"total":2100000}\n\n',
+    ].join(''),
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  const lane = page.getByRole('button', { name: /Direct search.*Scanning 41% of/ });
+  await expect(lane).toBeVisible();
+  await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
+});
+
+test('sample and full checks show saved per-provider completeness', async ({ page }) => {
+  await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const checkURL = `**/api/v1/results/${resultId}/check`;
+  const requests: { full: boolean }[] = [];
+  let current: CheckReport;
+  await page.route(checkURL, (route) => {
+    if (route.request().method() !== 'POST') {
+      return current ? route.fulfill({ json: current }) : route.fulfill({ status: 404 });
+    }
+    const input = route.request().postDataJSON() as { full: boolean };
+    requests.push(input);
+    current = {
+      id: `check-${requests.length}`, resultId, full: input.full, status: input.full ? 'done' : 'running',
+      providers: [{ provider: 'example', checked: input.full ? 200 : 30, present: input.full ? 200 : 29, total: input.full ? 200 : 100, done: input.full,
+        ...(input.full ? { percent: 100 } : {}) }],
+    };
+    return route.fulfill({ status: 202, json: { checkId: current.id } });
+  });
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: [
+      'retry: 500\n',
+      `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
+      current ? `event: check\ndata: ${JSON.stringify({ checkId: current.id, resultId, ...current.providers[0] })}\n\n` : '',
+    ].join(''),
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  const row = page.getByRole('button', { name: 'Example Audiobook EXAMPLE123' });
+  await row.press('c');
+  await expect(page.getByRole('button', { name: 'Checking 30%' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check all segments' })).toBeDisabled();
+  current = {
+    ...current!, status: 'done', providers: [
+      { provider: 'example', checked: 100, present: 94, total: 100, done: true, percent: 94 },
+      { provider: 'backup', checked: 0, present: 0, total: 100, done: true, error: 'Connection failed.' },
+    ],
+  };
+  await expect(page.getByRole('button', { name: '94.0%', exact: true })).toBeVisible();
+  await expect(page.getByText('94.0% · 94 of 100 present')).toBeVisible();
+  await expect(page.getByText('Connection failed.', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+  expect(violations).toEqual([]);
+  await page.getByRole('button', { name: 'Check all segments' }).click();
+  await expect(page.getByText('Full check', { exact: true })).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: 'Available articles on example' })).toHaveAttribute('value', '200');
+  await page.reload();
+  await row.click();
+  await expect(page.getByText('100.0% · 200 of 200 present')).toBeVisible();
+  expect(requests).toEqual([{ full: false }, { full: true }]);
+});
+
+test('Settings tests an enabled provider and shows why another is disabled', async ({ page }) => {
+  await mockAPI(page);
+  let tested = false;
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'example', host: 'news.example.net', connections: 4 },
+    { name: 'backup', host: 'backup.example.net', connections: 1, disabledReason: 'Missing NNTP credentials' },
+  ] }));
+  await page.route('**/api/v1/providers/example/test', (route) => {
+    tested = route.request().method() === 'POST';
+    return route.fulfill({ json: { ok: true, latencyMs: 18 } });
+  });
+  await page.goto('/settings');
+  await expect(page.getByText('Missing NNTP credentials')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Test connection to backup' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Test connection to example' }).press('Enter');
+  await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms' })).toBeVisible();
+  expect(tested).toBe(true);
 });

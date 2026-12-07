@@ -2,8 +2,10 @@ package api
 
 import (
 	"cmp"
+	"context"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
@@ -14,6 +16,7 @@ func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
 	routes.HandleFunc("GET /api/v1/engines", handlers.listEngines)
 	routes.HandleFunc("POST /api/v1/engines/{name}/test", handlers.mutation(handlers.testEngine))
 	routes.HandleFunc("GET /api/v1/providers", handlers.listProviders)
+	routes.HandleFunc("POST /api/v1/providers/{name}/test", handlers.mutation(handlers.testProvider))
 }
 
 type engineMetadata struct {
@@ -93,17 +96,41 @@ func (h searchHandlers) testEngine(w http.ResponseWriter, r *http.Request) {
 }
 
 type providerMetadata struct {
-	Name        string `json:"name"`
-	Host        string `json:"host"`
-	Connections int    `json:"connections"`
+	Name           string `json:"name"`
+	Host           string `json:"host"`
+	Connections    int    `json:"connections"`
+	DisabledReason string `json:"disabledReason,omitempty"`
 }
 
 func (h searchHandlers) listProviders(w http.ResponseWriter, _ *http.Request) {
 	list := []providerMetadata{}
 	if h.options.Config != nil {
 		for _, provider := range h.options.Config.Providers {
-			list = append(list, providerMetadata{Name: provider.Name, Host: provider.Host, Connections: provider.Connections})
+			list = append(list, providerMetadata{
+				Name: provider.Name, Host: provider.Host, Connections: provider.Connections, DisabledReason: provider.DisabledReason,
+			})
 		}
 	}
 	writeJSON(w, http.StatusOK, list)
+}
+
+func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
+	provider, exists := h.options.Providers[r.PathValue("name")]
+	if !exists {
+		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "not_found", Message: "The NNTP provider was not found."})
+		return
+	}
+	if provider == nil {
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "provider_unavailable", Message: "The NNTP provider is disabled. Check its connection settings."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	started := time.Now()
+	err := provider.Test(ctx)
+	result := search.EngineTest{OK: err == nil, LatencyMs: time.Since(started).Milliseconds()}
+	if err != nil {
+		result.Error = "Could not connect to or authenticate with the NNTP provider."
+	}
+	writeJSON(w, http.StatusOK, result)
 }

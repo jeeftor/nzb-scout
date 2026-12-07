@@ -10,11 +10,13 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/engines"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
@@ -51,6 +53,9 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err := database.RecoverJobs(ctx); err != nil {
 		return fmt.Errorf("recover interrupted jobs: %w", err)
 	}
+	if err := database.RecoverChecks(ctx); err != nil {
+		return fmt.Errorf("recover interrupted completeness checks: %w", err)
+	}
 	expired, err := database.PruneHistory(ctx, time.Now().Add(-cfg.History.Retention))
 	if err != nil {
 		return fmt.Errorf("prune expired history: %w", err)
@@ -67,6 +72,16 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	}
 	var adapters []search.Registration
 	userAgent := "nzb-scout/" + version
+	providers := make(map[string]*nntp.Provider, len(cfg.Providers))
+	directProviders := make(map[string]*nntp.Provider, len(cfg.Providers))
+	for _, provider := range cfg.Providers {
+		var connection *nntp.Provider
+		if provider.DisabledReason == "" {
+			connection = nntp.New(provider)
+		}
+		providers[provider.Name] = connection
+		directProviders[strings.ToLower(provider.Name)] = connection
+	}
 	for _, item := range cfg.Engines {
 		if !item.Enabled || item.DisabledReason != "" {
 			continue
@@ -74,14 +89,22 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		switch item.Name {
 		case "nzbindex":
 			adapters = append(adapters, search.Registration{Engine: engines.NewNZBIndex(userAgent), Timeout: item.Timeout, Stage: 0})
+		case "binsearch":
+			adapters = append(adapters, search.Registration{Engine: engines.NewBinSearch(userAgent), Timeout: item.Timeout, Stage: 0})
+		case "nzbking":
+			adapters = append(adapters, search.Registration{Engine: engines.NewNZBKing(userAgent), Timeout: item.Timeout, Stage: 0})
 		case "easynews":
 			adapter := engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
 			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 1})
+		case "directsearch":
+			adapter := engines.NewDirect(directProviders[strings.ToLower(item.Provider)], item, cache)
+			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 2})
 		}
 	}
 	jobs := search.New(database, adapters, downloader, search.Options{
 		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
 		Limit: cfg.Search.Concurrency, Logger: logger,
+		Check: cfg.Check, CheckProviders: providers,
 	})
 
 	listener, err := net.Listen("tcp", cfg.Server.Listen)
@@ -92,7 +115,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		Handler: api.NewHandler(database, api.Options{
 			SABURL: cfg.SABnzbd.URL, SABTimeout: cfg.SABnzbd.Timeout, Logger: logger, Version: buildInfo(),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
-			Config: cfg, ConfigEditor: config.NewEditor(cfg, options),
+			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

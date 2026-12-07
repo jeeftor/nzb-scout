@@ -20,6 +20,8 @@ curl --get 'http://nzb.example.net:8080/api/v1/search' \
 
 The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
+Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
+
 By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a group and post date. See [search orchestration](engines.md#orchestration).
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
@@ -68,6 +70,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
+- **Completeness:** `POST` defaults to the configured providers, with optional `providers` and `full` overrides. `GET` returns `404` until a check has been requested and then reports `id`, `resultId`, `full`, `status`, and `providers`. Each provider row reports `provider`, `checked`, `present`, `total`, `done`, and either `percent` on successful completion or an `error` on failure. A repeated request while a check is running returns the active check ID if its options match, or `409` otherwise.
 - **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. M4 adds events and history. M5 adds the UI and Settings API. Provider connection tests and completeness checks start in M6.
 - **History:** return newest jobs first, including their confirmed sends. Match `q` against header or title, with a default limit of 50 and a maximum of 200. Pass the returned `nextCursor` unchanged to fetch the next page.
 - **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.
@@ -88,7 +91,7 @@ event: engine    data: { engine, status, count?, error?, durationMs? }
 event: progress  data: { engine, scanned, total }
 event: result    data: Result
 event: results   data: { results: []Result }
-event: check     data: { resultId, provider, checked, present, total, done }
+event: check     data: { checkId, resultId, provider, checked, present, total, done, percent?, error? }
 event: sent      data: SendRecord
 event: done      data: { status }
 ```
@@ -100,5 +103,5 @@ event: done      data: { status }
 - **Initial LAN API:** `/api/v1/*` requires no credentials. Limit access to a trusted LAN or put the app behind an authenticating reverse proxy. The archive `password` query parameter is used to unpack the post.
 - **Authentication hook:** register `/api/v1/*` behind one pass-through middleware hook. In the initial build it forwards requests unchanged. Optional API key configuration, validation, and credential prompts are deferred.
 - **Recording the user:** the first header found from `server.trusted_user_headers` is recorded as `user` on sends. These headers grant no access. A proxy used for attribution must strip client-supplied copies and set its own authenticated identity.
-- **CORS and mutation requests:** there is no CORS. For API mutations, including `GET /api/v1/search` with `send=1`, any supplied `Origin` must match the app's origin and any supplied `Sec-Fetch-Site` must be `same-origin`. A mismatch returns `403` before the operation starts. Scripts may omit both headers. Use `server.base_url` to set the app's origin behind a proxy.
+- **CORS and mutation requests:** there is no CORS. For API mutations, including `GET /api/v1/search` with `send=1` or `check=1`, any supplied `Origin` must match the app's origin and any supplied `Sec-Fetch-Site` must be `same-origin`. A mismatch returns `403` before the operation starts. Scripts may omit both headers. Use `server.base_url` to set the app's origin behind a proxy.
 - **Browser-page auto-send:** `/search` and `/nzblnk` require `Sec-Fetch-Site: same-origin` on the original navigation to honor `send=1`. Otherwise the page can search and must ask the user before sending.
