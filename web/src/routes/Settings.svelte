@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import { post, request } from '../lib/api'
   import type { components, paths } from '../lib/schema'
 
@@ -162,7 +163,11 @@
         running: false, text: reply.ok ? `Connected in ${reply.latencyMs} ms` : (reply.error ?? 'Connection failed'), failed: !reply.ok,
       }
     } catch (error) {
-      testState[target][name] = { running: false, text: error instanceof Error ? error.message : 'Connection failed', failed: true }
+      const detail = error instanceof Error ? error.message : 'Connection failed'
+      const text = detail === "Use this app's origin to change application state."
+        ? 'Set NZBSCOUT_SERVER_BASE_URL (YAML server.base_url) to the URL you open in your browser, then restart nzb-scout.'
+        : detail
+      testState[target][name] = { running: false, text, failed: true }
     }
   }
 
@@ -203,9 +208,22 @@
   }
 </script>
 
+{#snippet settingLocation(path: string, field: Field)}
+  {@const keys = path.split('.')}
+  <div class="setting-location">
+    <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code>{keys[0]}</code> entry named <code>{keys[1]}</code>, key <code>{keys[2]}</code>{:else}<code>{path}</code>{/if}</div>
+    {#if field.envVar}<div>Environment <code>{field.envVar}</code></div>{/if}
+    {#if field.envFileVar}<div>Secret file <code>{field.envFileVar}</code></div>{/if}
+  </div>
+{/snippet}
+
 <svelte:head><title>Settings · nzb-scout</title></svelte:head>
 
 <header class="settings-heading"><h1>Settings</h1></header>
+
+{#if view}
+  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
+{/if}
 
 <div class="service-grid">
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
@@ -271,7 +289,7 @@
   <h2 id="settings-sabnzbd">SABnzbd</h2>
   <dl class="connection-info">
     <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
-    <dt>Connection</dt><dd class:failed={!!categoryError}>{#if categories}<span class="status-pill" data-status="completed">Reachable</span>{:else}{categoryError || 'Checking…'}{/if}</dd>
+    <dt>Connection</dt><dd class:failed={!!categoryError}>{#if categories}<span class="status-pill" data-status="completed">API key verified</span>{:else}{categoryError || 'Checking…'}{/if}</dd>
     {#if categories}
       <dt>Categories</dt><dd>{categories.length ? categories.join(', ') : 'No categories configured'}</dd>
     {/if}
@@ -302,6 +320,7 @@
                     <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
                     {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
                     {#if field.reason}<p>{field.reason}</p>{/if}
+                    {#if !field.editable || field.set === false}{@render settingLocation(path, field)}{/if}
                   </div>
                 </div>
                 <div class="field-control">
@@ -403,6 +422,8 @@
   summary::marker { color: var(--lichen); }
   .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
   .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
+  .setting-location { line-height: 1.55; }
+  .setting-location code { overflow-wrap: anywhere; }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
   .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
   .field-source p { flex-basis: 100%; margin: 0; }

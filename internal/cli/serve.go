@@ -38,9 +38,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		logHandler = slog.NewTextHandler(stdout, logOptions)
 	}
 	logger := slog.New(logHandler)
-	for _, warning := range cfg.Warnings {
-		logger.Warn(warning)
-	}
+	logStartup(logger, cfg)
 
 	database, err := store.Open(ctx, cfg.DataDir)
 	if err != nil {
@@ -139,4 +137,23 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		serverErr = errors.Join(serverErr, fmt.Errorf("shut down HTTP server: %w", errors.Join(err, server.Close())))
 	}
 	return errors.Join(serverErr, <-jobShutdown)
+}
+
+func logStartup(logger *slog.Logger, cfg *config.Config) {
+	engines := make([]string, 0, len(cfg.Engines))
+	for _, engine := range cfg.Engines {
+		if engine.Enabled && engine.DisabledReason == "" {
+			engines = append(engines, engine.Name)
+		}
+	}
+	logger.Info("Starting nzb-scout", "version", version, "commit", commit, "config", cfg.FilePath,
+		"search_engines", engines, "sabnzbd_key_set", cfg.SABnzbd.APIKey != "", "setup_enabled", cfg.Server.SetupKey != "",
+		"browser_origin_configured", cfg.Server.BaseURL != "")
+	if cfg.SABnzbd.APIKey == "" {
+		logger.Warn("SABnzbd downloads are disabled until you set the full API key",
+			"env", "NZBSCOUT_SABNZBD_API_KEY", "secret_file_env", "NZBSCOUT_SABNZBD_API_KEY_FILE", "yaml", "sabnzbd.api_key")
+	}
+	for _, warning := range cfg.Warnings {
+		logger.Warn(warning)
+	}
 }

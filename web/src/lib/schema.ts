@@ -118,6 +118,61 @@ export interface paths {
         patch: operations["patchConfig"];
         trace?: never;
     };
+    "/api/v1/setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read connection settings and their deployment sources */
+        get: operations["getSetup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Save connection settings and write-only credentials for restart
+         * @description Use a partial JSON object shaped like the YAML config. Omitted credentials are retained. Named NNTP providers can be added or edited. Deployment overrides remain locked.
+         */
+        patch: operations["patchSetup"];
+        trace?: never;
+    };
+    "/api/v1/setup/sab/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test the saved SABnzbd address and API key */
+        post: operations["testSavedSAB"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/sab/servers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Discover NNTP server details from the saved SABnzbd connection */
+        get: operations["discoverSABServers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/engines": {
         parameters: {
             query?: never;
@@ -419,6 +474,10 @@ export interface components {
                 [key: string]: components["schemas"]["ConfigField"];
             };
             restartRequired: boolean;
+            /** @description Whether an administrator setup key is configured. */
+            setupEnabled?: boolean;
+            /** @description Whether the deployment prevents config file edits. */
+            readOnly?: boolean;
         };
         ConfigField: {
             /** @description The effective value. Omitted for secret fields. */
@@ -430,6 +489,12 @@ export interface components {
             set?: boolean;
             /** @description The saved value awaiting restart. Omitted for secret fields. */
             pending?: unknown;
+            /** @description Whether a changed secret will be set after restart. Its value is never returned. */
+            pendingSet?: boolean;
+            /** @description The exact environment variable supported for this field. */
+            envVar?: string;
+            /** @description The exact optional secret file environment variable for this field. */
+            envFileVar?: string;
             /** @description Why the field is locked. */
             reason?: string;
         };
@@ -457,6 +522,13 @@ export interface components {
             host: string;
             connections: number;
             disabledReason?: string;
+        };
+        SABServerInfo: {
+            name: string;
+            host: string;
+            port: number;
+            tls: boolean;
+            connections: number;
         };
         CheckReport: {
             id: string;
@@ -557,6 +629,24 @@ export interface components {
         };
     };
     responses: {
+        /** @description Redacted connection settings and pending changes. */
+        SetupView: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ConfigView"];
+            };
+        };
+        /** @description The setup key was missing or incorrect. */
+        SetupUnauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorReply"];
+            };
+        };
         /** @description Invalid request body or parameters. */
         InvalidRequest: {
             headers: {
@@ -915,6 +1005,97 @@ export interface operations {
                 };
             };
             413: components["responses"]["BodyTooLarge"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    getSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["SetupView"];
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    patchSetup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["SetupView"];
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["BodyTooLarge"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    testSavedSAB: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Connection result and latency. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineTest"];
+                };
+            };
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    discoverSABServers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Server details with credentials omitted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SABServerInfo"][];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            502: components["responses"]["UpstreamError"];
+            503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
         };
     };

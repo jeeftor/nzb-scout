@@ -12,5 +12,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M6 | **BinSearch, NZBKing, direct search, completeness check** | Direct search finds a known post given a group and date, with live progress in the sweep; the check reports a percentage per provider; NZBKing is off by default and works when turned on (if the site is up) |
 | M7 | **Release:** versioned image tags and attestations, GitHub release, `compose.example.yaml`, README usage docs, `v0.1.0` tag | `docker compose -f compose.example.yaml up` works from a clean checkout with only credentials supplied |
 | M8 | **UI visual overhaul** (ui.md): refine layout, typography, color, components, and motion across Search, History, and Settings | Review before-and-after screenshots on phone and desktop in both themes. Keyboard, contrast, and search-to-send checks pass. |
+| M9 | **Connection setup:** configure SABnzbd, Easynews, and NNTP from Settings, with optional SABnzbd server discovery | Fixtures cover privileged access, environment locks, write-only credentials, SABnzbd testing and discovery, and saving a discovered provider. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

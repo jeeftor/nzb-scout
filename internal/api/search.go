@@ -48,6 +48,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	if options.ConfigEditor != nil {
 		routes.HandleFunc("GET /api/v1/config", handlers.configView)
 		routes.HandleFunc("PATCH /api/v1/config", handlers.mutation(handlers.configPatch))
+		mountSetup(routes, handlers)
 	}
 	if options.Config != nil {
 		mountSettingsOperations(routes, handlers)
@@ -289,7 +290,7 @@ func (h searchHandlers) allowMutation(w http.ResponseWriter, r *http.Request) bo
 	for header, allowed := range map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"} {
 		for _, value := range r.Header.Values(header) {
 			if value != allowed {
-				writeProblem(w, http.StatusForbidden, &domain.Problem{Code: "cross_origin", Message: "Use this app's origin to change application state."})
+				writeProblem(w, http.StatusForbidden, &domain.Problem{Code: "cross_origin", Message: "Open nzb-scout at its configured URL. If you use a reverse proxy, set NZBSCOUT_SERVER_BASE_URL to the URL in your browser."})
 				return false
 			}
 		}

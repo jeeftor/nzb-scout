@@ -20,12 +20,23 @@
 - **Reload:** a saved config change takes effect on restart. Settings and the config API distinguish active values from saved changes awaiting restart.
 - **Implementation:** Cobra handles the CLI. Viper reads the environment overrides. The config loader validates YAML, applies named overrides and records each value's source.
 
+## Connection setup
+
+Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deployment to enable the connection setup form. The setup key is managed through deployment configuration and is separate from the SABnzbd API key. The form uses the key for its current page session. With setup enabled, authenticated administrators can save the SABnzbd URL and API key, Easynews credentials, and add or edit named NNTP providers. The setup response shows whether credentials are set and whether a replacement is pending. Credential values are write-only. Omit a credential to retain its saved value.
+
+Environment, secret-file, flag and read-only settings keep precedence during setup. Settings shows their source and lock reason. All saved changes take effect after restart. SABnzbd testing and server discovery use the saved effective SABnzbd connection so it can be verified before restart. Discovery returns connection details for a user-selected NNTP provider. The provider password is entered separately. Search and send through SABnzbd require only the SABnzbd connection. Direct search and completeness use nzb-scout's own NNTP connections. `server.base_url` is always managed through the deployment.
+
+A deployment-owned credential keeps its outbound destination locked during setup. Each supported field reports `envVar`, and secrets also report `envFileVar`. Settings shows these exact names and the YAML location beside fields the deployment manages.
+
+Saving a new credential through setup restricts the saved YAML to its owner. Ordinary saves retain the existing file mode.
+
 ## Schema
 `internal/config/config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:
 ```yaml
 server:
   listen: ":8080"
   base_url: ""                  # browser-facing URL for share links and Origin checks
+  setup_key: ""                 # secret, enables authenticated connection setup
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data

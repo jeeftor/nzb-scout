@@ -22,7 +22,7 @@ A multi-stage `Dockerfile`:
 - **Startup:** the app creates a missing config file, `<data_dir>/nzb/` and the database. If a required write fails due to permissions, it exits `1` with a message naming the path, UID/GID and how to fix it. An existing read-only config file can be used with Settings locked.
 - **User:** runs fine under any UID/GID given by `user:`. The app looks up no user database.
 - **Shutdown:** on SIGTERM, it stops accepting connections, cancels running jobs (marking them `cancelled`), lets in-flight sends finish for up to 10 s, then exits `0`.
-- **Logs:** go to stdout as JSON (slog), one line per request at `debug`. Every send is logged at `info`, with the user, name and category.
+- **Logs:** go to stdout as JSON (slog), one line per request at `debug`. Startup reports the build, enabled engines and configuration state without credentials, including exact settings for a missing SABnzbd key. Every send is logged at `info`, with the user, name and category.
 
 ## Example deployment (`compose.example.yaml`)
 ```yaml

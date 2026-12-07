@@ -61,6 +61,9 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | GET | `/config` | | Redacted effective settings, sources, editability and any saved changes awaiting restart |
 | PATCH | `/config` | [Partial config](config.md#settings-api) | Updated settings and restart status. `409` for a locked field or read-only config. `400` for an invalid edit. |
+| GET, PATCH | `/setup` | `X-NZB-Scout-Setup-Key` and optional partial config on PATCH | Active settings, sources, locks and pending changes. PATCH supports connection destinations and write-only credentials. |
+| POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` | Authenticated SABnzbd connection test using saved settings. |
+| GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error? }` |
 | GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |

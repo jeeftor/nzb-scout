@@ -1,6 +1,7 @@
 server:
   listen: ":8080"
   base_url: ""                  # browser-facing URL for share links and Origin checks
+  setup_key: ""                 # secret, configure through the deployment
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data
