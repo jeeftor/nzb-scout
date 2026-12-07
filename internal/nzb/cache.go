@@ -68,6 +68,18 @@ func (cache Cache) Put(sha string, data []byte) error {
 	return nil
 }
 
+// Remove deletes a cached NZB and succeeds if it is already absent.
+func (cache Cache) Remove(sha string) error {
+	name, err := cache.filename(sha)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return fmt.Errorf("remove cached NZB: %w", err)
+	}
+	return nil
+}
+
 func (cache Cache) filename(sha string) (string, error) {
 	if len(sha) != 64 || strings.ToLower(sha) != sha {
 		return "", errors.New("invalid NZB cache hash")

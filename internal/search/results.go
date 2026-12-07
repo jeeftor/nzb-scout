@@ -46,7 +46,13 @@ func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*do
 	}
 	saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if err := s.database.RecordSend(saveCtx, record); err != nil {
+	s.changes.Lock()
+	err = s.database.RecordSend(saveCtx, record)
+	if err == nil {
+		s.events.publish(result.JobID, Event{Name: "sent", Data: *record})
+	}
+	s.changes.Unlock()
+	if err != nil {
 		s.options.Logger.Error("Could not save SABnzbd send", "resultId", result.ID, "error", err)
 		return nil, &domain.Problem{Code: sab.CodeSendUnknown, Message: "The upload record could not be saved. Check the SABnzbd queue before sending again."}
 	}
@@ -87,11 +93,33 @@ func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query doma
 	if err := s.cache.Put(normalized.SHA256, normalized.Bytes); err != nil {
 		return nzb.Normalized{}, fmt.Errorf("cache NZB: %w", err)
 	}
-	if err := s.database.SaveResultCache(ctx, result.ID, normalized.SHA256, normalized.MsgsetHash); err != nil {
+	if err := s.indexCachedResult(ctx, *result, normalized); err != nil {
 		return nzb.Normalized{}, fmt.Errorf("save NZB cache reference: %w", err)
 	}
 	result.SHA256, result.MsgsetHash, result.NZBReady = normalized.SHA256, normalized.MsgsetHash, true
 	return normalized, nil
+}
+
+func (s *Service) indexCachedResult(ctx context.Context, result domain.Result, normalized nzb.Normalized) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
+	if err := s.database.SaveResultCache(ctx, result.ID, normalized.SHA256, normalized.MsgsetHash); err != nil {
+		return err
+	}
+	if !s.events.hasSubscribers(result.JobID) {
+		return nil
+	}
+	refreshCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	job, err := s.database.GetJob(refreshCtx, result.JobID)
+	if err != nil {
+		// The NZB is saved. Reconnection will recover the current result list.
+		s.options.Logger.Warn("Could not load updated search results", "jobId", result.JobID, "error", err)
+		s.events.disconnect(result.JobID)
+		return nil
+	}
+	s.events.publish(result.JobID, Event{Name: "results", Data: resultsEvent{Results: job.Results}})
+	return nil
 }
 
 func (s *Service) fetchResult(ctx context.Context, result domain.Result) ([]byte, error) {

@@ -55,6 +55,8 @@ type Service struct {
 	sab        *sab.Client
 	cache      nzb.Cache
 	options    Options
+	changes    sync.Mutex // orders durable writes and their events
+	events     eventHub
 	mu         sync.Mutex
 	active     map[string]*run
 	closed     bool
@@ -80,6 +82,7 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 	return &Service{
 		database: database, engines: engines, sab: downloader,
 		cache: nzb.OpenCache(options.DataDir), options: options, active: make(map[string]*run),
+		events: eventHub{jobs: make(map[string]map[chan Event]struct{})},
 	}
 }
 
@@ -147,27 +150,34 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 			break
 		}
 		name := registration.Engine.Name()
-		job.Engines[name] = domain.EngineState{Status: "searching"}
-		if err := s.save(job); err != nil {
+		searching := domain.EngineState{Status: "searching"}
+		job.Engines[name] = searching
+		if err := s.save(job, engineTransition(name, searching)); err != nil {
 			return
 		}
-		results, state := findCandidates(current.ctx, registration, job)
+		results, state := findCandidates(current.ctx, registration, job, func(scanned, total int64) {
+			s.events.publish(job.ID, Event{Name: "progress", Data: progressEvent{Engine: name, Scanned: scanned, Total: total}})
+		})
 		job.Engines[name] = state
 		if state.Status == "error" {
 			failures++
 		}
 		firstNew := len(job.Results)
 		job.Results = append(job.Results, results...)
+		events := []Event{engineTransition(name, state)}
+		for _, result := range results {
+			events = append(events, Event{Name: "result", Data: result})
+		}
 		if send == nil && len(results) > 0 && job.Hit == nil {
 			job.Hit = &domain.Hit{Engine: name, ResultID: results[0].ID}
 			if job.Query.FirstHit {
 				job.Status = "done"
-				skipQueued(job, name+" found a result.")
-				s.finish(job)
+				events = append(events, skipQueued(job, name+" found a result.")...)
+				s.finish(job, events...)
 				return
 			}
 		}
-		if err := s.save(job); err != nil {
+		if err := s.save(job, events...); err != nil {
 			return
 		}
 		if send != nil && job.Query.FirstHit && s.trySend(current, job, job.Results[firstNew:], *send) {
@@ -180,10 +190,11 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	if send != nil {
 		job.Send = &domain.SendOutcome{Status: "skipped"}
 	}
+	var events []Event
 	switch {
 	case current.ctx.Err() != nil:
 		job.Status = "cancelled"
-		skipQueued(job, "The search was cancelled.")
+		events = skipQueued(job, "The search was cancelled.")
 	case send != nil && len(job.Results) > 0:
 		job.Status = "failed"
 		job.Error = &domain.Problem{Code: "nzb_unavailable", Message: "The matching results did not provide a usable NZB."}
@@ -193,14 +204,18 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	default:
 		job.Status = "done"
 	}
-	s.finish(job)
+	s.finish(job, events...)
 }
 
-func findCandidates(parent context.Context, registration Registration, job *domain.Job) ([]domain.Result, domain.EngineState) {
+func findCandidates(parent context.Context, registration Registration, job *domain.Job, progress func(int64, int64)) ([]domain.Result, domain.EngineState) {
 	ctx, cancel := context.WithTimeout(parent, registration.Timeout)
 	defer cancel()
 	started := time.Now()
-	results, err := registration.Engine.Search(ctx, job.Query, nil)
+	results, err := registration.Engine.Search(ctx, job.Query, func(scanned, total int64) {
+		if ctx.Err() == nil {
+			progress(scanned, total)
+		}
+	})
 	state := domain.EngineState{DurationMs: time.Since(started).Milliseconds()}
 	name := registration.Engine.Name()
 	switch {
@@ -225,12 +240,16 @@ func findCandidates(parent context.Context, registration Registration, job *doma
 	return nil, state
 }
 
-func skipQueued(job *domain.Job, reason string) {
-	for name, state := range job.Engines {
-		if state.Status == "queued" {
-			job.Engines[name] = domain.EngineState{Status: "skipped", Error: reason}
+func skipQueued(job *domain.Job, reason string) []Event {
+	var events []Event
+	for _, name := range slices.Sorted(maps.Keys(job.Engines)) {
+		if job.Engines[name].Status == "queued" {
+			state := domain.EngineState{Status: "skipped", Error: reason}
+			job.Engines[name] = state
+			events = append(events, engineTransition(name, state))
 		}
 	}
+	return events
 }
 
 func (s *Service) trySend(current *run, job *domain.Job, candidates []domain.Result, options SendOptions) bool {
@@ -270,9 +289,9 @@ func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *dom
 		}
 		name := result.Engines[0]
 		job.Hit = &domain.Hit{Engine: name, ResultID: result.ID}
-		skipQueued(job, name+" found a usable NZB.")
+		events := skipQueued(job, name+" found a usable NZB.")
 		job.Send = &domain.SendOutcome{Status: "sending"}
-		if err := s.save(job); err != nil {
+		if err := s.save(job, events...); err != nil {
 			return true
 		}
 		record, err := s.upload(current.ctx, result.ID, job.Query, normalized, options)
@@ -301,20 +320,28 @@ func (s *Service) beginSend(current *run) bool {
 	return true
 }
 
-func (s *Service) finish(job *domain.Job) {
+func (s *Service) finish(job *domain.Job, events ...Event) {
 	finished := time.Now().UTC()
 	job.FinishedAt = &finished
-	_ = s.save(job)
+	if job.Send != nil && job.Send.Status == "sent" && job.Send.Record != nil {
+		events = append(events, Event{Name: "sent", Data: *job.Send.Record})
+	}
+	events = append(events, Event{Name: "done", Data: doneEvent{Status: job.Status}})
+	_ = s.save(job, events...)
 }
 
-func (s *Service) save(job *domain.Job) error {
+func (s *Service) save(job *domain.Job, events ...Event) error {
+	s.changes.Lock()
+	defer s.changes.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	err := s.database.SaveJob(ctx, job)
 	if err != nil {
 		s.options.Logger.Error("Could not save search job", "jobId", job.ID, "error", err)
+		return err
 	}
-	return err
+	s.events.publish(job.ID, events...)
+	return nil
 }
 
 func (s *Service) remove(id string, current *run) {
@@ -352,6 +379,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		}
 	}
 	s.mu.Unlock()
+	s.events.close()
 	done := make(chan struct{})
 	go func() {
 		s.background.Wait()

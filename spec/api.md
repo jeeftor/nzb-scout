@@ -68,7 +68,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
-- **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. Event streaming and history start in M4, and completeness checks in M6.
+- **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. M4 adds event streaming and history. Completeness checks start in M6.
+- **History:** return newest jobs first, including their confirmed sends. Match `q` against header or title, with a default limit of 50 and a maximum of 200. Pass the returned `nextCursor` unchanged to fetch the next page.
 - **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.
 
 ## Health endpoints
@@ -86,12 +87,14 @@ event: snapshot  data: Job
 event: engine    data: { engine, status, count?, error?, durationMs? }
 event: progress  data: { engine, scanned, total }
 event: result    data: Result
+event: results   data: { results: []Result }
 event: check     data: { resultId, provider, checked, present, total, done }
 event: sent      data: SendRecord
 event: done      data: { status }
 ```
 - A keepalive comment is sent every 15 s.
 - The stream stays open after `done`, so later check and send events still arrive. The client closes it.
+- `results` replaces the result list after exact deduplication. On reconnect, the client gets a fresh snapshot. A slow client can reconnect if it falls behind the event buffer.
 
 ## Auth
 - **Initial LAN API:** `/api/v1/*` requires no credentials. Limit access to a trusted LAN or put the app behind an authenticating reverse proxy. The archive `password` query parameter is used to unpack the post.

@@ -1,0 +1,99 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/domain"
+)
+
+func TestJobEventsRemainOpenForSendAndHistory(t *testing.T) {
+	gate := make(chan struct{})
+	index := &fixtureIndex{gate: gate, results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["history_send"]}`)
+	})
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"TEST","title":"Event history","password":"hidden-from-events"}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
+	}
+	location := created.Header().Get("Location")
+	ctx, cancel := context.WithTimeout(t.Context(), 4*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, server.URL+location+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stream.Body.Close()
+	if stream.Header.Get("Content-Type") != "text/event-stream" || stream.Header.Get("X-Accel-Buffering") != "no" {
+		t.Fatalf("unexpected event headers: %v", stream.Header)
+	}
+	reader := bufio.NewReader(stream.Body)
+	if name, raw := readFixtureEvent(t, reader); name != "snapshot" || strings.Contains(raw, "hidden-from-events") {
+		t.Fatalf("expected redacted snapshot, got %s", name)
+	}
+	close(gate)
+	var resultID string
+	for name, raw := readFixtureEvent(t, reader); name != "done"; name, raw = readFixtureEvent(t, reader) {
+		if name == "result" {
+			var result domain.Result
+			if err := json.Unmarshal([]byte(raw), &result); err != nil {
+				t.Fatal(err)
+			}
+			resultID = result.ID
+		}
+	}
+	if resultID == "" {
+		t.Fatal("stream ended the search without a result event")
+	}
+	response := requestAPI(handler, http.MethodPost, "/api/v1/results/"+resultID+"/send", "")
+	if response.Code != http.StatusOK {
+		t.Fatalf("send returned %d: %s", response.Code, response.Body)
+	}
+	for name, raw := readFixtureEvent(t, reader); ; name, raw = readFixtureEvent(t, reader) {
+		if name == "sent" {
+			if !strings.Contains(raw, "history_send") {
+				t.Fatal("send event did not include the SABnzbd ID")
+			}
+			break
+		}
+	}
+
+	history := requestAPI(handler, http.MethodGet, "/api/v1/history?q=history", "")
+	var page domain.HistoryPage
+	if err := json.Unmarshal(history.Body.Bytes(), &page); err != nil || history.Code != http.StatusOK || len(page.Items) != 1 {
+		t.Fatalf("history returned %d: %s (%v)", history.Code, history.Body, err)
+	}
+	if len(page.Items[0].Sends) != 1 || page.Items[0].Sends[0].NzoID != "history_send" || strings.Contains(history.Body.String(), "hidden-from-events") {
+		t.Fatal("history did not retain the send with redacted job details")
+	}
+}
+
+func readFixtureEvent(t *testing.T, reader *bufio.Reader) (string, string) {
+	t.Helper()
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := reader.ReadString('\n')
+	if err != nil {
+		t.Fatal(err)
+	}
+	if separator, err := reader.ReadString('\n'); err != nil || separator != "\n" {
+		t.Fatalf("malformed event frame: %q (%v)", separator, err)
+	}
+	return strings.TrimSpace(strings.TrimPrefix(line, "event: ")), strings.TrimSpace(strings.TrimPrefix(data, "data: "))
+}

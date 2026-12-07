@@ -2,7 +2,9 @@ openapi: 3.0.3
 info:
   title: nzb-scout API
   version: '1'
-  description: Search NZBIndex and Easynews by Usenet header and optionally queue a result in SABnzbd.
+  description: >-
+    Search NZBIndex and Easynews by Usenet header, follow job events, browse search history,
+    and optionally queue a result in SABnzbd.
 paths:
   /api/v1/search:
     get:
@@ -57,7 +59,7 @@ paths:
           schema: {type: integer, enum: [0, 1]}
         - name: check
           in: query
-          description: Completeness checks are unavailable in M2.
+          description: Completeness checks start in M6.
           schema: {type: integer, enum: [0], default: 0}
         - name: wait
           in: query
@@ -147,12 +149,70 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs/{id}/events:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: streamJobEvents
+      summary: Follow job updates as server-sent events
+      responses:
+        '200':
+          description: >-
+            The stream starts with a snapshot and stays open after done so later send
+            events can arrive. Keepalive comments arrive every 15 seconds. Reconnect
+            for a fresh snapshot if the stream closes.
+          headers:
+            Cache-Control:
+              schema: {type: string, enum: [no-cache]}
+            X-Accel-Buffering:
+              schema: {type: string, enum: ['no']}
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: |
+                  Each frame has an event name and a JSON data payload.
+
+                  - `snapshot` carries a Job.
+                  - `engine` carries `engine`, `status`, and optional `count`, `error`, and `durationMs`.
+                  - `result` carries a Result to add or update.
+                  - `results` carries `{ "results": [Result] }` to replace the result list after exact deduplication.
+                  - `sent` carries a SendRecord.
+                  - `done` carries `{ "status": string }`.
+
+                  Progress and completeness check events are planned for later milestones.
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/history:
+    get:
+      operationId: listHistory
+      summary: List search jobs and their SABnzbd sends
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 200, default: 50}
+        - name: cursor
+          in: query
+          description: Pass the opaque nextCursor from the previous page.
+          schema: {type: string}
+        - name: q
+          in: query
+          description: Search by header or title.
+          schema: {type: string}
+      responses:
+        '200':
+          description: A page of search jobs with their sends.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HistoryPage'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
     get:
       operationId: getResult
-      summary: Read a search result
+      summary: Read a search result or an exact duplicate alias
       responses:
         '200':
           description: Search result.
@@ -400,6 +460,9 @@ components:
         groups: {type: array, nullable: true, items: {type: string}}
         complete: {type: number, format: double}
         nzbReady: {type: boolean}
+        canonicalId:
+          type: string
+          description: Canonical result ID when this result is an exact duplicate alias.
     EngineState:
       type: object
       required: [status, count, durationMs]
@@ -418,12 +481,30 @@ components:
         engines:
           type: object
           additionalProperties: {$ref: '#/components/schemas/EngineState'}
-        results: {type: array, items: {$ref: '#/components/schemas/Result'}}
+        results:
+          type: array
+          description: Canonical results. Exact duplicate aliases remain accessible by their original IDs.
+          items: {$ref: '#/components/schemas/Result'}
         createdAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
         hit: {$ref: '#/components/schemas/Hit'}
         send: {$ref: '#/components/schemas/SendOutcome'}
         error: {$ref: '#/components/schemas/Problem'}
+    HistoryPage:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            type: object
+            required: [job, sends]
+            properties:
+              job: {$ref: '#/components/schemas/Job'}
+              sends: {type: array, items: {$ref: '#/components/schemas/SendRecord'}}
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page. Omitted on the final page.
     Hit:
       type: object
       required: [engine, resultId]
