@@ -7,9 +7,9 @@
   3. environment variables;
   4. CLI flags (`--config`, `--listen`, `--log-level` only).
 - **File location:** the `--config` flag, else `NZBSCOUT_CONFIG`, else `/config/config.yaml`.
-  - A missing file is fine: the app logs one INFO line and runs on defaults plus env, so env-only deploys work.
+  - On first `serve`, create the missing config file from the embedded example. Never copy environment values into YAML. Create the file with mode `0600`, and leave an existing file untouched. `config validate` and `config print` only read configuration.
   - A file that exists but can't be parsed is fatal.
-- **Mounts:** config is read-only at `/config`, and mutable state lives in `/data`. The config file should hold no secrets, so it can be committed or templated.
+- **Mounts:** mount the config directory at `/config` and application state at `/data`. A writable config directory is required to create or edit the file. An existing read-only config can be used with managed settings. Supply credentials through env or `_FILE` where possible.
 - **Secrets:** each secret value can come from a file instead, through `<VAR>_FILE`. The file's contents are trimmed. If both are set, `_FILE` wins.
 - **Strict parsing:** `yaml.v3` with `KnownFields(true)`. An unknown key is fatal, and the error gives the line and column.
 - **Semantic validation:**
@@ -17,7 +17,7 @@
   - Checks: URLs parse, ports are in range, durations parse, engine and provider names are unique and known, `directsearch.provider` exists, and `check.providers` exist.
   - All problems are reported together, then the process exits with code `2`.
 - **Missing credentials:** they disable the dependent engine or provider, with a WARN and a `disabledReason`. That's fatal only if no engine is left enabled.
-- **Reload:** not supported in v1. A config change means a restart.
+- **Reload:** a saved config change takes effect on restart. Settings and the config API distinguish active values from saved changes awaiting restart.
 - **Implementation:** hand-written. Load defaults, decode the file over them, then apply the env overlay by walking struct tags. No viper or koanf.
 
 ## Schema
@@ -25,8 +25,7 @@
 ```yaml
 server:
   listen: ":8080"
-  base_url: ""                  # public URL, e.g. https://nzb.example.net (share links, Origin check)
-  api_key: ""                   # secret; see api.md §Auth
+  base_url: ""                  # browser-facing URL for share links and Origin checks
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data
@@ -87,9 +86,16 @@ history:
 - **Secret files:** any variable plus `_FILE`, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`.
 - **Unknown variables:** an `NZBSCOUT_*` variable that matches no field is a validation error, which catches typos.
 
+## Settings API
+
+- `GET /api/v1/config` returns each field's effective `value`, `source` (`default`, `file`, `env`, `env-file` or `flag`), and `editable` status. Fields overridden by env, `_FILE` or flags are locked. List fields use the same names and per-field overrides as env configuration.
+- `PATCH /api/v1/config` accepts a partial YAML-shaped JSON object. Named list items are addressed by name, and only fields supplied in the patch change. Reject unknown, locked or secret fields and validate the merged configuration before writing. A rejected edit leaves the file untouched.
+- Save changes atomically in the config directory. The response includes the active values and the saved values awaiting restart. When the deployment supplies a read-only config, all fields are locked and edits return a read-only error.
+- Secret fields report their source and whether they are set. Edit credentials through the deployment environment or the managed config file. The API accepts edits to non-secret fields.
+
 ## Secrets and redaction
 - Secret fields carry a `secret:"true"` struct tag.
-- They show as `***` in `config print`, in logs, and in every API response. The values are never serialized.
+- `config print` masks secrets as `***`. Logs and API responses exclude the actual values.
 - `config print` marks each value's source with a comment: `# default`, `# file`, `# env`, `# env-file` or `# flag`.
 
 ## CLI

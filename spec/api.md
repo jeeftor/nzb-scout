@@ -7,7 +7,18 @@ These are first-class features: links built by hand, by bookmarklets or by scrip
 |---|---|
 | `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
 | `GET /nzblnk?link=nzblnk://…` (or raw `t,h,p,g,d` params) | Same as `/search`, filled in from an NZBLNK. Intended as the browser's `nzblnk` protocol handler (`navigator.registerProtocolHandler` requires the `web+` prefix, so the UI registers `web+nzblnk` and documents that limitation). |
-| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** Waits up to `wait` seconds (max 300). See below. |
+| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
+
+Example from a trusted LAN:
+
+```sh
+curl --get 'http://nzb.example.net:8080/api/v1/search' \
+  --data-urlencode 'header=XYZ' \
+  --data-urlencode 'password=ijk' \
+  --data-urlencode 'title=Jef is awesome'
+```
+
+The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
 One-shot response:
 ```json
@@ -38,6 +49,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
+| GET | `/config` | | Redacted effective settings, sources, editability and any saved changes awaiting restart |
+| PATCH | `/config` | [Partial config](config.md#settings-api) | Updated settings and restart status. `409` for a locked field or read-only config. `400` for an invalid edit. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error? }` |
 | GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
@@ -63,8 +76,8 @@ event: done      data: { status }
 - The stream stays open after `done`, so later check and send events still arrive. The client closes it.
 
 ## Auth
-- The app has no login. It expects a reverse proxy with forward-auth (Authentik, Authelia, oauth2-proxy and similar) in front of it.
-- **Recording the user:** the first header found from `server.trusted_user_headers` is recorded as `user` on sends.
-- **API key:** if `server.api_key` is set, any `/api/v1/*` request without a trusted user header must present `X-Api-Key: <key>` or `?apikey=<key>`, otherwise it gets `401`. This covers scripts that bypass the proxy on a LAN.
-- **Trust boundary:** the app assumes the trusted headers can only come from the proxy. That's why the docs require that the app's port not be reachable except through the proxy, or that an `api_key` be set.
-- **CORS:** none. State-changing endpoints reject requests whose `Origin` doesn't match `server.base_url` (when that is set).
+- **Initial LAN API:** `/api/v1/*` requires no credentials. Limit access to a trusted LAN or put the app behind an authenticating reverse proxy. The archive `password` query parameter is used to unpack the post.
+- **Authentication hook:** register `/api/v1/*` behind one pass-through middleware hook. In the initial build it forwards requests unchanged. Optional API key configuration, validation, and credential prompts are deferred.
+- **Recording the user:** the first header found from `server.trusted_user_headers` is recorded as `user` on sends. These headers grant no access. A proxy used for attribution must strip client-supplied copies and set its own authenticated identity.
+- **CORS and mutation requests:** there is no CORS. For API mutations, including `GET /api/v1/search` with `send=1`, any supplied `Origin` must match the app's origin and any supplied `Sec-Fetch-Site` must be `same-origin`. A mismatch returns `403` before the operation starts. Scripts may omit both headers. Use `server.base_url` to set the app's origin behind a proxy.
+- **Browser-page auto-send:** `/search` and `/nzblnk` require `Sec-Fetch-Site: same-origin` on the original navigation to honor `send=1`. Otherwise the page can search and must ask the user before sending.
