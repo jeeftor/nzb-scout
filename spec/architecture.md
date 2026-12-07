@@ -55,8 +55,8 @@ nzb-scout/
 ├─ api/openapi.yaml             # source of truth for /api/v1
 └─ web/
     ├─ src/
-    │   ├─ main.ts  App.svelte  router.ts
-    │   ├─ lib/       api.ts (generated types) sse.ts stores.ts format.ts
+    │   ├─ main.ts  App.svelte
+    │   ├─ lib/       api.ts (HTTP helper) schema.ts (generated OpenAPI types)
     │   ├─ styles/    tokens.css base.css
     │   ├─ fonts/     self-hosted woff2 (ui.md §Typography)
     │   ├─ routes/    Search History Settings Job

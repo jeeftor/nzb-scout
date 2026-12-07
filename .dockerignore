@@ -3,6 +3,8 @@
 !go.sum
 !*.go
 !config.example.yaml
+!assets/
+!assets/**
 !api/
 !api/**
 !cmd/
@@ -11,6 +13,9 @@
 !internal/**
 !web/
 !web/**
-web/node_modules/
+web/node_modules
+web/dist
+web/playwright-report
+web/test-results
 !LICENSE
 !NOTICE

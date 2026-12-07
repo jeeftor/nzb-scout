@@ -141,27 +141,57 @@ func Example() []byte {
 
 // Load applies defaults, file, environment and flag values and validates them.
 func Load(options Options) (*Config, error) {
+	path := options.ConfigPath
+	if path == "" {
+		path = os.Getenv("NZBSCOUT_CONFIG")
+	}
+	if path == "" {
+		path = defaultPath
+	}
+
+	data, err := os.ReadFile(path)
+	missing := errors.Is(err, fs.ErrNotExist)
+	if err != nil && !missing {
+		return nil, fmt.Errorf("read config %q: %w", path, err)
+	}
+	cfg, err := loadValues(data, path, options)
+	if err != nil {
+		return nil, err
+	}
+	if missing && options.Create {
+		err = createExample(path)
+		if err != nil {
+			var linkError *os.LinkError
+			if errors.As(err, &linkError) && errors.Is(err, fs.ErrExist) {
+				if _, statErr := os.Stat(path); statErr == nil {
+					// Another writer published its config first.
+					options.Create = false
+					return Load(options)
+				}
+			}
+			return nil, fmt.Errorf("create config %q as UID %d/GID %d: %w (make its directory writable by this UID/GID or change the configured path)",
+				path, os.Getuid(), os.Getgid(), err)
+		}
+	}
+	return cfg, nil
+}
+
+func defaultConfig() (*Config, error) {
 	cfg := &Config{sources: make(map[string]string)}
 	if err := yaml.Unmarshal(example, cfg); err != nil {
 		return nil, fmt.Errorf("decode embedded configuration: %w", err)
 	}
-	cfg.FilePath = options.ConfigPath
-	if cfg.FilePath == "" {
-		cfg.FilePath = os.Getenv("NZBSCOUT_CONFIG")
-	}
-	if cfg.FilePath == "" {
-		cfg.FilePath = defaultPath
-	}
+	return cfg, nil
+}
 
-	data, err := os.ReadFile(cfg.FilePath)
-	missing := errors.Is(err, fs.ErrNotExist)
-	if err != nil && !missing {
-		return nil, fmt.Errorf("read config %q: %w", cfg.FilePath, err)
+func loadValues(data []byte, path string, options Options) (*Config, error) {
+	cfg, err := defaultConfig()
+	if err != nil {
+		return nil, err
 	}
-	if !missing {
-		if err := cfg.readFile(data); err != nil {
-			return nil, &ValidationError{Err: err}
-		}
+	cfg.FilePath = path
+	if err := cfg.readFile(data); err != nil {
+		return nil, &ValidationError{Err: err}
 	}
 
 	envErr := cfg.applyEnvironment()
@@ -175,22 +205,6 @@ func Load(options Options) (*Config, error) {
 	}
 	if invalid := errors.Join(envErr, cfg.validate()); invalid != nil {
 		return nil, &ValidationError{Err: invalid}
-	}
-
-	if missing && options.Create {
-		err = createExample(cfg.FilePath)
-		if err != nil {
-			var linkError *os.LinkError
-			if errors.As(err, &linkError) && errors.Is(err, fs.ErrExist) {
-				if _, statErr := os.Stat(cfg.FilePath); statErr == nil {
-					// Another writer published its config first.
-					options.Create = false
-					return Load(options)
-				}
-			}
-			return nil, fmt.Errorf("create config %q as UID %d/GID %d: %w (make its directory writable by this UID/GID or change the configured path)",
-				cfg.FilePath, os.Getuid(), os.Getgid(), err)
-		}
 	}
 	return cfg, nil
 }

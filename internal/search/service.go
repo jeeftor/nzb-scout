@@ -57,6 +57,7 @@ type Service struct {
 	options    Options
 	changes    sync.Mutex // orders durable writes and their events
 	events     eventHub
+	health     engineHealthBook
 	mu         sync.Mutex
 	active     map[string]*run
 	closed     bool
@@ -83,6 +84,7 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 		database: database, engines: engines, sab: downloader,
 		cache: nzb.OpenCache(options.DataDir), options: options, active: make(map[string]*run),
 		events: eventHub{jobs: make(map[string]map[chan Event]struct{})},
+		health: engineHealthBook{samples: make(map[string]*engineSamples)},
 	}
 }
 
@@ -159,6 +161,9 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 			s.events.publish(job.ID, Event{Name: "progress", Data: progressEvent{Engine: name, Scanned: scanned, Total: total}})
 		})
 		job.Engines[name] = state
+		if state.Status != "skipped" {
+			s.recordEngineCall(name, state.DurationMs, state.Error)
+		}
 		if state.Status == "error" {
 			failures++
 		}

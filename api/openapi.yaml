@@ -4,7 +4,7 @@ info:
   version: '1'
   description: >-
     Search NZBIndex and Easynews by Usenet header, follow job events, browse search history,
-    and optionally queue a result in SABnzbd.
+    manage settings, and optionally queue a result in SABnzbd.
 paths:
   /api/v1/search:
     get:
@@ -207,6 +207,91 @@ paths:
               schema: {$ref: '#/components/schemas/HistoryPage'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/config:
+    get:
+      operationId: getConfig
+      summary: Read effective settings and changes awaiting restart
+      responses:
+        '200':
+          description: Redacted settings with their sources and editability.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigView'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+    patch:
+      operationId: patchConfig
+      summary: Save changes to editable settings
+      description: >-
+        Provide a partial JSON object with the same structure as the YAML configuration.
+        For providers and engines, include the existing item's name and the fields to edit.
+        Changes take effect after restart. An invalid edit leaves the file untouched.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: true
+              example:
+                engines:
+                  - name: easynews
+                    enabled: false
+      responses:
+        '200':
+          description: Saved settings and restart status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ConfigView'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409':
+          description: A field is locked or the configuration file is read-only.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ErrorReply'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/engines:
+    get:
+      operationId: listEngines
+      summary: List search engines and their current health
+      responses:
+        '200':
+          description: Search engines in search order.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/EngineInfo'}}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/engines/{name}/test:
+    post:
+      operationId: testEngine
+      summary: Test a search engine
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      responses:
+        '200':
+          description: Outcome and latency of the test.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineTest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers:
+    get:
+      operationId: listProviders
+      summary: List configured NNTP providers
+      responses:
+        '200':
+          description: Provider names, hosts and connection limits.
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/ProviderInfo'}}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -391,7 +476,7 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
     NotFound:
-      description: The job or result does not exist.
+      description: The requested job, result, or engine does not exist.
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
@@ -471,6 +556,61 @@ components:
         count: {type: integer}
         error: {type: string}
         durationMs: {type: integer, format: int64}
+    ConfigView:
+      type: object
+      required: [fields, restartRequired]
+      properties:
+        fields:
+          type: object
+          description: Settings keyed by dotted paths such as server.listen and engines.easynews.enabled.
+          additionalProperties: {$ref: '#/components/schemas/ConfigField'}
+        restartRequired: {type: boolean}
+    ConfigField:
+      type: object
+      additionalProperties: false
+      required: [source, editable]
+      properties:
+        value:
+          description: The effective value. Omitted for secret fields.
+        source:
+          type: string
+          enum: [default, file, env, env-file, flag]
+        editable: {type: boolean}
+        set:
+          type: boolean
+          description: Whether a secret field has a configured value. Omitted for other fields.
+        pending:
+          description: The saved value awaiting restart. Omitted for secret fields.
+        reason:
+          type: string
+          description: Why the field is locked.
+    EngineInfo:
+      type: object
+      required: [name, enabled, order]
+      properties:
+        name: {type: string}
+        enabled: {type: boolean}
+        disabledReason: {type: string}
+        order: {type: integer, minimum: 1, description: Position in search order.}
+        healthy: {type: boolean}
+        lastOk: {type: string, format: date-time}
+        lastError: {type: string}
+        p50Ms: {type: integer, format: int64}
+    EngineTest:
+      type: object
+      required: [ok, latencyMs]
+      properties:
+        ok: {type: boolean}
+        latencyMs: {type: integer, format: int64}
+        error: {type: string}
+    ProviderInfo:
+      type: object
+      additionalProperties: false
+      required: [name, host, connections]
+      properties:
+        name: {type: string}
+        host: {type: string}
+        connections: {type: integer}
     Job:
       type: object
       required: [id, status, query, engines, results, createdAt]

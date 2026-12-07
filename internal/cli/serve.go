@@ -92,6 +92,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		Handler: api.NewHandler(database, api.Options{
 			SABURL: cfg.SABnzbd.URL, SABTimeout: cfg.SABnzbd.Timeout, Logger: logger, Version: buildInfo(),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
+			Config: cfg, ConfigEditor: config.NewEditor(cfg, options),
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

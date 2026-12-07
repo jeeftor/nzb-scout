@@ -26,7 +26,7 @@ Dark is the default. Light follows `prefers-color-scheme`, with a manual overrid
 | `--verdigris` (ok) | `#5FC1A0` | `#1F7A5C` | completeness ≥ 99.5%, SAB completed |
 | `--signal` (error) | `#E5533D` | `#B8321F` | errors, incomplete check, SAB failed |
 
-- **Derived tokens:** `--sodium-ink` (text on sodium) is `#1A1405`. `--sodium-wash` is `color-mix(in oklch, var(--sodium) 14%, transparent)`, used only for the winning lane's fill and the selected row.
+- **Derived tokens:** `--sodium-ink` (text on sodium) is `#1A1405` in dark mode and `#FFFFFF` in light mode. `--sodium-wash` is `color-mix(in oklch, var(--sodium) 14%, transparent)`, used only for the winning lane's fill and the selected row. Dark-mode error text uses `#FFA693` for contrast.
 - **Contrast:** every text/background pair must meet WCAG AA (4.5:1 for body, 3:1 for large text and UI). The light-theme accents are darkened for this reason. CI verifies contrast (testing.md).
 - **Degraded state:** amber-ish "degraded" (90–99.5%) uses `--sodium` with a dashed outline, so it's distinguishable from a found state without relying on colour.
 
@@ -215,3 +215,7 @@ This is a check of the plan against generic defaults.
 - The mono face is limited to Usenet data and never used for labels or metadata.
 - There are no card grids, eyebrows, middle-dot meta strings or numbered markers.
 - The first implementation is reviewed from screenshots at `sm` and `lg`, in both themes, before the UI milestone counts as done (milestones.md).
+
+## M8 visual overhaul
+
+Review the shipped UI across the search form, results and engine progress, send drawer, History, and Settings. Use the existing logo and refine the layouts, typography, color, and motion as a coherent visual system. Take before-and-after screenshots at phone and desktop sizes in both themes. Keep the search-to-send workflow and keyboard, contrast, and reduced-motion checks working throughout the redesign.

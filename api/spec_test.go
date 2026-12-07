@@ -49,4 +49,33 @@ func TestEmbeddedJSONIsValidOpenAPI(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("settings patch example", func(t *testing.T) {
+		path := spec.Paths.Value("/api/v1/config")
+		if path == nil || path.Patch == nil || path.Patch.RequestBody == nil {
+			t.Fatal("the settings endpoint does not describe a patch body")
+		}
+		patch := path.Patch.RequestBody.Value.Content.Get("application/json").Schema.Value
+		if err := patch.VisitJSON(patch.Example); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("effective settings with secrets and pending edits", func(t *testing.T) {
+		path := spec.Paths.Value("/api/v1/config")
+		if path == nil || path.Get == nil {
+			t.Fatal("the settings endpoint is missing")
+		}
+		view := path.Get.Responses.Status(http.StatusOK).Value.Content.Get("application/json").Schema.Value
+		body := map[string]any{
+			"restartRequired": true,
+			"fields": map[string]any{
+				"easynews.password": map[string]any{"source": "env-file", "editable": false, "set": false},
+				"search.first_hit":  map[string]any{"source": "file", "editable": true, "value": true, "pending": false},
+			},
+		}
+		if err := view.VisitJSON(body); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

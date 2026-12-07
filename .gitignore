@@ -4,6 +4,8 @@
 /dist/
 web/dist/
 web/node_modules/
+web/playwright-report/
+web/test-results/
 node_modules/
 
 # local runtime state / secrets

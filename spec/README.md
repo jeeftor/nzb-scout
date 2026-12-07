@@ -1,4 +1,4 @@
-# nzb-scout specification (v0.2)
+# nzb-scout specification (v0.3)
 
 These files are the source of truth for nzb-scout. Change the spec first, then the code. A code change that contradicts the spec is a bug in one or the other, and the fix starts here.
 

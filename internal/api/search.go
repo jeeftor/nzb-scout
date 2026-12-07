@@ -43,6 +43,13 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	routes.HandleFunc("GET /api/v1/sab/categories", handlers.categories)
 	routes.HandleFunc("GET /api/v1/sab/status/{nzoId}", handlers.sabStatus)
 	routes.HandleFunc("GET /api/v1/openapi.json", handlers.openAPI)
+	if options.ConfigEditor != nil {
+		routes.HandleFunc("GET /api/v1/config", handlers.configView)
+		routes.HandleFunc("PATCH /api/v1/config", handlers.mutation(handlers.configPatch))
+	}
+	if options.Config != nil {
+		mountSettingsOperations(routes, handlers)
+	}
 	mux.Handle("/api/v1/", authenticate(routes))
 }
 
@@ -267,7 +274,7 @@ func (h searchHandlers) allowMutation(w http.ResponseWriter, r *http.Request) bo
 	for header, allowed := range map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"} {
 		for _, value := range r.Header.Values(header) {
 			if value != allowed {
-				writeProblem(w, http.StatusForbidden, &domain.Problem{Code: "cross_origin", Message: "Use this app's origin to change jobs or send an NZB."})
+				writeProblem(w, http.StatusForbidden, &domain.Problem{Code: "cross_origin", Message: "Use this app's origin to change application state."})
 				return false
 			}
 		}
