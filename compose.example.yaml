@@ -1,0 +1,29 @@
+services:
+  nzb-scout:
+    image: ${NZBSCOUT_IMAGE:-ghcr.io/jeeftor/nzb-scout:latest}
+    read_only: true
+    environment:
+      TZ: Etc/UTC
+      NZBSCOUT_SABNZBD_URL: ${SABNZBD_URL:?Set SABNZBD_URL to your SABnzbd server URL}
+      NZBSCOUT_SABNZBD_API_KEY_FILE: /run/secrets/sab_api_key
+      NZBSCOUT_EASYNEWS_USERNAME: ${EASYNEWS_USER:-}
+      NZBSCOUT_EASYNEWS_PASSWORD: ${EASYNEWS_PASS:-}
+      NZBSCOUT_PROVIDERS_PRIMARY_HOST: ${NNTP_HOST:-news.example.com}
+      NZBSCOUT_PROVIDERS_PRIMARY_USERNAME: ${NNTP_USER:-}
+      NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD: ${NNTP_PASS:-}
+    volumes:
+      - config:/config
+      - data:/data
+    secrets:
+      - sab_api_key
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+secrets:
+  sab_api_key:
+    file: ./secrets/sab_api_key
+
+volumes:
+  config:
+  data:

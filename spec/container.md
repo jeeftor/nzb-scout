@@ -28,30 +28,34 @@ A multi-stage `Dockerfile`:
 ```yaml
 services:
   nzb-scout:
-    image: ghcr.io/<owner>/nzb-scout:latest
-    user: "1000:1000"
+    image: ${NZBSCOUT_IMAGE:-ghcr.io/jeeftor/nzb-scout:latest}
     read_only: true
     environment:
       TZ: Etc/UTC
-      NZBSCOUT_SABNZBD_URL: http://sabnzbd:8080
+      NZBSCOUT_SABNZBD_URL: ${SABNZBD_URL:?Set SABNZBD_URL to your SABnzbd server URL}
       NZBSCOUT_SABNZBD_API_KEY_FILE: /run/secrets/sab_api_key
-      NZBSCOUT_EASYNEWS_USERNAME: ${EASYNEWS_USER}
-      NZBSCOUT_EASYNEWS_PASSWORD: ${EASYNEWS_PASS}
-      NZBSCOUT_PROVIDERS_PRIMARY_HOST: news.example.com
-      NZBSCOUT_PROVIDERS_PRIMARY_USERNAME: ${NNTP_USER}
-      NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD: ${NNTP_PASS}
+      NZBSCOUT_EASYNEWS_USERNAME: ${EASYNEWS_USER:-}
+      NZBSCOUT_EASYNEWS_PASSWORD: ${EASYNEWS_PASS:-}
+      NZBSCOUT_PROVIDERS_PRIMARY_HOST: ${NNTP_HOST:-news.example.com}
+      NZBSCOUT_PROVIDERS_PRIMARY_USERNAME: ${NNTP_USER:-}
+      NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD: ${NNTP_PASS:-}
     volumes:
-      - ./config:/config
-      - ./data:/data
+      - config:/config
+      - data:/data
     secrets: [sab_api_key]
     ports: ["127.0.0.1:8080:8080"]             # bind to a trusted LAN interface for LAN clients
     restart: unless-stopped
 secrets:
   sab_api_key:
     file: ./secrets/sab_api_key
+volumes:
+  config:
+  data:
 ```
 
-Make `./config` and `./data` writable by the container UID/GID before starting. The app creates `./config/config.yaml` on first start.
+The named volumes inherit ownership for the image's default UID and GID. The app creates `/config/config.yaml` on first start. Set `NZBSCOUT_IMAGE` to a commit-specific tag for candidate testing. Deployments that replace the volumes with bind mounts must make the host paths writable by their configured container UID and GID.
+
+Put the SABnzbd API key in `secrets/sab_api_key`. Keep `secrets/` mode `0700` on the host and the file mode `0444` so Docker's non-root container user can read the single mounted file. Set `SABNZBD_URL` to an address reachable from the container.
 
 ## Reverse proxy
 - **Placement:** for proxy deployments, keep the app port private. A proxy can authenticate visitors and set a trusted user header for send attribution.
