@@ -14,5 +14,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M8 | **UI visual overhaul** (ui.md): refine layout, typography, color, components, and motion across Search, History, and Settings | Review before-and-after screenshots on phone and desktop in both themes. Keyboard, contrast, and search-to-send checks pass. |
 | M9 | **Connection setup:** configure SABnzbd, Easynews, and NNTP from Settings, with optional SABnzbd server discovery | Fixtures cover privileged access, environment locks, write-only credentials, SABnzbd testing and discovery, and saving a discovered provider. |
 | M10 | **Writable file mounts:** save Settings and connection setup to a configuration file bind-mounted directly into a Linux container | A fixture container saves a writable bind mount and the host file keeps the new value after restart. A read-only file bind stays locked. |
+| M11 | **Engine diagnostics:** report safe failure details for Settings tests and search jobs | Test timeout, HTTP failure, malformed response, and redaction with fixtures. Confirm a valid empty response remains a successful search. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

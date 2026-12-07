@@ -98,7 +98,7 @@ func (easy *Easynews) Search(ctx context.Context, query domain.Query, _ func(int
 	}
 	var rows []easynewsRow
 	if err := json.Unmarshal(body, &response); err != nil || json.Unmarshal(response.Data, &rows) != nil {
-		return nil, errors.New("Easynews returned an invalid search response")
+		return nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
 
 	var first easynewsRow
@@ -114,7 +114,7 @@ func (easy *Easynews) Search(ctx context.Context, query domain.Query, _ func(int
 			continue
 		}
 		if !row.easynewsFile.valid() {
-			return nil, errors.New("Easynews returned an invalid NZB download reference")
+			return nil, &domain.EngineFailure{Code: "invalid_response"}
 		}
 		files = append(files, row.easynewsFile)
 	}
@@ -181,7 +181,7 @@ func (easy *Easynews) FetchNZB(ctx context.Context, result domain.Result) ([]byt
 func (easy *Easynews) request(ctx context.Context, method, path, contentType, accept string, body io.Reader, maxSize int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, method, easy.baseURL+path, body)
 	if err != nil {
-		return nil, errors.New("could not build Easynews request")
+		return nil, engineHTTPFailure(ctx, err)
 	}
 	request.SetBasicAuth(easy.username, easy.password)
 	request.Header.Set("Accept", accept)
@@ -189,30 +189,5 @@ func (easy *Easynews) request(ctx context.Context, method, path, contentType, ac
 	if contentType != "" {
 		request.Header.Set("Content-Type", contentType)
 	}
-	response, err := easy.client.Do(request)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("Easynews request failed: %w", ctx.Err())
-		}
-		// A transport error can contain request data. Keep it out of job errors.
-		return nil, errors.New("Easynews request failed")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("Easynews returned HTTP %d", response.StatusCode)
-	}
-	if response.ContentLength > maxSize {
-		return nil, errors.New("Easynews response exceeds the size limit")
-	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("Easynews response interrupted: %w", ctx.Err())
-		}
-		return nil, errors.New("could not read Easynews response")
-	}
-	if int64(len(data)) > maxSize {
-		return nil, errors.New("Easynews response exceeds the size limit")
-	}
-	return data, nil
+	return readEngineHTTP(easy.client, request, maxSize)
 }

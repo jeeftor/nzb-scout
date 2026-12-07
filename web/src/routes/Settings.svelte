@@ -160,7 +160,7 @@
     try {
       const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, {})
       testState[target][name] = {
-        running: false, text: reply.ok ? `Connected in ${reply.latencyMs} ms` : (reply.error ?? 'Connection failed'), failed: !reply.ok,
+        running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms` : (reply.error ?? 'Test failed'), failed: !reply.ok,
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Connection failed'
@@ -238,10 +238,10 @@
             {#if engine.disabledReason}<p class="muted">{engine.disabledReason}</p>{/if}
             {#if engine.lastOk || engine.lastError || engine.p50Ms !== undefined}
               <p class="muted">
-                {#if engine.healthy !== undefined}{engine.healthy ? 'Reachable.' : 'Connection failed.'} {/if}
-                {#if engine.lastOk}Last success {new Date(engine.lastOk).toLocaleString()}. {/if}
+                {#if engine.healthy !== undefined && !testState.engines[engine.name]}{engine.healthy ? 'Latest attempt passed.' : 'Latest attempt failed.'} {/if}
+                {#if engine.lastOk}Recorded success {new Date(engine.lastOk).toLocaleString()}. {/if}
                 {#if engine.p50Ms !== undefined}Median {engine.p50Ms} ms. {/if}
-                {#if engine.lastError}{engine.lastError}{/if}
+                {#if engine.healthy === false && engine.lastError && !testState.engines[engine.name]}{engine.lastError}{/if}
               </p>
             {/if}
           </div>

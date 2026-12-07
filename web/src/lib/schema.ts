@@ -516,6 +516,10 @@ export interface components {
             /** Format: int64 */
             latencyMs: number;
             error?: string;
+            /** @description Safe diagnostic failure code. */
+            code?: string;
+            /** @description Upstream HTTP status when available. */
+            httpStatus?: number;
         };
         ProviderInfo: {
             name: string;

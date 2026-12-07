@@ -19,9 +19,11 @@ type EngineHealth struct {
 
 // EngineTest reports the outcome of one diagnostic search.
 type EngineTest struct {
-	OK        bool   `json:"ok"`
-	LatencyMs int64  `json:"latencyMs"`
-	Error     string `json:"error,omitempty"`
+	OK         bool   `json:"ok"`
+	LatencyMs  int64  `json:"latencyMs"`
+	Error      string `json:"error,omitempty"`
+	Code       string `json:"code,omitempty"`
+	HTTPStatus int    `json:"httpStatus,omitempty"`
 }
 
 const engineHealthWindow = 50
@@ -77,20 +79,26 @@ func (s *Service) TestEngine(ctx context.Context, name string) (EngineTest, erro
 	defer cancel()
 	started := time.Now()
 	var err error
+	var count int
 	if diagnostic, ok := registration.Engine.(interface{ Test(context.Context) error }); ok {
 		err = diagnostic.Test(probeCtx)
 	} else {
 		err = registration.Engine.Validate(query)
 		if err == nil {
-			_, err = registration.Engine.Search(probeCtx, query, func(int64, int64) {})
+			var results []domain.Result
+			results, err = registration.Engine.Search(probeCtx, query, func(int64, int64) {})
+			count = len(results)
 		}
 	}
 	result := EngineTest{OK: err == nil && probeCtx.Err() == nil, LatencyMs: time.Since(started).Milliseconds()}
+	var failure *domain.EngineFailure
 	if !result.OK {
-		result.Error = "The search engine could not complete the diagnostic search."
+		failure = describeEngineFailure(probeCtx.Err(), err, "search_failed")
+		result.Error, result.Code, result.HTTPStatus = failure.Error(), failure.Code, failure.HTTPStatus
 	}
 	if ctx.Err() == nil {
 		s.recordEngineCall(name, result.LatencyMs, result.Error)
+		s.logEngineOutcome(name, "diagnostic", "", "", result.LatencyMs, count, failure)
 	}
 	return result, nil
 }

@@ -157,7 +157,7 @@ func (s *Service) removeCheck(id string, current *checkRun) {
 func (s *Service) executeCheck(ctx context.Context, result *domain.Result, query domain.Query, report *domain.CheckReport, targets []checkTarget) {
 	normalized, err := s.loadNZB(ctx, result, query)
 	if err != nil {
-		s.failCheck(result.JobID, report, "The result did not provide a usable NZB.")
+		s.failCheck(result.JobID, report, err.Error())
 		return
 	}
 	ids, err := nzb.CheckArticles(normalized.Bytes, report.Full, s.options.Check.SamplePct, s.options.Check.SampleMin)

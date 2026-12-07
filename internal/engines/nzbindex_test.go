@@ -114,10 +114,11 @@ func TestNZBIndexRejectsRedirectAndOversizedResponse(t *testing.T) {
 			return nil, errors.New("unexpected request")
 		}
 	})
-	for _, path := range []string{"/redirect", "/large", "/stream"} {
-		if _, err := index.get(t.Context(), path, "application/json", 4); err == nil {
-			t.Errorf("unexpected success for %s", path)
-		}
+	_, err := index.get(t.Context(), "/redirect", "application/json", 4)
+	assertEngineFailure(t, err, "redirect", http.StatusFound)
+	for _, path := range []string{"/large", "/stream"} {
+		_, err := index.get(t.Context(), path, "application/json", 4)
+		assertEngineFailure(t, err, "response_too_large", 0)
 	}
 }
 
@@ -142,6 +143,9 @@ func TestNZBIndexDistinguishesMissAndProviderErrors(t *testing.T) {
 			results, err := index.Search(t.Context(), domain.Query{Header: "fixture"}, nil)
 			if (err != nil) != test.fail || len(results) != 0 {
 				t.Fatalf("unexpected search result: %d matches, error %v", len(results), err)
+			}
+			if test.fail {
+				assertEngineFailure(t, err, "invalid_response", 0)
 			}
 			if err != nil && strings.Contains(err.Error(), "private-archive-password") {
 				t.Fatal("provider error included the response body")

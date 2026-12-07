@@ -766,6 +766,8 @@ components:
         ok: {type: boolean}
         latencyMs: {type: integer, format: int64}
         error: {type: string}
+        code: {type: string, description: Safe diagnostic failure code.}
+        httpStatus: {type: integer, description: Upstream HTTP status when available.}
     ProviderInfo:
       type: object
       additionalProperties: false

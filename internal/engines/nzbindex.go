@@ -5,8 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -88,13 +86,10 @@ func (index *NZBIndex) Search(ctx context.Context, query domain.Query, _ func(in
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
-		return nil, errors.New("NZBIndex returned an invalid search response")
+		return nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
-	if response.Error {
-		return nil, errors.New("NZBIndex rejected the search")
-	}
-	if response.Data == nil || response.Data.Content == nil {
-		return nil, errors.New("NZBIndex search response is missing its result list")
+	if response.Error || response.Data == nil || response.Data.Content == nil {
+		return nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
 
 	results := make([]domain.Result, 0, len(response.Data.Content))
@@ -121,7 +116,7 @@ func (index *NZBIndex) Search(ctx context.Context, query domain.Query, _ func(in
 		results = append(results, result)
 	}
 	if len(results) == 0 && len(response.Data.Content) != 0 {
-		return nil, errors.New("NZBIndex search returned no valid collection IDs")
+		return nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
 	return results, nil
 }
@@ -137,34 +132,9 @@ func (index *NZBIndex) FetchNZB(ctx context.Context, result domain.Result) ([]by
 func (index *NZBIndex) get(ctx context.Context, path, accept string, maxSize int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, index.baseURL+path, nil)
 	if err != nil {
-		return nil, errors.New("could not build NZBIndex request")
+		return nil, engineHTTPFailure(ctx, err)
 	}
 	request.Header.Set("Accept", accept)
 	request.Header.Set("User-Agent", index.userAgent)
-	response, err := index.client.Do(request)
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("NZBIndex request failed: %w", ctx.Err())
-		}
-		// A transport error can include the request URL and search query.
-		return nil, errors.New("NZBIndex request failed")
-	}
-	defer response.Body.Close()
-	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("NZBIndex returned HTTP %d", response.StatusCode)
-	}
-	if response.ContentLength > maxSize {
-		return nil, errors.New("NZBIndex response exceeds the size limit")
-	}
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxSize+1))
-	if err != nil {
-		if ctx.Err() != nil {
-			return nil, fmt.Errorf("NZBIndex response interrupted: %w", ctx.Err())
-		}
-		return nil, errors.New("could not read NZBIndex response")
-	}
-	if int64(len(body)) > maxSize {
-		return nil, errors.New("NZBIndex response exceeds the size limit")
-	}
-	return body, nil
+	return readEngineHTTP(index.client, request, maxSize)
 }

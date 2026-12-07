@@ -65,7 +65,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` | Authenticated SABnzbd connection test using saved settings. |
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
-| POST | `/engines/{name}/test` | | `{ ok, latencyMs, error? }` |
+| POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
 | GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
 | POST | `/providers/{name}/test` | | `{ ok, latencyMs, error? }` |
 | GET | `/openapi.json` | | the spec |

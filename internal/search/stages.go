@@ -15,6 +15,7 @@ type stageUpdate struct {
 	state    domain.EngineState
 	results  []domain.Result
 	progress progressEvent
+	failure  *domain.EngineFailure
 }
 
 func (s *Service) executeStage(current *run, job *domain.Job, plan []Registration, send *SendOptions) (failures int, stop bool) {
@@ -78,6 +79,7 @@ func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOpt
 	name, state, results := update.engine, update.state, update.results
 	job.Engines[name] = state
 	s.recordEngineCall(name, state.DurationMs, state.Error)
+	s.logEngineOutcome(name, "search", job.ID, "", state.DurationMs, len(results), update.failure)
 	for i := range results {
 		results[i].ID = ulid.Make().String()
 		results[i].JobID = job.ID
@@ -130,12 +132,14 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 		}
 	})
 	state := domain.EngineState{DurationMs: time.Since(started).Milliseconds()}
+	var failure *domain.EngineFailure
 	switch {
 	case parent.Err() != nil:
 		return
 	case err != nil || ctx.Err() != nil:
 		state.Status = "error"
-		state.Error = name + " could not complete the search."
+		failure = describeEngineFailure(ctx.Err(), err, "search_failed")
+		state.Error = failure.Error()
 		results = nil
 	case len(results) == 0:
 		state.Status = "none"
@@ -144,7 +148,7 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 		state.Count = len(results)
 	}
 	select {
-	case updates <- stageUpdate{engine: name, state: state, results: results}:
+	case updates <- stageUpdate{engine: name, state: state, results: results, failure: failure}:
 	case <-parent.Done():
 	}
 }
