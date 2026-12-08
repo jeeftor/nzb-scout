@@ -330,6 +330,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/index": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Get local index and import status */
+        get: operations["groupArchiveIndexStatus"];
+        put?: never;
+        /** Import saved archive chunks into the local index */
+        post: operations["startArchiveIndexImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/index/search": {
+        parameters: {
+            query: {
+                group: string;
+                q: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Preview literal subject matches from the index */
+        get: operations["searchGroupArchiveIndex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/{name}/groups/archive/dates": {
         parameters: {
             query: {
@@ -731,6 +775,33 @@ export interface components {
                 coveredPositions: number;
                 /** Format: int64 */
                 storedBytes: number;
+            }[];
+        };
+        GroupIndexStatus: {
+            /** @enum {string} */
+            state: "idle" | "running" | "complete" | "failed";
+            /** Format: int64 */
+            indexedHeaders: number;
+            /** Format: int64 */
+            indexedBatches: number;
+            /** Format: int64 */
+            databaseBytes: number;
+            /** Format: int64 */
+            walBytes: number;
+            /** Format: int64 */
+            elapsedMs: number;
+            error?: string;
+        };
+        GroupIndexMatches: {
+            hasMore: boolean;
+            /** Format: int64 */
+            durationMs: number;
+            matches: {
+                number: string;
+                subject: string;
+                /** Format: date-time */
+                postedAt: string;
+                poster: string;
             }[];
         };
         GroupArchiveTimeline: {
@@ -1642,6 +1713,98 @@ export interface operations {
                     "application/json": components["schemas"]["HeaderArchiveInventory"];
                 };
             };
+        };
+    };
+    groupArchiveIndexStatus: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current local SQLite index and import status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startArchiveIndexImport: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description An import is already active. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    searchGroupArchiveIndex: {
+        parameters: {
+            query: {
+                group: string;
+                q: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 50 individual matching article rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexMatches"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
         };
     };
     groupArchiveTimeline: {

@@ -106,14 +106,16 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		return fmt.Errorf("listen on %s: %w", cfg.Server.Listen, err)
 	}
 	var archive *headerarchive.Pilot
+	var index *headerarchive.IndexPilot
 	if cfg.HeaderArchiveDir != "" {
 		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
+		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 	}
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
-			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive,
+			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive, HeaderIndex: index,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

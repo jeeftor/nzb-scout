@@ -24,6 +24,7 @@ type Options struct {
 	Config             *config.Config
 	ConfigEditor       *config.Editor
 	HeaderArchive      *headerarchive.Pilot
+	HeaderIndex        *headerarchive.IndexPilot
 	Providers          map[string]*nntp.Provider
 	BaseURL            string
 	TrustedUserHeaders []string

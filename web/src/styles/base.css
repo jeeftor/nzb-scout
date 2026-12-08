@@ -64,7 +64,9 @@ h1, .page-heading {
 h2, .section-heading { font-size: var(--t-lead); font-weight: 650; letter-spacing: -0.018em; }
 h3 { font-size: var(--t-base); font-weight: 600; }
 p { max-inline-size: 68ch; }
-code.env-var { color: var(--action); overflow-wrap: anywhere; }
+code.env-var, code.yaml-key { overflow-wrap: anywhere; }
+code.env-var { color: var(--action); }
+code.yaml-key { color: var(--timeline); }
 img, svg { max-inline-size: 100%; }
 img { display: block; }
 a { color: inherit; text-underline-offset: 0.2em; }
