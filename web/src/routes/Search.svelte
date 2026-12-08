@@ -28,7 +28,6 @@
   let header = $state('')
   let title = $state('')
   let password = $state('')
-  let showPassword = $state(false)
   let groups = $state<string[]>([])
   let groupDraft = $state('')
   let date = $state('')
@@ -577,13 +576,7 @@
       </label>
       <div class="query-fields">
         <label>Title <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
-        <div class="password-field">
-          <label for="search-password">Password</label>
-          <span>
-            <input id="search-password" type={showPassword ? 'text' : 'password'} bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" />
-            <button class="button-ghost" type="button" onclick={() => { showPassword = !showPassword }}>{showPassword ? 'Hide password' : 'Show password'}</button>
-          </span>
-        </div>
+        <label>Password <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
       <details class="query-options">
         <summary>More options</summary>
@@ -791,13 +784,11 @@
   .url-examples { display: grid; gap: .25rem; }
   .url-examples code { overflow-wrap: anywhere; }
   .header-slip { padding: clamp(1rem, 3vw, 1.75rem); }
-  .header-field, .query-fields label, .password-field { display: grid; gap: .375rem; min-width: 0; }
+  .header-field, .query-fields label { display: grid; gap: .375rem; min-width: 0; }
   .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
   .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
   .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
-  .password-field span { display: flex; gap: .5rem; }
-  .password-field button { flex-shrink: 0; }
   .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .query-options[open] { padding-block-end: .5rem; }
   .query-options[open] .query-fields { margin-block: .25rem .75rem; }

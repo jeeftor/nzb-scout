@@ -219,6 +219,7 @@ test('keyboard search queues a paused result and restores focus after closing th
   await open.press('Enter');
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
+  await expect(drawer.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
   await drawer.press('Escape');
   await expect(drawer).not.toBeVisible();
   await expect(open).toBeFocused();
@@ -271,7 +272,9 @@ test('Search shows URL examples that can prefill the form on a phone', async ({ 
   await page.goto(`${url}&auto=0`);
   await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Example Book');
-  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('sample');
+  const password = page.getByLabel('Password', { exact: true });
+  await expect(password).toHaveValue('sample');
+  await expect(password).toHaveAttribute('type', 'text');
   expect(searches).toEqual([]);
 });
 

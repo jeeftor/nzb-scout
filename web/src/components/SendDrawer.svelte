@@ -106,7 +106,7 @@
   <form onsubmit={submit}>
     <div class="drawer-fields">
       <label>Name <input bind:value={name} maxlength="512" /></label>
-      <label>Password <input type="password" bind:value={password} autocomplete="off" maxlength="512" /></label>
+      <label>Password <input type="text" bind:value={password} autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="512" /></label>
       <div class="drawer-options">
         <label>
           Category
