@@ -21,5 +21,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M15 | **Clear history** (api.md, ui.md). Permanently remove finished jobs after confirmation. | Verify cancellation, deletion across filters, kept SABnzbd downloads, and a retryable conflict while work is active. |
 | M16 | **Search URL examples** (ui.md). Show how to start or prefill a search from a URL. | Expand the examples on a phone and verify the header, optional fields, and review mode against the existing URL entry point. |
 | M17 | **Installable abook.link userscript** (ui.md, api.md). Configure the script from the running nzb-scout instance and open a prefilled Search form from an unlocked release. | Verify the installer destination, locked and unlocked states, optional passwords, author and title, and navigation between discussions with local fixtures. |
+| M18 | **Visible NZB passwords** (ui.md). Show archive passwords in Search and the SABnzbd send drawer. | Verify the typed or prefilled archive password is visible, can be edited, and still reaches the send action. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
