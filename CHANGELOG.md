@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.9
+
+- See one tick per year in the Headers retention timeline, with fewer labels on narrow screens.
+
 ## 0.11.8
 
 - See archive controls, progress, and coverage directly on Headers. Open Archive tools for sampling, index maintenance, and saved dates.
