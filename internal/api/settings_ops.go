@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"time"
@@ -135,7 +136,8 @@ func (h searchHandlers) configuredProvider(w http.ResponseWriter, name string) *
 }
 
 func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
-	provider := h.configuredProvider(w, r.PathValue("name"))
+	name := r.PathValue("name")
+	provider := h.configuredProvider(w, name)
 	if provider == nil {
 		return
 	}
@@ -149,17 +151,29 @@ func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	started := time.Now()
+	stage := "connection"
 	err := provider.Test(ctx)
 	result := search.EngineTest{OK: err == nil, LatencyMs: time.Since(started).Milliseconds()}
 	if err != nil {
 		result.Error = "Could not connect to or authenticate with the NNTP provider."
 	} else if input.Group != "" {
-		method, probeErr := provider.ProbeOverview(ctx, input.Group)
-		if probeErr != nil {
+		stage = "overview"
+		result.Overview, err = provider.ProbeOverview(ctx, input.Group)
+		if err != nil {
 			result.OverviewError = "Could not verify overview support for this group."
-		} else {
-			result.Overview = method
 		}
+	}
+	attrs := []slog.Attr{
+		slog.String("provider", name), slog.String("stage", stage),
+		slog.Int64("connectMs", result.LatencyMs), slog.Int64("durationMs", time.Since(started).Milliseconds()),
+	}
+	if err != nil {
+		h.logger.LogAttrs(ctx, slog.LevelWarn, "NNTP provider test failed", append(attrs, slog.Any("error", err))...)
+	} else {
+		if result.Overview != "" {
+			attrs = append(attrs, slog.String("overview", result.Overview))
+		}
+		h.logger.LogAttrs(ctx, slog.LevelInfo, "NNTP provider test passed", attrs...)
 	}
 	writeJSON(w, http.StatusOK, result)
 }
@@ -189,21 +203,32 @@ func (h searchHandlers) checkGroupCoverage(w http.ResponseWriter, r *http.Reques
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
+	started := time.Now()
 	coverage, err := provider.ProbeGroup(ctx, input.Group)
-	switch {
-	case errors.Is(err, nntp.ErrInvalidGroup):
+	if errors.Is(err, nntp.ErrInvalidGroup) {
 		h.failure(w, invalidQuery("Enter a valid newsgroup name."))
 		return
-	case errors.Is(err, nntp.ErrNoGroup):
-		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "group_not_found", Message: "This provider does not carry the newsgroup."})
-		return
+	}
+	attrs := []slog.Attr{
+		slog.String("provider", name), slog.String("group", input.Group),
+		slog.Int64("durationMs", time.Since(started).Milliseconds()),
+		slog.Int64("estimatedArticles", coverage.EstimatedArticles),
+	}
+	if method := provider.OverviewMode(); method != "" {
+		attrs = append(attrs, slog.String("overview", method))
 	}
 	if err != nil {
-		h.logger.WarnContext(ctx, "NNTP group coverage check failed", "provider", name, "group", input.Group, "error", err)
+		h.logger.LogAttrs(ctx, slog.LevelWarn, "NNTP group coverage check failed", append(attrs, slog.Any("error", err))...)
+		if errors.Is(err, nntp.ErrNoGroup) {
+			writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "group_not_found", Message: "This provider does not carry the newsgroup."})
+			return
+		}
 		if coverage.EstimatedArticles == 0 {
 			writeProblem(w, http.StatusBadGateway, &domain.Problem{Code: "provider_probe_failed", Message: "Could not read the newsgroup from the NNTP provider. Test its connection in Settings or check the server logs."})
 			return
 		}
+	} else {
+		h.logger.LogAttrs(ctx, slog.LevelInfo, "NNTP group coverage check passed", attrs...)
 	}
 	writeJSON(w, http.StatusOK, groupCoverageResponse{
 		EstimatedArticles: coverage.EstimatedArticles,
