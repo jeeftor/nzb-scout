@@ -53,10 +53,11 @@ type Progress struct {
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
 type RunOptions struct {
-	Positions int
-	Older     bool
-	All       bool
-	catchup   bool
+	Positions    int
+	Older        bool
+	All          bool
+	catchup      bool
+	onChunkSaved func(bounds)
 }
 
 // Validate ensures the run selects one kind of archive range.
@@ -206,6 +207,9 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 			count, size, err := publishChunk(ctx, dataset, header, session.Overview)
 			if err != nil {
 				return fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
+			}
+			if options.onChunkSaved != nil {
+				options.onChunkSaved(header.bounds)
 			}
 			progress.ScannedPositions += header.Last - header.First + 1
 			progress.FetchedHeaders += count

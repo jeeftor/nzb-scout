@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.10
+
+- Opt in to importing saved batches into the local SQLite header index automatically. Imports catch up after restart and continue during long archive runs.
+
 ## 0.9.9
 
 - Optionally limit NZBIndex and BinSearch to your selected newsgroups. Easynews and NZBKing are skipped while the limit is active.

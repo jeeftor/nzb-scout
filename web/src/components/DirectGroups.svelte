@@ -16,7 +16,7 @@
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archivedGroups = [], indexAvailable = false, onArchiveFinished,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archivedGroups = [], indexAvailable = false, autoIndex = false, onArchiveFinished,
   }: {
     id: string
     groups: string[]
@@ -27,6 +27,7 @@
     archiveAvailable?: boolean
     archivedGroups?: string[]
     indexAvailable?: boolean
+    autoIndex?: boolean
     onArchiveFinished?: () => void
     onChange: (groups: string[]) => void
   } = $props()
@@ -382,7 +383,7 @@
             </div>
           </details>
           {#if indexAvailable && provider}
-            <ArchiveIndex provider={provider.name} group={name} />
+            <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
           {/if}
           {#if archiveAvailable && provider && !providerProblem}
             <ArchiveTimeline

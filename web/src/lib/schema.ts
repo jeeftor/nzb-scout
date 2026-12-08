@@ -795,6 +795,8 @@ export interface components {
             /** Format: int64 */
             elapsedMs: number;
             error?: string;
+            /** @description Automatic imports paused after a failure. Successful manual import resumes them. */
+            automaticPaused?: boolean;
         };
         GroupIndexMatches: {
             hasMore: boolean;

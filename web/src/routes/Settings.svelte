@@ -54,7 +54,8 @@
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
   const archiveSchedulePath = 'header_archive_schedule'
-  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath]
+  const autoIndexPath = 'header_index_auto_import'
+  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath, autoIndexPath]
   const archiveScheduleLabels: Record<string, string> = {
     off: 'Off',
     '30m': 'Every 30 minutes',
@@ -76,6 +77,7 @@
     'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
     'engines.enabled': 'Make this engine available for new searches.',
     'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
+    [autoIndexPath]: 'Import completed batches into the local SQLite index. The index can use tens of gigabytes in the data directory. Applies after restart.',
     [archiveSchedulePath]: 'Save new article positions after the latest saved batch in each group. Archive a batch manually before enabling this schedule.',
     [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
     'engines.directsearch.provider': 'Choose an NNTP provider from Connections. The hostname identifies which server the name refers to.',
@@ -131,7 +133,7 @@
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
       let group = name === 'header_archive_dir' ? 'data_dir' : name
-      if (path === archiveSchedulePath) group = 'directsearch'
+      if (path === archiveSchedulePath || path === autoIndexPath) group = 'directsearch'
       if (name === 'engines' && item === 'directsearch') {
         group = directPrimary.includes(path) ? 'directsearch' : 'direct-tuning'
       }
@@ -231,6 +233,7 @@
     if (path === 'sabnzbd.url') return 'URL'
     if (path === 'data_dir') return 'Data directory'
     if (path === 'header_archive_dir') return 'Header archive directory'
+    if (path === autoIndexPath) return 'Automatically import saved headers'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
