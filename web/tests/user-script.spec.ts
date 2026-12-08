@@ -15,8 +15,14 @@ async function loadForum(page: Page, path: string, body: string) {
 }
 
 async function installFixture(page: Page, origin: string) {
-  const template = await readFile(new URL('../abook.user.js', import.meta.url), 'utf8');
-  await page.addScriptTag({ content: template.replace('"__NZB_SCOUT_ORIGIN__"', JSON.stringify(origin)) });
+  const [template, logo] = await Promise.all([
+    readFile(new URL('../abook.user.js', import.meta.url), 'utf8'),
+    readFile(new URL('../../assets/logo.svg', import.meta.url), 'base64'),
+  ]);
+  await page.addScriptTag({ content: template
+    .replace('"__NZB_SCOUT_ORIGIN__"', JSON.stringify(origin))
+    .replace('"__NZB_SCOUT_LOGO__"', JSON.stringify(`data:image/svg+xml;base64,${logo}`)),
+  });
 }
 
 test('userscript waits for manual thanks and opens prefilled Search', async ({ page, context, baseURL }) => {
@@ -32,9 +38,16 @@ test('userscript waits for manual thanks and opens prefilled Search', async ({ p
     await route.fulfill({ json: [] });
   });
   await loadForum(page, '/d/101-sample', `
-    <h1 class="DiscussionHero-title">The Example Book</h1>
-    <dl class="abook-rail-specs"><dt>Author</dt><dd>Sample Author</dd></dl>
+    <h1 class="DiscussionHero-title">Discussion title</h1>
+    <dl class="abook-rail-specs"><dt>Author</dt><dd>Discussion author</dd></dl>
     <article class="Post-body">
+      <table><tbody><tr><td class="abook-release-info">
+        <strong>General Information</strong><br>
+        ===================<br>
+        Title: <span>The Example Book</span><br>
+        Author: <span>Sample Author</span><br>
+        Read By: <span>Sample Narrator</span>
+      </td></tr></tbody></table>
       <div id="release" class="abook-gate abook-gate-locked"><button type="button">Say thanks</button></div>
     </article>
   `);
@@ -55,6 +68,10 @@ test('userscript waits for manual thanks and opens prefilled Search', async ({ p
   await expect(link).toHaveCount(0);
   await page.getByRole('button', { name: 'Say thanks' }).click();
   await expect(link).toHaveCount(1);
+  const icon = link.locator('img');
+  await expect(icon).toHaveAttribute('alt', '');
+  await expect(icon).toHaveJSProperty('complete', true);
+  expect(await icon.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
   const popup = page.waitForEvent('popup');
   await link.click();
@@ -68,6 +85,28 @@ test('userscript waits for manual thanks and opens prefilled Search', async ({ p
   expect(destination.searchParams.get('auto')).toBe('0');
   expect(destination.searchParams.has('send')).toBe(false);
   expect(searches).toEqual([]);
+});
+
+test('userscript reads General Information per post and fills in missing metadata', async ({ page }) => {
+  await loadForum(page, '/d/103-multiple-releases', `
+    <h1 class="DiscussionHero-title">Series Discussion</h1>
+    <dl class="abook-rail-specs"><dt>Author</dt><dd>Sidebar Author</dd></dl>
+    <article class="Post-body">
+      <p><strong>General Information</strong><br>Title: First Book</p>
+      <p><strong>Description</strong></p>
+      <p>Author: A character in the description.</p>
+      <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: FIRST FIXTURE</p></div></div>
+    </article>
+    <article class="Post-body">
+      <p>General Information<br>AUTHORS: Release Author, Other Author</p>
+      <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: SECOND FIXTURE</p></div></div>
+    </article>`);
+  await installFixture(page, fixtureOrigin);
+  const links = page.getByRole('link', { name: searchLink, exact: true });
+  await expect(links).toHaveCount(2);
+  const titles = await links.evaluateAll((elements) =>
+    elements.map((element) => new URL((element as HTMLAnchorElement).href).searchParams.get('title')));
+  expect(titles).toEqual(['Sidebar Author - First Book', 'Release Author, Other Author - Series Discussion']);
 });
 
 test('userscript handles discussion navigation and optional passwords', async ({ page }) => {

@@ -47,7 +47,7 @@ curl -fsS http://127.0.0.1:8080/version
 
 Open `http://127.0.0.1:8080/` to use nzb-scout. Configuration and NZBs persist in Docker named volumes. The example binds to loopback. Set `NZBSCOUT_IMAGE` in `.env` to use a milestone candidate instead of the default `latest` image. Optional Easynews and direct NNTP settings are listed in [the container spec](spec/container.md#example-deployment-composeexampleyaml).
 
-To open releases from abook.link, install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The generated script uses the server address shown on that page. After you click **Say thanks** on a release, use **Search in nzb-scout** to open a prefilled form.
+To open releases from abook.link, install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The generated script uses the server address shown on that page for searches and update checks. After you click **Say thanks** on a release, use **Search in nzb-scout** to open a prefilled form.
 
 ### Set up connections
 

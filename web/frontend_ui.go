@@ -5,6 +5,7 @@ package web
 import (
 	"bytes"
 	"embed"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"html"
@@ -13,6 +14,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/jeeftor/nzb-scout/assets"
 )
 
 //go:embed dist
@@ -39,8 +42,10 @@ func Frontend(baseURL string) (http.Handler, error) {
 		return nil, errors.New("embedded frontend is missing its auto-send marker")
 	}
 	sameOriginIndex := bytes.Replace(index, []byte(autoSendOff), []byte(autoSendOn), 1)
-	assets := http.FileServerFS(dist)
+	staticFiles := http.FileServerFS(dist)
 	publicURL, _ := url.Parse(baseURL)
+	logoURL, _ := json.Marshal("data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(assets.LogoSVG)))
+	scriptWithLogo := bytes.Replace(abookScript, []byte(`"__NZB_SCOUT_LOGO__"`), logoURL, 1)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
@@ -49,8 +54,10 @@ func Frontend(baseURL string) (http.Handler, error) {
 			return
 		}
 		if r.URL.Path == abookScriptPath {
-			origin, _ := json.Marshal(frontendOrigin(publicURL, r))
-			script := bytes.Replace(abookScript, []byte(`"__NZB_SCOUT_ORIGIN__"`), origin, 1)
+			origin := frontendOrigin(publicURL, r)
+			originJSON, _ := json.Marshal(origin)
+			script := bytes.Replace(scriptWithLogo, []byte(`"__NZB_SCOUT_ORIGIN__"`), originJSON, 1)
+			script = bytes.ReplaceAll(script, []byte("__NZB_SCOUT_SCRIPT_URL__"), []byte(origin+abookScriptPath))
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
@@ -76,7 +83,7 @@ func Frontend(baseURL string) (http.Handler, error) {
 		if strings.HasPrefix(r.URL.Path, "/assets/") {
 			asset, err := fs.Stat(dist, strings.TrimPrefix(r.URL.Path, "/"))
 			if err == nil && asset.Mode().IsRegular() {
-				assets.ServeHTTP(w, r)
+				staticFiles.ServeHTTP(w, r)
 				return
 			}
 		}

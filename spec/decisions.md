@@ -30,3 +30,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 24 | 2026-12-07 | Serve a configured userscript from the User Script tab | The user unlocks a release through the forum. A link uses the existing Search entry point for review with the destination preconfigured by the app. |
 | 25 | 2026-12-07 | Put browser search URL examples next to the Search form | Users can see supported fields and how to prefill a search using the existing URL entry point. |
 | 26 | 2026-12-07 | Use visible inputs for NZB archive passwords | Users can check the unpacking password before searching or sending to SABnzbd. Connection and setup credentials continue to use secret fields. |
+| 27 | 2026-12-07 | Prefer labeled metadata from the release post and use the install endpoint for userscript updates | A release can use a different title or author from the discussion heading. The userscript manager can check the same nzb-scout server for new versions. |

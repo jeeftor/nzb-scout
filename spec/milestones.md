@@ -23,5 +23,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M17 | **Installable abook.link userscript** (ui.md, api.md). Configure the script from the running nzb-scout instance and open a prefilled Search form from an unlocked release. | Verify the installer destination, locked and unlocked states, optional passwords, author and title, and navigation between discussions with local fixtures. |
 | M18 | **Visible NZB passwords** (ui.md). Show archive passwords in Search and the SABnzbd send drawer. | Verify the typed or prefilled archive password is visible, can be edited, and still reaches the send action. |
 | M19 | **Radar logo animation** (ui.md). Rotate the radar sweep on hover or keyboard focus. | Verify one rotation with motion enabled and a still logo with reduced motion. |
+| M20 | **Userscript release metadata** (ui.md, api.md). Prefer the post's title and author, show the radar icon, and advertise updates from the same server. | Verify post metadata takes precedence, incomplete metadata falls back, and the installer supplies the logo and versioned update information. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
