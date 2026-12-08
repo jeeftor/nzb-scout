@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EngineBadges from '../components/EngineBadges.svelte'
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { request } from '../lib/api'
@@ -10,9 +11,6 @@
   type Page = components['schemas']['HistoryPage']
   type HistoryItem = Page['items'][number]
 
-  const labels: Record<string, string> = {
-    easynews: 'Easynews', nzbindex: 'NZBIndex', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
-  }
   const outcomeLabels = {
     running: 'Searching', cancelled: 'Cancelled', failed: 'Failed', done: 'Nothing found',
   }
@@ -242,11 +240,7 @@
             </td>
             <td class="history-outcome" role="cell">
               {#if engines.length}
-                <ul class="engine-badges" role="list" aria-label="Engines that found results">
-                  {#each engines as engine (engine)}
-                    <li class="outcome-badge" data-engine={engine}>{Object.hasOwn(labels, engine) ? labels[engine] : engine}</li>
-                  {/each}
-                </ul>
+                <EngineBadges {engines} label="Engines that found results" />
               {:else}
                 <span class="outcome-badge" data-outcome={job.status}>{outcomeLabels[job.status]}</span>
               {/if}
@@ -330,26 +324,6 @@
   .history-header { margin-block-start: 4px; font-size: var(--t-small); }
   .history-date time { display: block; }
   .history-sends { color: var(--lichen); }
-  .engine-badges { display: flex; flex-wrap: wrap; gap: .25rem; list-style: none; margin: 0; padding: 0; }
-  .outcome-badge {
-    --outcome-color: var(--lichen);
-    display: inline-flex;
-    align-items: center;
-    gap: .375rem;
-    padding: .2rem .5rem;
-    border: 1px solid color-mix(in oklch, var(--outcome-color) 32%, var(--line));
-    border-radius: 999px;
-    background: color-mix(in oklch, var(--outcome-color) 12%, var(--petrol-raised));
-    color: var(--outcome-color);
-    font-size: var(--t-small);
-    font-weight: 650;
-  }
-  .outcome-badge::before { flex: none; inline-size: .375rem; block-size: .375rem; border-radius: 50%; background: currentColor; content: ''; }
-  .outcome-badge[data-engine='binsearch'] { --outcome-color: var(--sodium-text); }
-  .outcome-badge[data-engine='directsearch'] { --outcome-color: var(--timeline); }
-  .outcome-badge[data-engine='easynews'] { --outcome-color: light-dark(#16664c, var(--verdigris)); }
-  .outcome-badge[data-engine='nzbindex'] { --outcome-color: var(--action); }
-  .outcome-badge[data-engine='nzbking'] { --outcome-color: light-dark(#8a4477, #ed9fce); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
   .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
   .outcome-badge[data-outcome='failed'] { --outcome-color: light-dark(#b4232d, #ff99a2); }
@@ -371,8 +345,7 @@
     .history-search, .history-sends, .history-actions { grid-column: 1 / -1; }
     .history-search { margin-block-end: 4px; }
     .history-date { font-size: var(--t-small); }
-    .history-outcome { justify-self: end; }
-    .engine-badges { justify-content: flex-end; }
+    .history-outcome { --engine-badges-align: flex-end; justify-self: end; }
     .history-actions { margin-block-start: 4px; }
   }
   @media (max-width: 639px) {

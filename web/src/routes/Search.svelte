@@ -1,9 +1,11 @@
 <script lang="ts">
+  import EngineBadges from '../components/EngineBadges.svelte'
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
   import SearchSweep from '../components/SearchSweep.svelte'
   import { post, request } from '../lib/api'
+  import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -20,9 +22,6 @@
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
 
-  const engineNames: Record<string, string> = {
-    nzbindex: 'NZBIndex', easynews: 'Easynews', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
-  }
   const statusNames: Record<string, string> = {
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
@@ -734,7 +733,7 @@
                     syncURL()
                   }}
                 />
-                {engineNames[engine.name] || engine.name}
+                {engineName(engine.name)}
               </label>
             {/each}
           </fieldset>
@@ -816,7 +815,7 @@
           <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
           <div class="results-tools">
             {#if filter && shown.length}
-              <button type="button" class="button-ghost" aria-label={`Clear ${engineNames[filter] || filter} filter`} onclick={() => { filter = '' }}>{engineNames[filter] || filter} ×</button>
+              <button type="button" class="button-ghost" aria-label={`Clear ${engineName(filter)} filter`} onclick={() => { filter = '' }}>{engineName(filter)} ×</button>
             {/if}
             <label>Sort
               <select bind:value={sort}>
@@ -844,6 +843,12 @@
                     <button class="result-subject mono" type="button" aria-expanded={expanded === result.id} onclick={() => toggleResult(result.id)}>
                       {parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}
                     </button>
+                    {#if result.engines.length}
+                      <div class="result-sources">
+                        <EngineBadges engines={result.engines} label="Engines that found this result" />
+                        {#if result.engines.length > 1}<p class="merged-result muted">Combined using matching message IDs</p>{/if}
+                      </div>
+                    {/if}
                     <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}{result.complete === undefined ? '' : `, ${result.complete}% complete`}</p>
                   </td>
                   <td class="desktop-result-meta">{size(result.size)}</td>
@@ -874,7 +879,6 @@
                       <div>
                         <span>{result.poster || 'Poster unavailable'}</span>
                         {#if result.groups?.length}<span class="mono">{result.groups.join(', ')}</span>{/if}
-                        <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
                         {#if !sabConfigured}
                           <button type="button" class="button-ghost" onclick={() => saveResult(result.id, true)}>Download with password in filename</button>
                         {/if}
@@ -1010,6 +1014,8 @@
   .result-table .desktop-result-meta { white-space: nowrap; }
   .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
   .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
+  .result-sources { margin-block-end: .25rem; }
+  .merged-result { margin: .25rem 0 0; font-size: var(--t-small); }
   .result-details { background: var(--surface-subtle); }
   .result-details div { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .875rem; overflow-wrap: anywhere; }
   .result-check { margin-block-start: .5rem; }

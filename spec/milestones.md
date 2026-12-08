@@ -52,4 +52,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M42 | **Retention timeline on Headers** (header-archive-pilot.md). Show saved positions and gaps within provider retention, and load diagnostics on arrival. | Verify retained coverage, sparse ranges, optional monthly counts, automatic reads, and phone-width layout. |
 
+| M43 | **Engine sources in Search** (ui.md). Show engine badges under each result and bundle available timeline favicons. | Verify per-result badges, merged sources, local icons, and both themes at phone width. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

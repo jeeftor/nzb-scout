@@ -228,6 +228,67 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
 }
 
 for (const colorScheme of ['dark', 'light'] as const) {
+  test(`Search shows each result source before and after a merge in ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mockAPI(page);
+    const duplicate = { ...job.results[0], id: resultId + '2', engines: ['easynews'], subject: 'Duplicate EXAMPLE123' };
+    const canonical = { ...job.results[0], engines: ['nzbindex', 'easynews'] };
+    const initial = { ...job, results: [job.results[0], duplicate] };
+    let merged = false;
+    let loadedInitial = false;
+    await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
+      // Require the results event to update the row even if the refresh fails.
+      if (loadedInitial) return route.fulfill({ status: 404 });
+      loadedInitial = true;
+      return route.fulfill({ json: initial });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'retry: 100\n' + (merged
+        ? `event: results\ndata: ${JSON.stringify({ results: [canonical] })}\n\n`
+        : `event: snapshot\ndata: ${JSON.stringify(initial)}\n\n`),
+    }));
+    await page.route(`**/api/v1/results/${resultId}/check`, (route) => {
+      if (route.request().method() === 'POST') {
+        merged = true;
+        return route.fulfill({ status: 202, json: { checkId: 'merged-check' } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto(`/jobs/${jobId}`);
+    const results = page.getByRole('region', { name: 'Search results' });
+    const row = (subject: string) => results.locator('tbody tr').filter({
+      has: page.getByRole('button', { name: subject, exact: true }),
+    });
+    const first = row('Example Audiobook EXAMPLE123');
+    const second = row('Duplicate EXAMPLE123');
+    const sources = (resultRow: ReturnType<typeof row>) => resultRow.getByRole('list', {
+      name: 'Engines that found this result',
+    }).getByRole('listitem');
+    await expect(sources(first)).toHaveText(['NZBIndex']);
+    await expect(sources(second)).toHaveText(['Easynews']);
+    await expect(first.getByText('Combined using matching message IDs')).toHaveCount(0);
+    await first.getByRole('button', { name: 'Check availability', exact: true }).click();
+    await expect(sources(first)).toHaveText(['NZBIndex', 'Easynews']);
+    await expect(second).toHaveCount(0);
+    await expect(first.getByText('Combined using matching message IDs')).toBeVisible();
+    const colors = await sources(first).evaluateAll((items) => items.map((item) => getComputedStyle(item).color));
+    expect(new Set(colors).size).toBe(2);
+    await page.getByText('Search engines', { exact: true }).click();
+    const activity = page.getByRole('region', { name: 'Search engine activity' });
+    await expect(activity.getByRole('button', { name: /NZBIndex.*found/i })).toBeVisible();
+    await expect(activity.locator('img')).toHaveCount(2);
+    await expect.poll(() => activity.locator('img').evaluateAll((images) => images.every((node) =>
+      node instanceof HTMLImageElement && node.alt === '' && node.naturalWidth > 0
+      && new URL(node.src).origin === window.location.origin,
+    ))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await checkAccessibility(page);
+  });
+}
+
+for (const colorScheme of ['dark', 'light'] as const) {
   test(`History shows every result engine and distinct failure status in ${colorScheme} theme`, async ({ page }) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 320, height: 844 });
