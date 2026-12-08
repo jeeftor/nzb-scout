@@ -3,7 +3,7 @@
 ## Image
 A multi-stage `Dockerfile`:
 1. **web:** `node:22-alpine` runs `npm ci && npm run build`, producing `web/dist`.
-2. **build:** `golang:1.25-alpine` runs `CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X …version/commit/date"`.
+2. **build:** a patched Go 1.26 Alpine image cross-compiles the static binary and collects the runtime license notices.
    - The binary imports `time/tzdata`, so `TZ` works without zoneinfo files.
 3. **final:** `FROM scratch` with:
    - `/nzb-scout` (the binary)

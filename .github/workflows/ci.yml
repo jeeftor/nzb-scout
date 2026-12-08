@@ -21,7 +21,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
-          go-version: '1.25.x'
+          go-version: '1.26.11'
           cache-dependency-path: go.sum
       - name: Vet and test Go
         run: make lint test
@@ -64,6 +64,37 @@ jobs:
             BUILD_DATE=${{ steps.metadata.outputs.date }}
           cache-from: type=gha,scope=nzb-scout-ci
           cache-to: type=gha,mode=max,scope=nzb-scout-ci
+      - name: Export the arm64 image filesystem
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          outputs: type=local,dest=${{ runner.temp }}/nzb-scout-arm64
+          build-args: |
+            VERSION=dev
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          cache-from: |
+            type=gha,scope=nzb-scout-ci
+            type=gha,scope=nzb-scout-ci-arm64
+          cache-to: type=gha,mode=max,scope=nzb-scout-ci-arm64
+      - name: Scan both image binaries and check runtime notices
+        run: |
+          GOBIN="$RUNNER_TEMP/nzb-scout-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          image_id=$(docker create "$IMAGE")
+          trap 'docker rm "$image_id" >/dev/null' EXIT
+          docker cp "$image_id:/nzb-scout" "$RUNNER_TEMP/nzb-scout-amd64"
+          docker cp "$image_id:/licenses" "$RUNNER_TEMP/nzb-scout-amd64-licenses"
+          for notices in "$RUNNER_TEMP/nzb-scout-amd64-licenses" "$RUNNER_TEMP/nzb-scout-arm64/licenses"; do
+            test -s "$notices/go-toolchain/LICENSE"
+            test -s "$notices/go/github.com/PuerkitoBio/goquery/LICENSE"
+            test -s "$notices/go/modernc.org/libc/LICENSE-3RD-PARTY.md"
+            test -s "$notices/web/bundled-dependencies.md"
+            test -s "$notices/web/archivo-OFL.txt"
+            test -s "$notices/web/martian-mono-OFL.txt"
+          done
+          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-amd64"
+          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-arm64/nzb-scout"
       - name: Check the read-only container
         run: sh scripts/container-smoke.sh "$IMAGE"
       - name: Check the example Compose deployment

@@ -4,7 +4,8 @@
 - Run on pull requests and as a prerequisite for publishing a pushed commit.
 - **M1:** run `go vet`, `go test -race ./...`, and build the image. Run it read-only as an arbitrary UID with writable config and data mounts. Check `/healthz` and the image size.
 - **Build caches:** cache Go modules through GitHub Actions and use BuildKit's GitHub Actions cache for the CI Docker build, including intermediate layers. Load the built image and smoke-test that image.
-- **With the API:** lint `api/openapi.yaml` and validate HTTP handler contracts. Add `golangci-lint` and `govulncheck` as the service grows.
+- **With the API:** validate HTTP handler contracts against `api/openapi.yaml`.
+- **Runtime security and notices:** build with a supported, patched Go toolchain. Scan the Docker build's Linux amd64 and arm64 binaries with `govulncheck` before publishing. The image includes dependency license notices under `/licenses` alongside the project license and upstream notice.
 - **With the web UI:** run `npm ci`, `npm run check` (svelte-check), `npm audit --omit=dev`, and Playwright + axe in both themes. Check that generated `web/src/lib/schema.ts` matches the committed OpenAPI spec. Build the UI and verify the embedded Go handler.
 
 ## Release (`.github/workflows/release.yml`)

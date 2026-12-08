@@ -8,7 +8,7 @@ COPY assets/ /src/assets/
 COPY api/openapi.yaml /src/api/openapi.yaml
 RUN npm run generate && npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
@@ -27,6 +27,7 @@ RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -tags ui -trimpath -ldflags "
     -X github.com/jeeftor/nzb-scout/internal/cli.commit=${COMMIT} \
     -X github.com/jeeftor/nzb-scout/internal/cli.buildDate=${BUILD_DATE}" \
     -o /out/nzb-scout .
+RUN GOOS=${TARGETOS} GOARCH=${TARGETARCH} sh scripts/runtime-licenses.sh /out/licenses
 # Docker copies these directory permissions into fresh named volumes.
 RUN mkdir -p /out/volume-seed/config /out/volume-seed/data \
     && chmod 0700 /out/volume-seed/config /out/volume-seed/data
@@ -40,6 +41,7 @@ LABEL org.opencontainers.image.source="https://github.com/jeeftor/nzb-scout" \
       org.opencontainers.image.licenses="MIT"
 
 COPY --from=build /out/nzb-scout /nzb-scout
+COPY --from=build /out/licenses /licenses
 COPY --from=build /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 COPY LICENSE NOTICE /
 COPY --from=build --chown=65532:65532 /out/volume-seed/ /

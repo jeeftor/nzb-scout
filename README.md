@@ -96,7 +96,7 @@ curl --get 'http://127.0.0.1:8080/api/v1/search' \
 
 ## Build locally
 
-Use Go 1.25, Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
+Use Go 1.26.11 or a newer supported release, Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
 
 ```sh
 bin/nzb-scout config example
@@ -115,3 +115,5 @@ If a result fails to download or check, turn off **Stop at first hit** under **M
 ## License and credits
 
 nzb-scout is released under the [MIT License](LICENSE). The search adapters and SABnzbd handoff draw on [nzb-monkey-go](https://github.com/Tensai75/nzb-monkey-go) by Tensai75. Direct search reuses its NZB and yEnc subject parsing libraries. See [NOTICE](NOTICE) for the upstream copyright and license.
+
+The published image includes license texts and notices for its Go toolchain and bundled dependencies under `/licenses`.
