@@ -60,7 +60,8 @@ func TestStartupLogsBuildBeforeApplyingFilter(t *testing.T) {
 				Message string `json:"msg"`
 				api.VersionInfo
 			}
-			if err := json.Unmarshal([]byte(first), &startup); err != nil || startup.Message != "Starting nzb-scout" || startup.VersionInfo != served {
+			if err := json.Unmarshal([]byte(first), &startup); err != nil ||
+				startup.Message != "VERSION "+served.Version+" | Starting nzb-scout" || startup.VersionInfo != served {
 				t.Fatalf("first log did not match /version: %s (%v)", first, err)
 			}
 			if strings.Contains(remaining, "info fixture") != (level <= slog.LevelInfo) || !strings.Contains(remaining, "error fixture") {
@@ -70,7 +71,8 @@ func TestStartupLogsBuildBeforeApplyingFilter(t *testing.T) {
 	}
 	var text bytes.Buffer
 	newServeLogger(&text, "text", slog.LevelError)
-	if !strings.Contains(text.String(), "version="+served.Version) || !strings.Contains(text.String(), "commit="+served.Commit) {
+	if !strings.Contains(text.String(), "VERSION "+served.Version+" | Starting nzb-scout") ||
+		!strings.Contains(text.String(), "version="+served.Version) || !strings.Contains(text.String(), "commit="+served.Commit) {
 		t.Fatal("text startup log did not include the build version")
 	}
 }
