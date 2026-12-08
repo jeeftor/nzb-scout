@@ -92,4 +92,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M62 | **Direct search progress** (ui.md, header-index-pilot.md). Show how many indexed headers are in scope for an archive search and a distinct live scan percentage. | Verify archive and live indicators, late subscribers, reduced motion, and terminal results. |
 
+| M63 | **Saved header calendar** (header-archive-pilot.md). Align year labels with the actual posting months. | Verify the calendar matches monthly counts even when article positions and dates diverge. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

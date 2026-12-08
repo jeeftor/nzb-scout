@@ -4,11 +4,9 @@
 
   type Timeline = components['schemas']['GroupArchiveTimeline']
 
-  let { provider, group, hasSavedBatches, active, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
+  let { provider, group, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
     provider: string
     group: string
-    hasSavedBatches: boolean
-    active: boolean
     oldestObservedAt?: string
     newestObservedAt?: string
     refreshToken?: number
@@ -26,6 +24,7 @@
   let error = $state('')
   let timeline = $state<Timeline>()
   let activePath = ''
+  let calendarWidth = $state(0)
 
   const archiveRequest = $derived({
     path: '/api/v1/providers/' + encodeURIComponent(provider) + '/groups/archive/dates?' + new URLSearchParams({ group }),
@@ -46,28 +45,22 @@
     return Array.from({ length: last - first + 1 }, (_, index) => last - index)
   })
 
+  const labelEvery = $derived(Math.max(1, Math.ceil(years.length * 42 / Math.max(42, calendarWidth))))
+
   $effect(() => {
-    if (!hasSavedBatches) {
-      timeline = undefined
-      pending = false
-      error = ''
-      return
-    }
-    if (!active) {
-      opened = false
+    if (!opened) {
       pending = false
       return
     }
     const { path } = archiveRequest
-    const loadAll = opened
     const controller = new AbortController()
     queueMicrotask(() => {
-      if (!controller.signal.aborted) void load(path, loadAll, controller.signal)
+      if (!controller.signal.aborted) void load(path, controller.signal)
     })
     return () => controller.abort()
   })
 
-  async function load(path: string, loadAll: boolean, signal: AbortSignal) {
+  async function load(path: string, signal: AbortSignal) {
     if (activePath !== path) {
       activePath = path
       timeline = undefined
@@ -80,7 +73,7 @@
         const result = await request<Timeline>(path, { signal })
         if (signal.aborted) return
         timeline = result
-        if (!loadAll || result.indexedChunks >= result.totalChunks) return
+        if (result.indexedChunks >= result.totalChunks) return
         if (result.indexedChunks <= previousIndexed) {
           error = 'The timeline stopped updating. Refresh saved dates to continue.'
           return
@@ -111,7 +104,7 @@
 <section class="archive-timeline" aria-label="Saved header dates">
   <strong>Saved dates</strong>
 
-  {#if pending || error}
+  {#if opened && (pending || error)}
     <p class="muted timeline-note" role="status">
       {#if error}{error}
       {:else if timeline}Reading saved dates · {number.format(timeline.indexedChunks)} of {number.format(timeline.totalChunks)} batches
@@ -119,9 +112,7 @@
     </p>
   {/if}
 
-  {#if !hasSavedBatches}
-    <p class="muted timeline-note">No saved batches yet.</p>
-  {:else if timeline}
+  {#if opened && timeline}
     {#if !pending && timeline.indexedChunks < timeline.totalChunks}
       <p class="muted timeline-note">Dates from {number.format(timeline.indexedChunks)} of {number.format(timeline.totalChunks)} batches.</p>
     {/if}
@@ -134,47 +125,62 @@
       <p class="muted timeline-note">No saved headers with dates yet.</p>
     {/if}
   {/if}
-  {#if hasSavedBatches}
-    <div class="timeline-heading">
-      <button type="button" class="button-ghost" aria-expanded={opened} onclick={() => { opened = !opened }}>
-        {opened ? 'Hide monthly counts' : 'Show monthly counts'}
-      </button>
-      {#if opened}
-        <p class="muted timeline-note">Months count saved headers in UTC. A month can be partially archived.</p>
-        <button type="button" class="button-ghost" disabled={pending} onclick={() => { attempt++ }}>Refresh saved dates</button>
-      {/if}
+  <div class="timeline-heading">
+    <button type="button" class="button-ghost" aria-expanded={opened} onclick={() => { opened = !opened }}>
+      {opened ? 'Hide monthly counts' : 'Show monthly counts'}
+    </button>
+    {#if opened}
+      <p class="muted timeline-note">Highlights show months with saved headers in UTC. A month can be partially archived.</p>
+      <button type="button" class="button-ghost" disabled={pending} onclick={() => { attempt++ }}>Refresh saved dates</button>
+    {/if}
+  </div>
+  {#if opened && years.length && timeline?.months.length}
+    <div class="calendar" bind:clientWidth={calendarWidth} aria-hidden="true">
+      {#each years as year, index (year)}
+        {@const last = years.length - 1}
+        <div class="calendar-year">
+          <span class="year-label" class:first={index === 0} class:last={index === last}>
+            {#if index === 0 || index === last || (index % labelEvery === 0 && last - index >= labelEvery)}{year}{/if}
+          </span>
+          <div class="calendar-months">
+            {#each monthLabels as _, monthIndex}
+              {@const month = 11 - monthIndex}
+              {@const count = monthCounts.get(monthKey(year, month)) ?? 0}
+              <span class="calendar-month" class:saved={count > 0} title={monthDescription(year, month, count)}></span>
+            {/each}
+          </div>
+        </div>
+      {/each}
     </div>
-    {#if opened && years.length && timeline?.months.length}
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
-      <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
-        <table aria-label="Saved headers by month">
-          <thead>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
+    <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
+      <table aria-label="Saved headers by month">
+        <thead>
+          <tr>
+            <th scope="col">Year</th>
+            {#each monthLabels as month}
+              <th scope="col">{month}</th>
+            {/each}
+          </tr>
+        </thead>
+        <tbody>
+          {#each years as year (year)}
             <tr>
-              <th scope="col">Year</th>
-              {#each monthLabels as month}
-                <th scope="col">{month}</th>
+              <th scope="row">{year}</th>
+              {#each monthLabels as _, index}
+                {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
+                {@const label = monthDescription(year, index, count)}
+                <td aria-label={label} title={label}>
+                  <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
+                    {count > 0 ? number.format(count) : '—'}
+                  </span>
+                </td>
               {/each}
             </tr>
-          </thead>
-          <tbody>
-            {#each years as year (year)}
-              <tr>
-                <th scope="row">{year}</th>
-                {#each monthLabels as _, index}
-                  {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
-                  {@const label = monthDescription(year, index, count)}
-                  <td aria-label={label} title={label}>
-                    <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
-                      {count > 0 ? number.format(count) : '—'}
-                    </span>
-                  </td>
-                {/each}
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {/if}
 </section>
 
@@ -208,6 +214,47 @@
 
   .saved-bounds dt { color: var(--lichen); }
   .saved-bounds dd { margin: 0; font-weight: 650; }
+
+  .calendar {
+    display: flex;
+    color: var(--lichen);
+    font-size: var(--t-small);
+  }
+
+  .calendar-year {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+
+  .year-label {
+    position: relative;
+    display: block;
+    block-size: 1.4rem;
+    text-align: center;
+  }
+
+  .year-label.first { text-align: start; }
+  .year-label.last { text-align: end; }
+  .year-label::after {
+    content: '';
+    position: absolute;
+    inset-block-end: .15rem;
+    inset-inline-start: 50%;
+    block-size: .3rem;
+    border-inline-start: 1px solid var(--control-line);
+  }
+
+  .calendar-months {
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    block-size: .75rem;
+    border-block: 1px solid var(--control-line);
+    border-inline-start: 1px solid var(--control-line);
+    background: var(--petrol-raised);
+  }
+
+  .calendar-year:last-child .calendar-months { border-inline-end: 1px solid var(--control-line); }
+  .calendar-month.saved { background: var(--timeline); }
 
   .month-scroll {
     overflow: auto;
