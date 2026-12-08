@@ -25,5 +25,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M19 | **Radar logo animation** (ui.md). Rotate the radar sweep on hover or keyboard focus. | Verify one rotation with motion enabled and a still logo with reduced motion. |
 | M20 | **Userscript release metadata** (ui.md, api.md). Prefer the post's title and author, show the radar icon, and advertise updates from the same server. | Verify post metadata takes precedence, incomplete metadata falls back, and the installer supplies the logo and versioned update information. |
 | M21 | **Public release hardening** (security.md, release.md). Use a supported, patched Go toolchain, update affected runtime dependencies, and ship runtime license notices. | Gate publication on vulnerability scans of both Linux image binaries. Verify runtime notices are present and the quick start keeps the service on loopback. |
+| M22 | **Start searches from abook.link** (ui.md, api.md). Put the userscript action under the release's search string and start the search on click. | Verify the button layout and a single search request carrying the header, title and optional password. |
 
 Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

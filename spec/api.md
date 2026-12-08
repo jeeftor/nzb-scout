@@ -3,7 +3,7 @@
 ## Query-string entry points
 These are first-class features: links built by hand, by bookmarklets or by scripts must keep working across versions.
 
-Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=0` with an optional title and NZB password. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
+Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=1` with an optional title and NZB password. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
 
 | URL | Behaviour |
 |---|---|

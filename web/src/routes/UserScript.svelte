@@ -18,7 +18,7 @@
     <dd><code>{destination}</code></dd>
   </dl>
   <a class="button-action" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
-  <p>On abook.link, click <strong>Say thanks</strong> on a release, then click <strong>Search in nzb-scout</strong>. Review the prefilled details before starting the search.</p>
+  <p>On abook.link, click <strong>Say thanks</strong> on a release, then click <strong>Search in nzb-scout</strong> under its search string to start a search in a new tab.</p>
   <a href="/search">Open Search</a>
 </section>
 

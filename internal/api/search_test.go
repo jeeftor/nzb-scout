@@ -24,10 +24,11 @@ import (
 )
 
 type fixtureIndex struct {
-	name    string
-	gate    <-chan struct{}
-	results []domain.Result
-	calls   atomic.Int32
+	name               string
+	gate               <-chan struct{}
+	results            []domain.Result
+	calls              atomic.Int32
+	legacyBinSearchNZB bool
 }
 
 func (f *fixtureIndex) Name() string {
@@ -53,8 +54,15 @@ func (f *fixtureIndex) FetchNZB(_ context.Context, result domain.Result) ([]byte
 	if result.Ref == "bad" {
 		return []byte(`<html>broken result</html>`), nil
 	}
-	return []byte(`<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"><head><meta type="password">source-password</meta></head>` +
-		`<file poster="fixture" date="1700000000" subject="&quot;fixture.rar&quot; yEnc (1/1)"><groups>` +
+	prefix := `<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">`
+	subject := "fixture.rar"
+	if f.legacyBinSearchNZB {
+		prefix = `<?xml version="1.0" encoding="iso-8859-1" ?>` +
+			`<nzb xmlns="https://www.newzbin.com/DTD/2003/nzb">`
+		subject = "caf\xe9.rar"
+	}
+	return []byte(prefix + `<head><meta type="password">source-password</meta></head>` +
+		`<file poster="fixture" date="1700000000" subject="&quot;` + subject + `&quot; yEnc (1/1)"><groups>` +
 		`<group>alt.binaries.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file></nzb>`), nil
 }
 
@@ -275,5 +283,42 @@ func TestSearchSendsOnlyOnExplicitAuthorizedRequest(t *testing.T) {
 	if err := json.Unmarshal(attempt.Body.Bytes(), &response); err != nil || attempt.Code != http.StatusBadGateway ||
 		response.Job == nil || response.Job.Send == nil || response.Job.Send.Status != "unknown" || uploads.Load() != 1 {
 		t.Fatalf("ambiguous upload result %d: %s", attempt.Code, attempt.Body)
+	}
+}
+
+func TestManualSendNormalizesBinSearchNZB(t *testing.T) {
+	index := &fixtureIndex{
+		name: "binsearch", legacyBinSearchNZB: true,
+		results: []domain.Result{{Ref: "good", Subject: "fixture"}},
+	}
+	var uploads atomic.Int32
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, r *http.Request) {
+		uploads.Add(1)
+		upload, _, err := r.FormFile("name")
+		if err != nil {
+			t.Error(err)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		defer upload.Close()
+		data, err := io.ReadAll(upload)
+		if err != nil || !strings.Contains(string(data), `xmlns="http://www.newzbin.com/DTD/2003/nzb"`) ||
+			!strings.Contains(string(data), "café.rar") || !strings.Contains(string(data), "fixture@example.test") {
+			t.Error("SABnzbd did not receive the normalized descriptor and its segments")
+		}
+		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["fixture_binsearch"]}`)
+	})
+	started := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"fixture"}`)
+	if started.Code != http.StatusCreated {
+		t.Fatalf("job creation returned %d: %s", started.Code, started.Body)
+	}
+	job := pollJob(t, handler, started.Header().Get("Location"))
+	if job.Hit == nil {
+		t.Fatal("search did not return the BinSearch result")
+	}
+	resultPath := "/api/v1/results/" + job.Hit.ResultID
+	send := requestAPI(handler, http.MethodPost, resultPath+"/send", "")
+	if send.Code != http.StatusOK || !strings.Contains(send.Body.String(), "fixture_binsearch") || uploads.Load() != 1 {
+		t.Fatalf("send returned %d and made %d uploads: %s", send.Code, uploads.Load(), send.Body)
 	}
 }

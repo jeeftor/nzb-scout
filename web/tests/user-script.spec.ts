@@ -25,16 +25,33 @@ async function installFixture(page: Page, origin: string) {
   });
 }
 
-test('userscript waits for manual thanks and opens prefilled Search', async ({ page, context, baseURL }) => {
+test('userscript waits for manual thanks and starts one search on click', async ({ page, context, baseURL }) => {
   if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
   const origin = new URL(baseURL).origin;
-  const searches: string[] = [];
+  const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const job = {
+    id: jobId,
+    status: 'done',
+    query: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', firstHit: true },
+    createdAt: '2026-01-01T00:00:00Z',
+    results: [],
+    engines: {},
+  };
+  const writes: { path: string; body: unknown }[] = [];
   await context.route(`${origin}/version`, (route) => route.fulfill({
     json: { version: '0.5.0-fixture', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
   }));
   await context.route(`${origin}/api/v1/**`, async (route) => {
     const request = route.request();
-    if (request.method() === 'POST') searches.push(request.url());
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'POST') {
+      writes.push({ path, body: request.postDataJSON() });
+      return route.fulfill({ status: 201, json: job });
+    }
+    if (path === `/api/v1/jobs/${jobId}`) return route.fulfill({ json: job });
+    if (path === `/api/v1/jobs/${jobId}/events`) return route.fulfill({
+      contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
+    });
     await route.fulfill({ json: [] });
   });
   await loadForum(page, '/d/101-sample', `
@@ -57,8 +74,9 @@ test('userscript waits for manual thanks and opens prefilled Search', async ({ p
       release.classList.replace('abook-gate-locked', 'abook-gate-open');
       release.innerHTML = `<div class="abook-gate-body">
         <p><span> Search: </span></p><pre><code>EXAMPLE + &amp; release</code></pre>
-        <button type="button">Copy string</button>
-        <p>Password:</p><pre><code>sample +#&amp;?</code></pre>
+        <button id="copy-search" class="abook-copy-btn" type="button">Copy string</button>
+        <p id="password-label">Password:</p><pre><code>sample +#&amp;?</code></pre>
+        <button class="abook-copy-btn" type="button">Copy string</button>
       </div>`;
     });
   });
@@ -68,23 +86,27 @@ test('userscript waits for manual thanks and opens prefilled Search', async ({ p
   await expect(link).toHaveCount(0);
   await page.getByRole('button', { name: 'Say thanks' }).click();
   await expect(link).toHaveCount(1);
+  expect(await link.evaluate((element) => ({
+    previous: element.parentElement?.previousElementSibling?.id,
+    next: element.parentElement?.nextElementSibling?.id,
+  }))).toEqual({ previous: 'copy-search', next: 'password-label' });
+  expect(writes).toEqual([]);
   const icon = link.locator('img');
   await expect(icon).toHaveAttribute('alt', '');
   await expect(icon).toHaveJSProperty('complete', true);
   expect(await icon.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
 
-  const popup = page.waitForEvent('popup');
-  await link.click();
-  const scout = await popup;
-  await expect(scout.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE + & release');
-  await expect(scout.getByLabel('Title', { exact: true })).toHaveValue('Sample Author - The Example Book');
-  await expect(scout.getByLabel('Password', { exact: true })).toHaveValue('sample +#&?');
-  const destination = new URL(scout.url());
+  const destination = new URL(await link.getAttribute('href') ?? '');
   expect(destination.origin).toBe(origin);
   expect(destination.pathname).toBe('/search');
-  expect(destination.searchParams.get('auto')).toBe('0');
+  expect(destination.searchParams.get('auto')).toBe('1');
   expect(destination.searchParams.has('send')).toBe(false);
-  expect(searches).toEqual([]);
+  const [scout] = await Promise.all([page.waitForEvent('popup'), link.click()]);
+  await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
+  expect(writes).toEqual([{
+    path: '/api/v1/jobs',
+    body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [] },
+  }]);
 });
 
 test('userscript reads General Information per post and fills in missing metadata', async ({ page }) => {

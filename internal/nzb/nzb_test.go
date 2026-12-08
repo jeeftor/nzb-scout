@@ -86,6 +86,7 @@ func TestNormalizeNZB(t *testing.T) {
 func TestNormalizeRejectsUnusableNZBs(t *testing.T) {
 	tests := []string{
 		`<html/>`,
+		`<nzb xmlns="https://example.invalid/nzb"><file subject="fixture"><segments><segment number="1">part@example.invalid</segment></segments></file></nzb>`,
 		`<nzb><file subject="empty"><segments/></file></nzb>`,
 		`<nzb><file subject="fixture"><segments><segment number="0">article@example.invalid</segment></segments></file></nzb>`,
 		`<nzb><file subject="fixture"><segments><segment number="1">&unknown;</segment></segments></file></nzb>`,

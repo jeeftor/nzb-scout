@@ -51,6 +51,8 @@ For a one-shot send, a usable hit must fetch and normalize into a valid NZB. In 
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.
 - Normalization:
+  - accept the HTTP and HTTPS Newzbin namespaces and unqualified NZBs, then write the canonical HTTP namespace;
+  - decode UTF-8 and ISO-8859-1 source files, then write UTF-8;
   - set `<head><meta type="title">` when known;
   - set `<head><meta type="password">` from the search password when provided. Otherwise preserve any password in the source NZB;
   - drop duplicate segments;
