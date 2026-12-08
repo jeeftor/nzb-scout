@@ -149,11 +149,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 }
 
 func startAutomaticHeaderIndex(cfg *config.Config, archive *headerarchive.Pilot, index *headerarchive.IndexPilot, logger *slog.Logger) {
-	if !cfg.HeaderIndexAutoImport {
-		return
-	}
-	if index == nil {
-		logger.Warn("Automatic SQLite header import needs an archive directory")
+	if index == nil || !cfg.HeaderIndexAutoImport {
 		return
 	}
 	for _, engine := range cfg.Engines {
