@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.0/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.1/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.7.0
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.7.1
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.0/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.1/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -99,7 +99,7 @@ Open **History** to filter past searches by title or header, see the outcome and
 ![The User Script tab shows the configured destination and installer](screenshots/user-script.webp)
 
 1. Install a userscript manager in the browser you use for abook.link. Open the **User Script** tab on the nzb-scout address you plan to use and choose **Install abook.link script**.
-2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked**.
+2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked** or beside a specific search key when the block contains several books.
 3. nzb-scout starts the search in a new tab using the post's search string, release metadata and archive password when available. Choose a result and send it separately.
 
 Open **How updates work** on the **User Script** tab for update details. The userscript manager checks the original installation URL. After deploying a newer nzb-scout image, use the manager's update check or reopen the installer from the same tab. If you move to a different server address, install the script from that address so its search and update links point to the right server.
