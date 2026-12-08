@@ -805,7 +805,7 @@ test('Headers navigation announces an active archive from another page', async (
   await expect(tab.getByTitle('Archiving headers')).toBeVisible();
 });
 
-test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {
+test('Search uses a single configured Direct search group without exposing an editor', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
     { name: 'nzbindex', enabled: true, order: 1 },
@@ -815,22 +815,89 @@ test('Search shows the active Direct search groups and accepts per-search overri
   await page.goto('/search');
   await page.getByText('Direct search options', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
-  const groupField = page.getByLabel('Search groups', { exact: true });
-  await expect(groupField).toHaveAttribute('placeholder', 'alt.binaries.mp3.abooks');
-  await expect(groupField).toHaveValue('');
+  const groupField = page.getByRole('group', { name: 'Search groups', exact: true });
+  await expect(groupField.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
+  await expect(groupField.getByRole('textbox')).toHaveCount(0);
+  await expect(groupField.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/live header scan/);
   await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
   await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
-  await groupField.fill('alt.binaries.fixture');
   await page.getByText('Search engine options', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
   await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
-  expect(searches).toEqual([expect.objectContaining({ groups: ['alt.binaries.fixture'], date: '2026-12-07', engines: ['directsearch'] })]);
+  expect(searches).toEqual([expect.objectContaining({ groups: [], date: '2026-12-07', engines: ['directsearch'] })]);
+});
+
+test('Search keeps at least one configured group and submits choices in priority order', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const configured = ['alt.binaries.z', 'alt.binaries.a', 'alt.binaries.misc'];
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: configured } },
+  } }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/search');
+  await page.getByText('Direct search options', { exact: true }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  const choice = (name: string) => groups.getByRole('checkbox', { name, exact: true });
+  for (const name of configured) await expect(choice(name)).toBeChecked();
+  await choice(configured[0]).uncheck();
+  await choice(configured[1]).uncheck();
+  await expect(choice(configured[2])).toBeDisabled();
+  await expect(groups.getByText('1 of 3 selected.', { exact: false })).toBeVisible();
+
+  await choice(configured[0]).check();
+  await expect(choice(configured[2])).toBeEnabled();
+  await expect(groups.getByText('2 of 3 selected.', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
+  expect(new URL(page.url()).searchParams.getAll('group')).toEqual([configured[0], configured[2]]);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
+  expect(searches).toEqual([expect.objectContaining({ groups: [configured[0], configured[2]] })]);
+});
+
+test('Search points to Settings when no Direct search group is configured', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: [] } },
+  } }));
+  await page.goto('/search');
+  await page.getByText('Direct search options', { exact: true }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  await expect(groups.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+  await expect(groups.getByRole('checkbox')).toHaveCount(0);
+  await expect(groups.getByRole('textbox')).toHaveCount(0);
+});
+
+test('Search preserves linked and saved group overrides until you return to Settings defaults', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const linked = ['alt.binaries.older', 'alt.binaries.another'];
+  const savedJob: Job = { ...job, query: { ...job.query, groups: linked } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: savedJob }));
+  const link = `nzblnk:?h=EXAMPLE123&g=${linked[0]}&g=${linked[1]}`;
+  await page.goto(`/nzblnk?auto=0&link=${encodeURIComponent(link)}`);
+  await page.getByText('Direct search options', { exact: true }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  const imported = groups.getByRole('list', { name: 'Groups from this search' });
+  await expect(imported.getByRole('listitem')).toHaveText(linked);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
+  expect(searches).toEqual([expect.objectContaining({ groups: linked })]);
+
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Direct search options', { exact: true }).click();
+  await expect(imported.getByRole('listitem')).toHaveText(linked);
+  await groups.getByRole('button', { name: 'Use configured groups' }).click();
+  await expect(groups.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
+  await expect(imported).toHaveCount(0);
+  await expect(page).not.toHaveURL(/group=/);
 });
 
 test('direct search displays the fraction of headers scanned', async ({ page }) => {

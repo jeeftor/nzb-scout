@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.8
+
+- Choose configured Direct search groups with checkboxes. A single group is used automatically. Existing search links and saved searches keep their original group overrides.
+
 ## 0.9.7
 
 - History shows a distinct badge for every search engine that found results and a red badge for failed searches.
