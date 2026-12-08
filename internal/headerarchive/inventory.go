@@ -50,35 +50,48 @@ func (p *Pilot) Inventory(ctx context.Context) (Inventory, error) {
 	inventory := Inventory{State: "ready", Datasets: []DatasetInventory{}}
 	inventory.TotalBytes, inventory.AvailableBytes = inventoryDiskBytes(archive)
 	filesystem := archive.FS()
+	err = eachArchiveDataset(ctx, filesystem, func(key indexDataset) error {
+		dataset := DatasetInventory{Provider: key.provider, Group: key.group}
+		if err := inventoryDataset(ctx, filesystem, archiveDatasetPath(dataset.Provider, dataset.Group), &dataset); err != nil {
+			return err
+		}
+		if dataset.ChunkCount > 0 {
+			inventory.Datasets = append(inventory.Datasets, dataset)
+		}
+		return nil
+	})
+	if err != nil {
+		return Inventory{}, err
+	}
+	return inventory, nil
+}
+
+func eachArchiveDataset(ctx context.Context, filesystem fs.FS, visit func(indexDataset) error) error {
 	groups, err := fs.ReadDir(filesystem, ".")
 	if err != nil {
-		return Inventory{}, fmt.Errorf("list archive groups: %w", err)
+		return fmt.Errorf("list archive groups: %w", err)
 	}
 	for _, group := range groups {
 		if err := ctx.Err(); err != nil {
-			return Inventory{}, err
+			return err
 		}
 		if !group.IsDir() || len(group.Name()) > 255 || !groupPath.MatchString(group.Name()) {
 			continue
 		}
 		providers, err := fs.ReadDir(filesystem, group.Name())
 		if err != nil {
-			return Inventory{}, fmt.Errorf("list archive providers: %w", err)
+			return fmt.Errorf("list archive providers: %w", err)
 		}
 		for _, provider := range providers {
 			if !provider.IsDir() || !providerPath.MatchString(provider.Name()) {
 				continue
 			}
-			dataset := DatasetInventory{Provider: provider.Name(), Group: group.Name()}
-			if err := inventoryDataset(ctx, filesystem, archiveDatasetPath(dataset.Provider, dataset.Group), &dataset); err != nil {
-				return Inventory{}, err
-			}
-			if dataset.ChunkCount > 0 {
-				inventory.Datasets = append(inventory.Datasets, dataset)
+			if err := visit(indexDataset{provider: provider.Name(), group: group.Name()}); err != nil {
+				return err
 			}
 		}
 	}
-	return inventory, nil
+	return nil
 }
 
 func inventoryDataset(ctx context.Context, filesystem fs.FS, dir string, dataset *DatasetInventory) error {

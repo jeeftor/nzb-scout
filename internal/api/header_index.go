@@ -36,7 +36,7 @@ func (h searchHandlers) groupIndex(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		status, started := index.Start(name, group)
 		if !started {
-			writeProblem(w, http.StatusConflict, &domain.Problem{Code: "index_running", Message: "A header index import is already active."})
+			writeProblem(w, http.StatusConflict, &domain.Problem{Code: "index_running", Message: "A header index job is already active."})
 			return
 		}
 		writeJSON(w, http.StatusAccepted, status)
@@ -51,6 +51,19 @@ func (h searchHandlers) groupIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+func (h searchHandlers) rebuildGroupIndex(w http.ResponseWriter, r *http.Request) {
+	index, name, group := h.indexDataset(w, r)
+	if index == nil {
+		return
+	}
+	status, started := index.StartRebuild(name, group)
+	if !started {
+		writeProblem(w, http.StatusConflict, &domain.Problem{Code: "index_running", Message: "A header index job is already active."})
+		return
+	}
+	writeJSON(w, http.StatusAccepted, status)
 }
 
 func (h searchHandlers) searchGroupIndex(w http.ResponseWriter, r *http.Request) {

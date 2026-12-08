@@ -30,7 +30,7 @@ func TestArchiveIndexImportAndLiteralSearch(t *testing.T) {
 		result.Matches == nil || len(result.Matches) != 0 {
 		t.Fatalf("empty results = %+v, %v", result, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, indexFilename)); !errors.Is(err, fs.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(dir, compactIndexFilename)); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("lookup created a database: %v", err)
 	}
 
@@ -48,7 +48,7 @@ func TestArchiveIndexImportAndLiteralSearch(t *testing.T) {
 	}); err != nil || len(progress) != 3 || progress[0] != 0 || progress[1] != 1 || progress[2] != 2 {
 		t.Fatalf("import progress = %v, %v", progress, err)
 	}
-	info, err := os.Stat(filepath.Join(dir, indexFilename))
+	info, err := os.Stat(filepath.Join(dir, compactIndexFilename))
 	if err != nil {
 		t.Fatal(err)
 	}

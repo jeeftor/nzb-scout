@@ -566,7 +566,29 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '409':
-          description: An import is already active.
+          description: An index job is already active.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/providers/{name}/groups/index/rebuild:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    post:
+      operationId: rebuildArchiveIndex
+      summary: Rebuild a legacy local index from all saved archive chunks
+      responses:
+        '202':
+          description: Rebuild started. The original index remains active during the rebuild.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409':
+          description: An index job is already active.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Problem'}
@@ -1160,6 +1182,10 @@ components:
         elapsedMs: {type: integer, format: int64, minimum: 0}
         error: {type: string}
         automaticPaused: {type: boolean, description: Automatic imports paused after a failure. Successful manual import resumes them.}
+        formatVersion: {type: integer, enum: [1, 2], description: Version of the active local index.}
+        operation: {type: string, enum: [rebuild]}
+        rebuildBatches: {type: integer, format: int64, minimum: 0}
+        rebuildTotalBatches: {type: integer, format: int64, minimum: 0}
     GroupIndexMatches:
       type: object
       required: [matches, hasMore, durationMs]

@@ -14,7 +14,9 @@ type IndexStatus struct {
 	ElapsedMs       int64  `json:"elapsedMs"`
 	AutomaticPaused bool   `json:"automaticPaused,omitempty"`
 	IndexStats
-	Error string `json:"error,omitempty"`
+	RebuildProgress
+	Operation string `json:"operation,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // IndexPilot owns the server's archive import and lookup operations.
@@ -66,7 +68,17 @@ func (p *IndexPilot) Start(provider, group string) (IndexStatus, bool) {
 	return status, started
 }
 
+// StartRebuild reserves the index writer slot and starts a global rebuild.
+func (p *IndexPilot) StartRebuild(provider, group string) (IndexStatus, bool) {
+	status, _, started := p.startJob(indexDataset{provider, group}, nil, true)
+	return status, started
+}
+
 func (p *IndexPilot) start(dataset indexDataset, automatic *indexImportRequest) (IndexStatus, <-chan struct{}, bool) {
+	return p.startJob(dataset, automatic, false)
+}
+
+func (p *IndexPilot) startJob(dataset indexDataset, automatic *indexImportRequest, rebuild bool) (IndexStatus, <-chan struct{}, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.status.State == "running" {
@@ -76,8 +88,50 @@ func (p *IndexPilot) start(dataset indexDataset, automatic *indexImportRequest) 
 	p.started = time.Now()
 	p.status = IndexStatus{State: "running"}
 	p.done = make(chan struct{})
-	go p.run(dataset, automatic)
+	if rebuild {
+		p.status.Operation = "rebuild"
+		go p.runRebuild(dataset)
+	} else {
+		go p.run(dataset, automatic)
+	}
 	return p.status, p.done, true
+}
+
+func (p *IndexPilot) runRebuild(dataset indexDataset) {
+	err := p.index.Rebuild(p.ctx, func(progress RebuildProgress) {
+		p.mu.Lock()
+		p.status.RebuildProgress = progress
+		p.mu.Unlock()
+	})
+
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	defer close(p.done)
+	defer func() { p.finished[dataset] = p.status }()
+	p.status.ElapsedMs = time.Since(p.started).Milliseconds()
+	if err != nil {
+		p.status.State = "failed"
+		switch {
+		case errors.Is(err, ErrIndexDiverged):
+			p.status.Error = "Indexed archive batches are missing or changed. Restore them before rebuilding."
+		case errors.Is(err, ErrArchiveUnavailable):
+			p.status.Error = "The archive is unavailable. Check the mount and marker, then retry."
+		case errors.Is(err, ErrIndexNotLegacy):
+			p.status.Error = "Only an existing format 1 index can be rebuilt."
+		default:
+			p.status.Error = "Could not rebuild the compact index. Check the archive, local disk space, and server logs."
+		}
+		if p.ctx.Err() == nil {
+			p.logger.Warn("Header index rebuild stopped", "error", err)
+		}
+		return
+	}
+	p.status.State = "complete"
+	if p.automatic != nil {
+		for target := range p.automatic.targets {
+			p.automatic.resume(target)
+		}
+	}
 }
 
 func (p *IndexPilot) run(dataset indexDataset, automatic *indexImportRequest) {
@@ -99,7 +153,7 @@ func (p *IndexPilot) run(dataset indexDataset, automatic *indexImportRequest) {
 		p.status.State = "failed"
 		switch {
 		case errors.Is(err, ErrIndexDiverged):
-			p.status.Error = "Saved batches changed after they were indexed. The local index needs rebuilding."
+			p.status.Error = "Indexed archive batches are missing or changed. Restore the original batches before retrying."
 		case errors.Is(err, ErrArchiveUnavailable):
 			p.status.Error = "The archive is unavailable. Check the mount and marker, then retry."
 		default:
@@ -120,7 +174,7 @@ func (p *IndexPilot) run(dataset indexDataset, automatic *indexImportRequest) {
 }
 
 func (p *IndexPilot) snapshot(dataset indexDataset) IndexStatus {
-	if p.dataset != dataset {
+	if p.dataset != dataset && !(p.status.State == "running" && p.status.Operation == "rebuild") {
 		if finished, ok := p.finished[dataset]; ok {
 			return finished
 		}

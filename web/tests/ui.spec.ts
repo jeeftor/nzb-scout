@@ -979,6 +979,49 @@ test('Headers imports saved batches and searches individual indexed articles wit
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
+test('Headers offers a legacy rebuild and keeps preview search enabled', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  const totals = { indexedHeaders: 1000000, indexedBatches: 100, databaseBytes: 140000000, walBytes: 0, elapsedMs: 6200 };
+  let rebuild = false;
+  let searched = false;
+  await page.route('**/api/v1/providers/primary/groups/index?*', (route) => {
+    if (!rebuild) {
+      return route.fulfill({ json: { ...totals, state: 'idle', formatVersion: 1 } });
+    }
+    if (!searched) {
+      return route.fulfill({ json: { ...totals, state: 'running', operation: 'rebuild', rebuildBatches: 40, rebuildTotalBatches: 100 } });
+    }
+    return route.fulfill({ json: { ...totals, state: 'complete', operation: 'rebuild', formatVersion: 2, databaseBytes: 80000000 } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/rebuild?*', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(new URL(route.request().url()).searchParams.get('group')).toBe('alt.binaries.mp3.abooks');
+    rebuild = true;
+    return route.fulfill({ status: 202, json: { ...totals, state: 'running', operation: 'rebuild', rebuildBatches: 40, rebuildTotalBatches: 100 } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/search?*', (route) => {
+    searched = true;
+    return route.fulfill({ json: { matches: [], hasMore: false, durationMs: 1 } });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/headers');
+  const index = page.getByRole('region', { name: 'SQLite header index' });
+  await expect(index.getByText('Original', { exact: true })).toBeVisible();
+  await index.getByRole('button', { name: 'Rebuild compact index' }).click();
+  await expect(index.getByText('40 of 100 batches verified', { exact: false })).toBeVisible();
+  await expect(index.getByRole('button', { name: 'Import saved headers' })).toBeDisabled();
+  await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
+  await index.getByRole('button', { name: 'Search index', exact: true }).click();
+  await expect(index.getByText('Compact index ready', { exact: false })).toBeVisible();
+  await expect(index.getByText('80 MB', { exact: true })).toBeVisible();
+  await expect(index.getByRole('button', { name: 'Rebuild compact index' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('Headers navigation shows accessible progress for an active archive', async ({ page }) => {
   await mockAPI(page);
   await page.clock.install();

@@ -19,6 +19,7 @@ func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
 	routes.HandleFunc("GET /api/v1/header-archive", handlers.headerInventory)
 	routes.HandleFunc("GET /api/v1/providers/{name}/groups/index", handlers.groupIndex)
 	routes.HandleFunc("POST /api/v1/providers/{name}/groups/index", handlers.mutation(handlers.groupIndex))
+	routes.HandleFunc("POST /api/v1/providers/{name}/groups/index/rebuild", handlers.mutation(handlers.rebuildGroupIndex))
 	routes.HandleFunc("GET /api/v1/providers/{name}/groups/index/search", handlers.searchGroupIndex)
 	routes.HandleFunc("GET /api/v1/header-archive/activity", handlers.headerActivity)
 	routes.HandleFunc("GET /api/v1/providers/{name}/groups/archive/dates", handlers.groupArchiveTimeline)

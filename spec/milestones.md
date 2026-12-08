@@ -56,4 +56,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M44 | **Download category visibility** (sabnzbd.md, ui.md). Move SABnzbd defaults to Downloads and let the operator choose which categories the Send drawer offers. | Verify live choices, empty settings, wildcard/default behavior, stale categories, link overrides, temporary connection failures, and saved settings. |
 
+| M45 | **Compact local header index** (header-index-pilot.md). Store equivalent data in a narrower SQLite schema and explicitly rebuild an existing index from its archive. | Verify identical literal lookup and article metadata, legacy ledger reconciliation, safe publication, interrupted or failed rebuilds, queued automatic imports, and compare index size on a scratch sample. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
