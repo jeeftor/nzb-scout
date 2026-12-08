@@ -10,8 +10,10 @@
   <path d="M64 18v92M18 64h92" stroke="#24514F" stroke-width="2" stroke-dasharray="2 5"/>
   <circle cx="64" cy="64" r="41" fill="none" stroke="#5FC1A0" stroke-opacity=".65" stroke-width="2"/>
   <circle cx="64" cy="64" r="26" fill="none" stroke="#5FC1A0" stroke-opacity=".45" stroke-width="2"/>
-  <path d="M64 64 47 27a41 41 0 0 1 47 9Z" fill="url(#sweep)"/>
-  <path d="m64 64 30-28" fill="none" stroke="#F4B740" stroke-width="3" stroke-linecap="round"/>
+  <g class="radar-sweep">
+    <path d="M64 64 47 27a41 41 0 0 1 47 9Z" fill="url(#sweep)"/>
+    <path d="m64 64 30-28" fill="none" stroke="#F4B740" stroke-width="3" stroke-linecap="round"/>
+  </g>
   <circle cx="64" cy="64" r="4" fill="#E8E2D0"/>
   <circle cx="94" cy="36" r="8" fill="#F4B740" fill-opacity=".22"/>
   <circle cx="94" cy="36" r="4.5" fill="#F4B740"/>

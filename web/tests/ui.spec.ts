@@ -245,6 +245,26 @@ test('reduced motion keeps the sweep and send drawer static', async ({ page }) =
   await expect(drawer).toHaveCSS('transition-duration', '0s');
 });
 
+test('the radar logo animates on hover and keyboard focus and respects reduced motion', async ({ page }) => {
+  await mockAPI(page);
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  await page.goto('/user-script');
+  const logo = page.getByRole('link', { name: /^nzb-scout/ });
+  const sweep = logo.locator('.radar-sweep');
+  await expect(sweep).toHaveCSS('animation-name', 'none');
+  await logo.hover();
+  await expect(sweep).not.toHaveCSS('animation-name', 'none');
+  await page.getByRole('heading', { name: 'User Script', exact: true }).hover();
+  await expect(sweep).toHaveCSS('animation-name', 'none');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(logo).toBeFocused();
+  await expect(sweep).not.toHaveCSS('animation-name', 'none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await logo.hover();
+  await expect(sweep).toHaveCSS('animation-name', 'none');
+});
+
 test('a shared search link runs on open and requires confirmation before sending', async ({ page }) => {
   const { sent, searches, oneShots } = await mockAPI(page);
   await page.goto('/search?header=EXAMPLE123&send=1');
