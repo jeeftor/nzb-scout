@@ -1,17 +1,20 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.0
+// @version      1.0.1
 // @description  Open unlocked release details in your nzb-scout Search form.
 // @match        https://abook.link/*
 // @run-at       document-idle
 // @grant        none
+// @updateURL    __NZB_SCOUT_SCRIPT_URL__
+// @downloadURL  __NZB_SCOUT_SCRIPT_URL__
 // ==/UserScript==
 
 (() => {
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
+  const logoURL = "__NZB_SCOUT_LOGO__";
   const linkSelector = 'a[data-nzb-scout-search]';
 
   function readRelease(body) {
@@ -29,16 +32,43 @@
     return { header, password };
   }
 
-  function releaseTitle() {
-    const title = document.querySelector('.DiscussionHero-title')?.textContent.trim();
-    if (!title) return document.title.replace(/\s+-\s+abook\.link$/i, '').trim();
+  function postMetadata(body) {
+    const post = body.closest('.Post-body');
+    const info = post?.querySelector('.abook-release-info');
+    const metadata = { title: '', author: '' };
+    let reading = Boolean(info);
+    for (const text of (info ?? post)?.innerText?.split('\n') ?? []) {
+      const line = text.replace(/^[\s\u200b]+/, '').trimEnd();
+      if (/^general information\s*:?$/i.test(line)) {
+        reading = true;
+        continue;
+      }
+      if (!reading) continue;
+      if (/^(?:(?:file information|(?:book )?description|audible link)\s*:?$|(?:search|code|password)\s*:)/i.test(line)) break;
+      const field = /^(title|authors?)\s*:\s*(.+)$/i.exec(line);
+      if (!field) continue;
+      if (field[1].toLowerCase() === 'title') metadata.title ||= field[2];
+      else metadata.author ||= field[2];
+      if (metadata.title && metadata.author) break;
+    }
+    return metadata;
+  }
+
+  function discussionAuthor() {
     for (const label of document.querySelectorAll('.abook-rail-specs dt')) {
       if (!/^authors?\s*:?$/i.test(label.textContent.trim())) continue;
       const value = label.nextElementSibling;
-      const author = value?.matches('dd') ? value.textContent.trim() : '';
-      return author ? `${author} - ${title}` : title;
+      if (value?.matches('dd')) return value.textContent.trim();
     }
-    return title;
+    return '';
+  }
+
+  function releaseTitle(body) {
+    const metadata = postMetadata(body);
+    const heading = document.querySelector('.DiscussionHero-title')?.textContent.trim();
+    const title = metadata.title || heading || document.title.replace(/\s+-\s+abook\.link$/i, '').trim();
+    const author = metadata.author || ((metadata.title || heading) ? discussionAuthor() : '');
+    return author && title && !title.startsWith(`${author} - `) ? `${author} - ${title}` : title || author;
   }
 
   function scan() {
@@ -46,7 +76,6 @@
       document.querySelectorAll(linkSelector).forEach(link => link.remove());
       return;
     }
-    const title = releaseTitle();
     for (const body of document.querySelectorAll('.abook-gate .abook-gate-body')) {
       const existing = body.querySelector(linkSelector);
       const release = body.closest('.abook-gate-open') && readRelease(body);
@@ -55,6 +84,7 @@
         continue;
       }
       const destination = new URL('/search', scoutOrigin);
+      const title = releaseTitle(body);
       destination.searchParams.set('header', release.header);
       if (title) destination.searchParams.set('title', title);
       if (release.password) destination.searchParams.set('password', release.password);
@@ -66,11 +96,19 @@
       }
       const link = document.createElement('a');
       link.href = destination.href;
-      link.textContent = 'Search in nzb-scout';
       link.className = 'abook-btn ghost sm';
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
       link.dataset.nzbScoutSearch = '';
+      link.style.display = 'inline-flex';
+      link.style.alignItems = 'center';
+      link.style.gap = '.4em';
+      const icon = document.createElement('img');
+      icon.src = logoURL;
+      icon.alt = '';
+      icon.width = 20;
+      icon.height = 20;
+      link.append(icon, 'Search in nzb-scout');
       body.append(link);
     }
   }

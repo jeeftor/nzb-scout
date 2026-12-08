@@ -3,11 +3,14 @@
 package web
 
 import (
+	"encoding/base64"
 	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/jeeftor/nzb-scout/assets"
 )
 
 func TestFrontendServesAppRoutesAndOnlyExistingAssets(t *testing.T) {
@@ -78,9 +81,15 @@ func TestFrontendUserScriptUsesPublicOrRequestOrigin(t *testing.T) {
 			script := httptest.NewRecorder()
 			frontend.ServeHTTP(script, httptest.NewRequest(http.MethodGet, tt.requestURL+abookScriptPath, nil))
 			body := script.Body.String()
+			updateURL := tt.origin + abookScriptPath
+			logoURL := "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(assets.LogoSVG))
 			if script.Code != http.StatusOK || !strings.Contains(script.Header().Get("Content-Type"), "javascript") ||
 				script.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(body, "// ==UserScript==") ||
-				!strings.Contains(body, `const scoutOrigin = "`+tt.origin+`";`) || strings.Contains(body, "__NZB_SCOUT_ORIGIN__") {
+				!strings.Contains(body, `const scoutOrigin = "`+tt.origin+`";`) ||
+				!strings.Contains(body, `const logoURL = "`+logoURL+`";`) ||
+				!strings.Contains(body, "// @updateURL    "+updateURL+"\n") ||
+				!strings.Contains(body, "// @downloadURL  "+updateURL+"\n") ||
+				strings.Contains(body, "__NZB_SCOUT_") {
 				t.Fatalf("installer did not serve configured JavaScript: status %d", script.Code)
 			}
 		})
