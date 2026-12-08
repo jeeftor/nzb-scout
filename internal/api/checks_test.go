@@ -136,6 +136,16 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		checkContract(t, http.MethodPost, coveragePath, response)
 	}
 
+	samplePath := "/api/v1/providers/fixture/groups/sample"
+	sampling := requestAPI(handler, http.MethodPost, samplePath, `{"group":"alt.binaries.fixture","positions":1000}`)
+	var measured nntp.HeaderSample
+	if err := json.Unmarshal(sampling.Body.Bytes(), &measured); err != nil || sampling.Code != http.StatusOK ||
+		measured.EstimatedArticles != 1 || measured.SampledPositions != 1 || measured.HeaderCount != 1 ||
+		measured.SerializedBytes == 0 || measured.Overview != "over" {
+		t.Fatalf("header sample returned %d: %s (%v)", sampling.Code, sampling.Body, err)
+	}
+	checkContract(t, http.MethodPost, samplePath, sampling)
+
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)
 	blockedRequest.Header.Set("Sec-Fetch-Site", "cross-site")

@@ -198,6 +198,8 @@ Settings puts a labeled information button beside options that need explanation.
 
 Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. Once a provider's overview method is known, show it alongside the provider in Connections and in the connection test result. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
+Offer **Sample headers** on each configured Direct search group. Let users choose a bounded recent sample of 1,000, 5,000, or 10,000 article positions. Show usable rows, scan size, elapsed time, measured size and an estimated uncompressed size for the group when the sample contains usable rows.
+
 When browser connection editing is disabled, show **Setup key required** and put the instructions under **Configure a setup key**. Keep the disclosure and option information buttons usable by keyboard and touch.
 
 Use violet badges for deployment-controlled settings and blue for fields loaded from the configuration file. Keep the source label visible. Show configured secrets with a green **Set** status and keep the secret value hidden.

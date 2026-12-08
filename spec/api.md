@@ -75,6 +75,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/providers` | | `[{ name, host, connections, overview? }]` (secrets never included; `overview` is the detected method once known) |
 | POST | `/providers/{name}/test` | optional `{ group }` | `{ ok, latencyMs, error?, overview?, overviewError? }`. With a group, also probes overview support and reports the detected method. |
 | POST | `/providers/{name}/groups/coverage` | `{ group }` | Provider-estimated article count, first and last article positions as decimal strings when available, optional oldest and newest observed dates, and `sampleIncomplete: true` if date sampling failed after GROUP succeeded. |
+| POST | `/providers/{name}/groups/sample` | `{ group, positions }` | Measure the newest 1–10,000 article positions. Return the group estimate, sampled positions, usable header count, uncompressed JSON Lines bytes, duration and optional overview method. |
 | GET | `/openapi.json` | | the spec |
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
