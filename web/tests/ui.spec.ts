@@ -1121,12 +1121,13 @@ test('Headers exposes archive actions and progress without expanding the tools',
   ] }));
   const group = 'alt.binaries.mp3.abooks';
   let coverageRequests = 0;
+  let reportDates = true;
   await page.route('**/api/v1/providers/primary/groups/coverage', (route) => {
     expect(route.request().postDataJSON()).toEqual({ group });
     coverageRequests++;
     return route.fulfill({ json: {
       estimatedArticles: 15000, firstArticle: String(firstArticle), lastArticle: String(lastArticle),
-      oldestObservedAt: '2026-02-01T00:00:00Z', newestObservedAt: '2026-04-12T00:00:00Z',
+      ...(reportDates ? { oldestObservedAt: '2009-01-09T00:00:00Z', newestObservedAt: '2026-04-12T00:00:00Z' } : {}),
     } });
   });
   let timelineRequests = 0;
@@ -1171,7 +1172,12 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
   const retention = page.getByRole('region', { name: 'Retention timeline' });
   await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
-  await expect(retention.getByText('Oldest position')).toContainText('2026-02-01');
+  await expect(retention.getByText('Oldest position')).toContainText('2009-01-09');
+  const yearTicks = retention.locator('.year');
+  await expect(yearTicks).toHaveCount(18);
+  await expect(yearTicks.first()).toHaveText('2026');
+  await expect(yearTicks.last()).toHaveText('2009');
+  await expect(yearTicks.nth(1)).toHaveText('');
   await expect(retention.getByText('Newest position')).toContainText('2026-04-12');
   await expect(retention.locator('.endpoints > span').first()).toContainText('Newest position');
   await expect.poll(() => statusReads).toBeGreaterThan(0);
@@ -1255,6 +1261,13 @@ test('Headers exposes archive actions and progress without expanding the tools',
     return canvas.getContext('2d')!.getImageData(Math.floor(canvas.width * 0.775), 1, 1, 1).data[3];
   })).toBeGreaterThan(200);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(yearTicks).toHaveText(Array.from({ length: 18 }, (_, index) => String(2026 - index)));
+  await retention.screenshot({ path: testInfo.outputPath('headers-retention-years.png'), animations: 'disabled' });
+  reportDates = false;
+  await page.getByRole('button', { name: `Check coverage for ${group}`, exact: true }).click();
+  await expect(yearTicks).toHaveCount(0);
+  await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
 });
 
 test('Headers imports saved batches and searches individual indexed articles without a date', async ({ page }) => {

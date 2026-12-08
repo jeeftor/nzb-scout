@@ -88,4 +88,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M60 | **Synthetic integration screenshots** (integration.md). Exercise the first-visit setup and real SABnzbd with local NNTP fixtures. | Verify connection discovery, archived Direct search, downloaded bytes, and uploaded screenshot artifacts independently of publication. |
 
+| M61 | **Retention calendar ticks** (header-archive-pilot.md). Show the observed year span alongside the article coverage bar. | Verify newest-first annual ticks, tight layouts, missing endpoint dates, and unchanged article counts. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
