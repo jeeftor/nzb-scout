@@ -226,6 +226,67 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
   }
 }
 
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`History shows every result engine and distinct failure status in ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mockAPI(page);
+    const entries: Job[] = [
+      {
+        ...job,
+        query: { ...job.query, title: 'Multiple finders', firstHit: false },
+        engines: {
+          binsearch: { status: 'found', count: 1, durationMs: 20 },
+          easynews: { status: 'found', count: 2, durationMs: 30 },
+          nzbindex: { status: 'none', count: 0, durationMs: 40 },
+          nzbking: { status: 'error', count: 0, durationMs: 50 },
+        },
+        results: [
+          { ...job.results[0], engines: ['easynews', 'directsearch'] },
+          { ...job.results[0], id: resultId + '2', engines: ['easynews'] },
+        ],
+        hit: { engine: 'easynews', resultId },
+      },
+      ...([
+        ['Legacy result', 'done'],
+        ['Failed search', 'failed'],
+        ['Active search', 'running'],
+        ['Cancelled search', 'cancelled'],
+        ['Empty search', 'done'],
+      ] as const).map(([title, status], index) => ({
+        ...job,
+        id: jobId + index,
+        status,
+        query: { ...job.query, title },
+        engines: {},
+        results: [],
+        hit: title === 'Legacy result' ? { engine: 'nzbking', resultId } : undefined,
+      })),
+    ];
+    await page.route(/\/api\/v1\/history(?:\?|$)/, (route) => route.fulfill({
+      json: { items: entries.map((entry) => ({ job: entry, sends: [] })) },
+    }));
+    await page.goto('/history');
+
+    const row = (title: string) => page.getByRole('row').filter({
+      has: page.getByRole('link', { name: title, exact: true }),
+    });
+    const badges = row('Multiple finders').getByRole('list', { name: 'Engines that found results' }).getByRole('listitem');
+    await expect(badges).toHaveText(['BinSearch', 'Direct search', 'Easynews']);
+    const badgeColors = await badges.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+    expect(new Set(badgeColors).size).toBe(3);
+    await expect(row('Legacy result').getByRole('listitem')).toHaveText('NZBKing');
+    await expect(row('Failed search').getByText('Failed', { exact: true })).toHaveCSS(
+      'color', colorScheme === 'dark' ? 'rgb(255, 153, 162)' : 'rgb(180, 35, 45)',
+    );
+    await expect(row('Active search').getByText('Searching')).toBeVisible();
+    await expect(row('Cancelled search').getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(row('Empty search').getByText('Nothing found')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await checkAccessibility(page);
+  });
+}
+
 test('clear history confirms permanent deletion across filters and can retry while work is active', async ({ page }) => {
   await mockAPI(page);
   let attempts = 0;

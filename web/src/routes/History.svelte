@@ -13,6 +13,9 @@
   const labels: Record<string, string> = {
     easynews: 'Easynews', nzbindex: 'NZBIndex', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
   }
+  const outcomeLabels = {
+    running: 'Searching', cancelled: 'Cancelled', failed: 'Failed', done: 'Nothing found',
+  }
   const statusLabels: Record<SendState, string> = {
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
@@ -140,12 +143,13 @@
       : { day: dayFormat.format(date), time: timeFormat.format(date) }
   }
 
-  function outcome(job: HistoryItem['job']) {
-    if (job.status === 'running') return 'Searching'
-    if (job.status === 'cancelled') return 'Cancelled'
-    if (job.status === 'failed') return 'Failed'
-    if (job.hit) return `Found by ${labels[job.hit.engine] ?? job.hit.engine}`
-    return 'Nothing found'
+  function contributingEngines(job: HistoryItem['job']) {
+    const found = new Set((job.results ?? []).flatMap(({ engines }) => engines ?? []))
+    for (const [engine, state] of Object.entries(job.engines ?? {})) {
+      if (state.status === 'found' && state.count > 0) found.add(engine)
+    }
+    if (!found.size && job.hit?.engine) found.add(job.hit.engine)
+    return [...found].sort()
   }
 
   function repeatSearch(query: HistoryItem['job']['query']) {
@@ -222,6 +226,7 @@
           {@const titleId = `history-title-${job.id}`}
           {@const jobLink = `/jobs/${encodeURIComponent(job.id)}`}
           {@const date = dateParts(job.createdAt)}
+          {@const engines = job.status === 'done' ? contributingEngines(job) : []}
           <!-- svelte-ignore a11y_no_redundant_roles (Keep row semantics with grid layout.) -->
           <tr role="row">
             <td class="history-search" role="cell">
@@ -235,7 +240,15 @@
               </time>
             </td>
             <td class="history-outcome" role="cell">
-              <span class="outcome-badge" data-outcome={job.status === 'done' && job.hit ? 'found' : job.status}>{outcome(job)}</span>
+              {#if engines.length}
+                <ul class="engine-badges" role="list" aria-label="Engines that found results">
+                  {#each engines as engine (engine)}
+                    <li class="outcome-badge" data-engine={engine}>{Object.hasOwn(labels, engine) ? labels[engine] : engine}</li>
+                  {/each}
+                </ul>
+              {:else}
+                <span class="outcome-badge" data-outcome={job.status}>{outcomeLabels[job.status]}</span>
+              {/if}
             </td>
             <td class="history-sends" role="cell">
               {#if sends.length}
@@ -316,6 +329,7 @@
   .history-header { margin-block-start: 4px; font-size: var(--t-small); }
   .history-date time { display: block; }
   .history-sends { color: var(--lichen); }
+  .engine-badges { display: flex; flex-wrap: wrap; gap: .25rem; list-style: none; margin: 0; padding: 0; }
   .outcome-badge {
     --outcome-color: var(--lichen);
     display: inline-flex;
@@ -330,10 +344,14 @@
     font-weight: 650;
   }
   .outcome-badge::before { flex: none; inline-size: .375rem; block-size: .375rem; border-radius: 50%; background: currentColor; content: ''; }
-  .outcome-badge[data-outcome='found'] { --outcome-color: var(--sodium-text); }
+  .outcome-badge[data-engine='binsearch'] { --outcome-color: var(--sodium-text); }
+  .outcome-badge[data-engine='directsearch'] { --outcome-color: var(--timeline); }
+  .outcome-badge[data-engine='easynews'] { --outcome-color: light-dark(#16664c, var(--verdigris)); }
+  .outcome-badge[data-engine='nzbindex'] { --outcome-color: var(--action); }
+  .outcome-badge[data-engine='nzbking'] { --outcome-color: light-dark(#8a4477, #ed9fce); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
   .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
-  .outcome-badge[data-outcome='failed'] { --outcome-color: var(--signal-text); }
+  .outcome-badge[data-outcome='failed'] { --outcome-color: light-dark(#b4232d, #ff99a2); }
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
   .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
@@ -353,6 +371,7 @@
     .history-search { margin-block-end: 4px; }
     .history-date { font-size: var(--t-small); }
     .history-outcome { justify-self: end; }
+    .engine-badges { justify-content: flex-end; }
     .history-actions { margin-block-start: 4px; }
   }
   @media (max-width: 639px) {
