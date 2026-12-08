@@ -110,6 +110,10 @@ Save at least one batch for each group you want to keep current. In **Settings â
 
 Enable **Automatically import saved headers** in **Settings â†’ Direct search**, then restart nzb-scout. You can also set `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=true`. The option is off by default because the local SQLite database can use tens of GB. On startup the app imports batches already on disk, then follows new batches during archive runs. **Import saved headers** is still available for an immediate full check or to resume an automatic import after you resolve an error.
 
+On **Headers**, choose **Rebuild compact index** if the index format shows **Original**. The rebuild uses saved gzip batches for every provider and group. Keep enough free space in the local data directory for the original database and the new compact database during the rebuild. Search continues to use the original index until the compact one is verified and ready. If the rebuild fails or the app stops before publishing the compact index, the original remains active. Fix the problem and retry. The original database remains on disk after success for rollback. An abrupt server stop can leave a hidden `.header-index-build-*` directory. nzb-scout ignores it. If you need to reclaim space before retrying, stop the app and move that staging directory to another filesystem.
+
+New installs use `header-index-v2.sqlite`. If you need to roll back a successful rebuild, stop nzb-scout and move `header-index-v2.sqlite` and its WAL and SHM files, if present, together out of the data directory. Retain those files. Start nzb-scout to use `header-index.sqlite` again, and import any batches saved after the original index last ran.
+
 ### Move an existing header archive
 
 Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to the archive mount. Fresh archives use this layout automatically. To keep batches saved by an earlier release:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.0
+
+- New header indexes use a compact SQLite format. Rebuild an existing header index from Headers and keep using it until the new index is ready. The original index and archive files stay on disk.
+
 ## 0.9.13
 
 - Choose which live SABnzbd categories appear in the Send drawer from the new Downloads settings section.

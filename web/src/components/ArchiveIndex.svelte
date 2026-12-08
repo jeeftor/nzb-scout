@@ -86,13 +86,15 @@
     }
   }
 
-  async function startImport() {
+  async function startImport(rebuild = false) {
     const current = session
     if (!current || current.reading || importing || status?.state === 'running') return
     importing = true
     statusError = ''
     try {
-      const result = await request<IndexStatus>(current.url, { method: 'POST', signal: current.signal })
+      const url = new URL(current.url, window.location.origin)
+      if (rebuild) url.pathname += '/rebuild'
+      const result = await request<IndexStatus>(url.pathname + url.search, { method: 'POST', signal: current.signal })
       if (!current.signal.aborted) status = result
     } catch (cause) {
       if (!current.signal.aborted) {
@@ -151,29 +153,46 @@
     <button type="button" class="button-ghost"
       disabled={loading || importing || status?.state === 'running'}
       onclick={() => { void startImport() }}>
-      {importing || status?.state === 'running' ? 'Importing saved headers…' : 'Import saved headers'}
+      {status?.state === 'running' && status.operation !== 'rebuild' ? 'Importing saved headers…' : 'Import saved headers'}
     </button>
   </div>
   <p class="muted index-note">
     {#if automatic}Completed batches are imported automatically. Use the button to import immediately or retry.
     {:else}Import archived batches into the local index to preview matching article subjects without a date.{/if}
   </p>
+  {#if status?.formatVersion === 1 && !(status.operation === 'rebuild' && status.state === 'running')}
+    <div class="index-heading">
+      <p class="muted index-note" id={indexPath + '-rebuild-note-' + group}>Build a smaller index from all saved batches. This needs space for a second local index. Your original index remains available during the rebuild and stays on disk afterward.</p>
+      <button type="button" class="button-ghost" disabled={loading || importing || status.state === 'running'}
+        aria-describedby={indexPath + '-rebuild-note-' + group}
+        onclick={() => { void startImport(true) }}>Rebuild compact index</button>
+    </div>
+  {/if}
   {#if status?.automaticPaused}
     <p class="index-note error" role="status">Automatic import is paused. Fix the problem, then select Import saved headers to resume it.</p>
   {/if}
 
   {#if statusError || status?.state === 'failed'}
-    <p class="index-note error" role="alert">{statusError || status?.error || 'The import failed.'}</p>
+    <p class="index-note error" role="alert">{statusError || status?.error || 'The index job failed.'}</p>
   {:else if loading || status?.state === 'running' || status?.state === 'complete'}
     <p class="muted index-note" role="status">
       {#if loading}Loading index status…
-      {:else if status?.state === 'running'}Import in progress · {duration(status.elapsedMs)}
-      {:else if status?.state === 'complete'}Import complete · {duration(status.elapsedMs)}{/if}
+      {:else if status?.state === 'running'}
+        {#if status.operation === 'rebuild'}
+          Rebuilding compact index · {duration(status.elapsedMs)}
+          {#if status.rebuildTotalBatches} · {number.format(status.rebuildBatches ?? 0)} of {number.format(status.rebuildTotalBatches)} batches verified{/if}
+        {:else}
+          Import in progress · {duration(status.elapsedMs)}
+        {/if}
+      {:else if status?.state === 'complete'}
+        {status.operation === 'rebuild' ? 'Compact index ready' : 'Import complete'} · {duration(status.elapsedMs)}
+      {/if}
     </p>
   {/if}
 
-  {#if status}
+  {#if status && !(status.operation === 'rebuild' && status.state === 'running')}
     <dl class="index-stats">
+      {#if status.formatVersion}<div><dt>Index format</dt><dd>{status.formatVersion === 2 ? 'Compact' : 'Original'}</dd></div>{/if}
       <div><dt>Indexed headers</dt><dd>{number.format(status.indexedHeaders)}</dd></div>
       <div><dt>Indexed batches</dt><dd>{number.format(status.indexedBatches)}</dd></div>
       <div><dt>Database size (all groups)</dt><dd>{size(status.databaseBytes)}</dd></div>

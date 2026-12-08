@@ -94,7 +94,7 @@ func (i *ArchiveIndex) importBatches(ctx context.Context, provider, group string
 	if err != nil {
 		return err
 	}
-	stats, err := i.stats(ctx, db, provider, group)
+	stats, err := db.stats(ctx, provider, group)
 	if err != nil {
 		return err
 	}
@@ -110,7 +110,7 @@ func (i *ArchiveIndex) importBatches(ctx context.Context, provider, group string
 		stats.IndexedHeaders += size
 		stats.IndexedBatches++
 		if onProgress != nil {
-			stats, err = i.sizes(stats)
+			stats, err = db.sizes(stats)
 			if err != nil {
 				return err
 			}
@@ -177,9 +177,13 @@ func listIndexChunks(ctx context.Context, dataset *os.Root) ([]indexChunk, error
 	return chunks, nil
 }
 
-func indexedChunkStamps(ctx context.Context, db *sql.DB, provider, group string) (map[string]chunkStamp, error) {
-	rows, err := db.QueryContext(ctx, `
-SELECT filename, size, modified_ns FROM indexed_chunks WHERE provider = ? AND newsgroup = ?`, provider, group)
+func indexedChunkStamps(ctx context.Context, db *indexDatabase, provider, group string) (map[string]chunkStamp, error) {
+	query := `SELECT filename, size, modified_ns FROM indexed_chunks WHERE provider = ? AND newsgroup = ?`
+	if db.format == compactIndexFormat {
+		query = `SELECT filename, size, modified_ns FROM indexed_chunks
+WHERE dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)`
+	}
+	rows, err := db.QueryContext(ctx, query, provider, group)
 	if err != nil {
 		return nil, fmt.Errorf("load indexed chunks: %w", err)
 	}
@@ -218,25 +222,57 @@ func pendingIndexChunks(chunks []indexChunk, indexed map[string]chunkStamp, reco
 	return pending, nil
 }
 
-func insertIndexChunk(ctx context.Context, db *sql.DB, dataset *os.Root, chunk indexChunk, header chunkHeader) (int64, error) {
+func insertIndexChunk(ctx context.Context, db *indexDatabase, dataset *os.Root, chunk indexChunk, header chunkHeader) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("begin header import: %w", err)
 	}
 	defer tx.Rollback()
 
-	insert, err := tx.PrepareContext(ctx, `
-INSERT INTO indexed_headers
+	headerQuery := `INSERT INTO indexed_headers
 (provider, newsgroup, number, subject, subject_normalized, poster, posted_at, message_id, bytes)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
+	ledgerQuery := `INSERT INTO indexed_chunks (provider, newsgroup, filename, size, modified_ns, header_count)
+VALUES (?, ?, ?, ?, ?, ?)`
+	datasetArgs := []any{header.Provider, header.Group}
+	if db.format == compactIndexFormat {
+		id, err := compactDatasetID(ctx, tx, header.Provider, header.Group)
+		if err != nil {
+			return 0, err
+		}
+		datasetArgs = []any{id}
+		headerQuery = `INSERT INTO indexed_headers
+(dataset_id, number, subject, subject_normalized, poster_id, posted_at, message_id, bytes)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+		ledgerQuery = `INSERT INTO indexed_chunks (dataset_id, filename, size, modified_ns, header_count)
+VALUES (?, ?, ?, ?, ?)`
+	}
+	insert, err := tx.PrepareContext(ctx, headerQuery)
 	if err != nil {
 		return 0, fmt.Errorf("prepare header insert: %w", err)
 	}
 	defer insert.Close()
+	posters := make(map[string]int64)
 	count, err := visitIndexChunk(ctx, dataset, chunk, header, func(article nntp.Overview) error {
-		subject := strings.ToLower(nntp.NormalizeOverviewText(article.Subject))
-		_, err := insert.ExecContext(ctx, header.Provider, header.Group, article.Number, article.Subject,
-			subject, article.From, article.Date.Unix(), article.MessageID, article.Bytes)
+		normalized := strings.ToLower(nntp.NormalizeOverviewText(article.Subject))
+		var subject, poster any = normalized, article.From
+		if db.format == compactIndexFormat {
+			if normalized == article.Subject {
+				subject = nil
+			}
+			id, ok := posters[article.From]
+			if !ok {
+				var err error
+				id, err = compactPosterID(ctx, tx, article.From)
+				if err != nil {
+					return err
+				}
+				posters[article.From] = id
+			}
+			poster = id
+		}
+		_, err := insert.ExecContext(ctx, append(datasetArgs, article.Number, article.Subject, subject,
+			poster, article.Date.Unix(), article.MessageID, article.Bytes)...)
 		if err != nil {
 			return fmt.Errorf("insert indexed article: %w", err)
 		}
@@ -246,15 +282,36 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		return 0, err
 	}
 	stamp := indexChunkStamp(chunk.info)
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO indexed_chunks (provider, newsgroup, filename, size, modified_ns, header_count)
-VALUES (?, ?, ?, ?, ?, ?)`, header.Provider, header.Group, chunk.name, stamp.size, stamp.modifiedNS, count); err != nil {
+	if _, err := tx.ExecContext(ctx, ledgerQuery, append(datasetArgs, chunk.name, stamp.size, stamp.modifiedNS, count)...); err != nil {
 		return 0, fmt.Errorf("record indexed chunk: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit indexed chunk: %w", err)
 	}
 	return count, nil
+}
+
+func compactDatasetID(ctx context.Context, tx *sql.Tx, provider, group string) (int64, error) {
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO index_datasets (provider, newsgroup) VALUES (?, ?) ON CONFLICT(provider, newsgroup) DO NOTHING`, provider, group); err != nil {
+		return 0, fmt.Errorf("record index dataset: %w", err)
+	}
+	var id int64
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?", provider, group).Scan(&id); err != nil {
+		return 0, fmt.Errorf("read index dataset ID: %w", err)
+	}
+	return id, nil
+}
+
+func compactPosterID(ctx context.Context, tx *sql.Tx, poster string) (int64, error) {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO index_posters (name) VALUES (?) ON CONFLICT(name) DO NOTHING", poster); err != nil {
+		return 0, fmt.Errorf("record index poster: %w", err)
+	}
+	var id int64
+	if err := tx.QueryRowContext(ctx, "SELECT id FROM index_posters WHERE name = ?", poster).Scan(&id); err != nil {
+		return 0, fmt.Errorf("read index poster ID: %w", err)
+	}
+	return id, nil
 }
 
 func visitIndexChunk(ctx context.Context, dataset *os.Root, chunk indexChunk, expected chunkHeader, visit func(nntp.Overview) error) (int64, error) {

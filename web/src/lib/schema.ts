@@ -352,6 +352,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/index/rebuild": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild a legacy local index from all saved archive chunks */
+        post: operations["rebuildArchiveIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/{name}/groups/index/search": {
         parameters: {
             query: {
@@ -806,6 +827,17 @@ export interface components {
             error?: string;
             /** @description Automatic imports paused after a failure. Successful manual import resumes them. */
             automaticPaused?: boolean;
+            /**
+             * @description Version of the active local index.
+             * @enum {integer}
+             */
+            formatVersion?: 1 | 2;
+            /** @enum {string} */
+            operation?: "rebuild";
+            /** Format: int64 */
+            rebuildBatches?: number;
+            /** Format: int64 */
+            rebuildTotalBatches?: number;
         };
         GroupIndexMatches: {
             hasMore: boolean;
@@ -1797,7 +1829,44 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
-            /** @description An import is already active. */
+            /** @description An index job is already active. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    rebuildArchiveIndex: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rebuild started. The original index remains active during the rebuild. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description An index job is already active. */
             409: {
                 headers: {
                     [name: string]: unknown;
