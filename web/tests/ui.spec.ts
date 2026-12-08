@@ -851,13 +851,38 @@ test('Headers imports saved batches and searches individual indexed articles wit
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('Headers navigation announces an active archive from another page', async ({ page }) => {
+test('Headers navigation shows accessible progress for an active archive', async ({ page }) => {
   await mockAPI(page);
-  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({ json: { enabled: true, running: true } }));
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  let progress: { processedPositions: number; targetPositions: number } | undefined;
+  let running = true;
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({
+    json: { enabled: true, running, progress },
+  }));
   await page.goto('/history');
   const tab = page.getByRole('link', { name: 'Headers', exact: true });
   await expect(tab).toHaveAccessibleDescription('Archiving headers');
-  await expect(tab.getByTitle('Archiving headers')).toBeVisible();
+  const spinner = tab.getByTitle('Archiving headers');
+  await expect(spinner).toBeVisible();
+  const spinnerAnimation = () => spinner.evaluate((element) => getComputedStyle(element, '::before').animationName);
+  expect(await spinnerAnimation()).not.toBe('none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinnerAnimation()).toBe('none');
+
+  progress = { processedPositions: 23, targetPositions: 50 };
+  await page.clock.runFor(5000);
+  await expect(tab).toHaveAccessibleDescription('Archiving headers, 46% of positions processed');
+  await expect(tab.getByText('46%', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await tab.evaluate((link) => link.scrollWidth)).toBe(await tab.evaluate((link) => link.clientWidth));
+
+  running = false;
+  progress = undefined;
+  await page.clock.runFor(5000);
+  await expect(tab.getByText('46%', { exact: true })).toHaveCount(0);
+  await expect(tab).not.toHaveAttribute('aria-describedby');
 });
 
 test('Search uses a single configured Direct search group without exposing an editor', async ({ page }, testInfo) => {

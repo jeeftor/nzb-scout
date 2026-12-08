@@ -3,7 +3,7 @@
 ## 0.9.11
 
 - See saved positions and gaps on a retention timeline, with monthly header counts available on demand.
-- See the numeric percentage of article positions processed during archive runs.
+- See the numeric percentage of article positions processed during archive runs and in the Headers navigation ring.
 - Open Headers to load group coverage, archive status, and saved date information automatically.
 
 ## 0.9.10

@@ -507,7 +507,7 @@ paths:
   /api/v1/header-archive/activity:
     get:
       operationId: headerArchiveActivity
-      summary: Report whether the archive pilot is enabled and running
+      summary: Report archive activity and progress when a target is known
       responses:
         '200':
           description: In-memory archive activity for the main navigation.
@@ -519,6 +519,13 @@ paths:
                 properties:
                   enabled: {type: boolean}
                   running: {type: boolean}
+                  progress:
+                    type: object
+                    description: Present during an active run with a known target.
+                    required: [processedPositions, targetPositions]
+                    properties:
+                      processedPositions: {type: integer, format: int64, minimum: 0}
+                      targetPositions: {type: integer, format: int64, minimum: 1}
   /api/v1/header-archive:
     get:
       operationId: headerArchiveInventory

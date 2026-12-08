@@ -303,7 +303,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Report whether the archive pilot is enabled and running */
+        /** Report archive activity and progress when a target is known */
         get: operations["headerArchiveActivity"];
         put?: never;
         post?: never;
@@ -1709,6 +1709,13 @@ export interface operations {
                     "application/json": {
                         enabled: boolean;
                         running: boolean;
+                        /** @description Present during an active run with a known target. */
+                        progress?: {
+                            /** Format: int64 */
+                            processedPositions: number;
+                            /** Format: int64 */
+                            targetPositions: number;
+                        };
                     };
                 };
             };

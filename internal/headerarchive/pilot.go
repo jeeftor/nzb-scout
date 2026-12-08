@@ -136,11 +136,11 @@ func (p *Pilot) Cancel(provider, group string) Status {
 	return p.snapshot()
 }
 
-// Running reports whether any archive run is active.
-func (p *Pilot) Running() bool {
+// ActiveProgress returns a consistent snapshot of progress and whether a run is active.
+func (p *Pilot) ActiveProgress() (Progress, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.cancel != nil
+	return p.status.Progress, p.cancel != nil
 }
 
 func (p *Pilot) snapshot() Status {

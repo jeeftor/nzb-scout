@@ -43,8 +43,12 @@ func TestAutomaticIndexCatchesUpAndFollowsActiveArchive(t *testing.T) {
 		return status.IndexedHeaders == 2 && status.IndexedBatches == 2
 	})
 	matches, err := index.Search(ctx, indexTestProvider, indexTestGroup, "live fixture")
-	if err != nil || len(matches.Matches) != 1 || matches.Matches[0].Number != "2" || !archive.Running() {
+	progress, running := archive.ActiveProgress()
+	if err != nil || len(matches.Matches) != 1 || matches.Matches[0].Number != "2" || !running {
 		t.Fatalf("expected a live match before the archive stopped, got matches %+v and error %v", matches, err)
+	}
+	if progress.TargetPositions != 20001 || progress.ReusedPositions != 1 {
+		t.Fatalf("archive activity progress = %+v, want 20001 positions with one reused", progress)
 	}
 	archive.Cancel(indexTestProvider, indexTestGroup)
 }
