@@ -2,28 +2,16 @@
 
 <img src="assets/logo.svg" alt="nzb-scout radar logo" width="144" height="144">
 
-A self-hosted app for finding Usenet posts by **header**, checking article availability, and downloading an NZB or queuing it in **SABnzbd**. The web UI and API both accept an optional title and archive password.
+A self-hosted API that finds Usenet posts by **header / title / password**, builds an NZB, optionally checks the articles on your providers, and sends the NZB to **SABnzbd**. The web UI runs on the same API and shows live progress across search engines.
 
-## Features
-
-- **Search engines.** Search NZBIndex and BinSearch, then Easynews or a direct NNTP scan with a newsgroup and post date. NZBKing is configurable and starts disabled. [Search engines](spec/engines.md)
-- **Live results and history.** See which engines ran, reopen past jobs, and run sample or full article checks against your NNTP providers.
-- **NZB export and SABnzbd.** Download an NZB with an optional password in the filename, or send it to SABnzbd with a category and priority. Follow its download status from nzb-scout. [SABnzbd integration](spec/sabnzbd.md)
-- **Browser links and userscript.** Open `/search?header=XYZ`, paste an NZBLNK, or open a prefilled search from a release you thanked on abook.link.
-- **LAN API.** Use `GET /api/v1/search?header=XYZ&title=Example` for JSON results, or add `&send=1` to queue a hit. The REST API also provides live events over SSE. Use it on a trusted LAN. [API reference](spec/api.md)
-- **Settings and deployment.** Edit YAML-backed settings, see which fields are locked by environment overrides, and test your connections. The Docker image runs as a non-root user. [Configuration](spec/config.md) · [Container](spec/container.md)
-
-## Screenshots
-
-Both screenshots use sample data.
-
-**Search results and engine progress**
-
-![Search results with an NZBIndex hit and a paused SABnzbd download](docs/screenshots/search-results.webp)
-
-**abook.link script setup**
-
-![User Script tab with the prefilled server address and Install abook.link script link](docs/screenshots/user-script.webp)
+## At a glance
+- **Backends:** Easynews search API, NZBIndex, BinSearch, direct NNTP header search, and NZBKing (off by default). See [spec/engines.md](spec/engines.md).
+- **Pretty web UI** for manual searches, with live per-engine progress. See [UI spec](spec/ui.md).
+- **LAN search API:** `GET /api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome` returns search results as JSON. Add `&send=1` to queue a hit in SABnzbd. The initial API requires no credentials and is intended for a trusted LAN.
+- **Browser links:** open `/search?header=XYZ&title=Jef%20is%20awesome` to start a search in the UI. `nzblnk://` links work too. See [the API spec](spec/api.md) for examples.
+- **REST + SSE API** described in OpenAPI. See [api.md](spec/api.md).
+- **Configuration:** first start creates a YAML file. Settings can edit file-backed settings and shows which values are locked by `NZBSCOUT_*` environment overrides. `_FILE` supports mounted secrets. See [config.md](spec/config.md).
+- **Packaging:** a single static Go binary in a `scratch` container, running read-only and as a non-root user. See [container.md](spec/container.md).
 
 ## Roadmap
 See [milestone acceptance](spec/milestones.md) and [image publishing](spec/release.md) for release details.
@@ -46,8 +34,6 @@ curl -fsS http://127.0.0.1:8080/version
 ```
 
 Open `http://127.0.0.1:8080/` for Search, History, and Settings. Configuration and NZBs persist in Docker named volumes. The example binds to loopback. Set `NZBSCOUT_IMAGE` in `.env` to use a milestone candidate instead of the default `latest` image. Optional Easynews and direct NNTP settings are listed in [the container spec](spec/container.md#example-deployment-composeexampleyaml).
-
-To open releases from abook.link, install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The generated script uses the server address shown on that page. After you click **Say thanks** on a release, use **Search in nzb-scout** to open a prefilled form.
 
 ### Set up connections
 
