@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.1';
+const fixtureVersion = '0.6.2';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -108,6 +108,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           if (screen === 'Search') {
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
+            await expect(page.getByLabel('Header', { exact: true })).toHaveAccessibleDescription(/NZBLNK link/);
+            await expect(page.getByRole('link', { name: /Search from abook.link/ })).toHaveAttribute('href', '/user-script');
             await expect(headerVersion).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
             await page.screenshot({ path: testInfo.outputPath('search-form.png'), fullPage: true, animations: 'disabled' });
@@ -122,7 +124,11 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           } else {
             await navigation.getByRole('link', { name: screen }).click();
             await expect(page.getByRole('heading', { name: screen, exact: true })).toBeVisible();
-            if (screen === 'History') await expect(page.getByText('Example Audiobook', { exact: true }).first()).toBeVisible();
+            if (screen === 'History') {
+              const history = page.getByRole('table', { name: 'Search history' });
+              await expect(history.getByRole('link', { name: 'Example Audiobook', exact: true })).toHaveAttribute('href', `/jobs/${jobId}`);
+              await expect(history.getByText('EXAMPLE123', { exact: true })).toBeVisible();
+            }
             if (screen === 'Settings') {
               const buildInfo = page.locator('footer');
               await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
@@ -160,6 +166,11 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
             await expect(page.getByRole('heading', { name: 'abook.link', exact: true })).toBeVisible();
             await expect(page.getByRole('link', { name: 'Install abook.link script' })).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
             await expect(page.locator('dd')).toHaveText(new URL(page.url()).origin);
+            const updateDetails = page.getByText('How updates work', { exact: true });
+            const updateInstructions = page.getByText(/Your userscript manager checks/);
+            await expect(updateInstructions).toBeHidden();
+            await updateDetails.press('Enter');
+            await expect(updateInstructions).toBeVisible();
             await page.getByRole('link', { name: 'Open Search', exact: true }).press('Enter');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
           }
@@ -329,8 +340,8 @@ test('Search shows URL examples that can prefill the form on a phone', async ({ 
   const url = await example.textContent();
   await page.goto(`${url}&auto=0`);
   await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE POST');
-  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Example Book');
-  const password = page.getByLabel('Password', { exact: true });
+  await expect(page.getByRole('textbox', { name: /Title/ })).toHaveValue('Example Book');
+  const password = page.getByRole('textbox', { name: /Archive password/ });
   await expect(password).toHaveValue('sample');
   await expect(password).toHaveAttribute('type', 'text');
   expect(searches).toEqual([]);

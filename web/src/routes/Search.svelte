@@ -625,20 +625,23 @@
   {/key}
 {/snippet}
 
-<div class="search-page" class:editing>
+<div class="search-page">
   {#if editing}
     <div class="search-intro">
       <h1>Search Usenet</h1>
-      <p class="muted">Find a post by its header and download an NZB.</p>
     </div>
+    <div class="search-workspace">
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
-      <label class="header-field">
-        Header
-        <input class="mono" bind:this={headerInput} bind:value={header} oninput={syncURL} maxlength="512" spellcheck="false" autocapitalize="off" autocomplete="off" required />
-      </label>
+      <div class="header-entry">
+        <label class="header-field">
+          Header
+          <input class="mono" bind:this={headerInput} bind:value={header} oninput={syncURL} maxlength="512" spellcheck="false" autocapitalize="off" autocomplete="off" placeholder="Paste a header" aria-describedby="header-hint" required />
+        </label>
+        <p id="header-hint" class="muted query-note">Pasting an NZBLNK link fills the form and starts a search.</p>
+      </div>
       <div class="query-fields">
-        <label>Title <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
-        <label>Password <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
+        <label><span>Title <small>Optional</small></span> <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
+        <label><span>Archive password <small>Optional</small></span> <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
       <details class="query-options" bind:this={directOptions}>
         <summary>Direct search groups and post date</summary>
@@ -667,7 +670,9 @@
         </div>
       </details>
       <details class="query-options">
-        <summary>Search engine options</summary>
+        <summary>Search engine options
+          {#if enginesPicked}<span class="selected-count">{selectedEngines.length} selected</span>{/if}
+        </summary>
         {#if engines.length}
           <fieldset>
             <legend>Search engines</legend>
@@ -696,11 +701,12 @@
         <button class="button-action" type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
       </div>
     </form>
-    <aside aria-label="Search shortcuts">
-      <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
-      {#if capabilities && (!sabConfigured || !checksAvailable)}
-        <p class="muted search-hint"><a href="/settings">Set up optional connections</a> to send NZBs or check article availability.</p>
-      {/if}
+    <aside class="search-shortcuts" aria-labelledby="search-shortcuts-title">
+      <h2 id="search-shortcuts-title">Search shortcuts</h2>
+      <a class="shortcut-link" href="/user-script">
+        <strong>Search from abook.link</strong>
+        <span>Install the browser script.</span>
+      </a>
       <details class="search-url-help">
         <summary>Search from a URL</summary>
         <p>Open a URL on this server to start a search. Only the header is required.</p>
@@ -711,7 +717,11 @@
         <p>Use <code>%20</code> for a space and <code>%2B</code> for a literal plus sign.</p>
         <p>Add <code>&amp;auto=0</code> to prefill the form and review it before searching.</p>
       </details>
+      {#if capabilities && (!sabConfigured || !checksAvailable)}
+        <p class="muted connection-hint"><a href="/settings">Set up optional connections</a> to send NZBs or check article availability.</p>
+      {/if}
     </aside>
+    </div>
   {:else if job}
     {@const hasTitle = !!job.query.title && job.query.title !== job.query.header}
     <div class="header-slip query-summary">
@@ -891,26 +901,34 @@
 
 <style>
   .search-page { min-width: 0; gap: clamp(1rem, 3vw, 1.75rem); }
-  .search-page.editing { max-width: 54rem; }
-  .search-intro { padding-block: clamp(.25rem, 2vw, 1.25rem) .25rem; }
+  .search-intro { padding-block: clamp(.25rem, 1vw, .75rem) 0; }
   .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
-  .search-intro p { margin-block: .5rem 0; }
-  .search-hint { margin: -.25rem 0 0; padding-inline: .125rem; font-size: var(--t-small); }
-  .search-url-help { margin-block-start: .25rem; padding-inline: .125rem; }
+  .search-workspace { display: grid; align-items: start; gap: clamp(1rem, 2vw, 1.5rem); }
+  .search-form { border-block-start: .22rem solid var(--action); }
+  .search-shortcuts { min-inline-size: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--panel-radius); background: linear-gradient(155deg, color-mix(in oklch, var(--action) 9%, var(--petrol-raised)), var(--petrol-raised) 75%); }
+  .search-shortcuts h2 { margin: 0 0 .75rem; }
+  .shortcut-link { display: grid; gap: .25rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--action-wash); text-decoration: none; }
+  .shortcut-link strong { color: var(--action); text-decoration: underline; text-underline-offset: .2em; }
+  .shortcut-link span, .connection-hint { color: var(--lichen); font-size: var(--t-small); }
+  .connection-hint { margin: .625rem 0 0; }
+  .search-url-help { margin-block-start: .5rem; }
   .search-url-help summary { min-block-size: 2.75rem; width: fit-content; align-content: center; cursor: pointer; }
+  .search-url-help summary::marker, .query-options summary::marker { color: var(--timeline); }
   .search-url-help p { margin-block: .5rem; color: var(--lichen); }
   .url-examples { display: grid; gap: .25rem; }
-  .url-examples code { overflow-wrap: anywhere; }
+  .url-examples code { padding: .4rem .5rem; border-radius: .375rem; background: var(--surface-subtle); overflow-wrap: anywhere; }
   .header-slip { padding: clamp(1rem, 3vw, 1.75rem); }
   .header-field, .query-fields label { display: grid; gap: .375rem; min-width: 0; }
   .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
   .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
   .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
+  .query-fields small { margin-inline-start: .25rem; font-weight: 400; }
   .query-note { margin: .375rem 0 0; font-size: var(--t-small); overflow-wrap: anywhere; }
   .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .query-options[open] { padding-block-end: .5rem; }
   .query-options[open] .query-fields { margin-block: .25rem .75rem; }
+  .selected-count { margin-inline-start: .375rem; padding: .125rem .4rem; border-radius: 1rem; background: var(--action-wash); color: var(--action); font-size: var(--t-small); }
   summary { padding-block: .5rem; font-weight: 600; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-end: .25rem; }
   .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
@@ -966,6 +984,9 @@
   .empty-outcome h2 { margin: 0 0 .375rem; }
   .empty-outcome p { margin: 0; color: var(--lichen); }
   .toast { position: fixed; inset: auto auto 1rem 1rem; max-width: min(32rem, calc(100% - 2rem)); padding: .75rem 1rem; margin: 0; background: var(--petrol-raised); border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
+  @media (min-width: 1024px) {
+    .search-workspace { grid-template-columns: minmax(0, 1fr) minmax(16rem, 28%); }
+  }
   @media (max-width: 767px) {
     .query-fields { grid-template-columns: 1fr; }
     .result-table, .result-table tbody, .result-table tr, .result-table td { display: block; }

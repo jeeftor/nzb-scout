@@ -15,7 +15,8 @@
   const statusLabels: Record<SendState, string> = {
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
-  const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+  const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
+  const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
   let filter = $state('')
   let appliedFilter = $state('')
   let items = $state<HistoryItem[]>([])
@@ -131,9 +132,11 @@
     statusRequest = undefined
   }
 
-  function dateLabel(value: string) {
+  function dateParts(value: string) {
     const date = new Date(value)
-    return Number.isNaN(date.getTime()) ? value : dateFormat.format(date)
+    return Number.isNaN(date.getTime())
+      ? { day: value, time: '' }
+      : { day: dayFormat.format(date), time: timeFormat.format(date) }
   }
 
   function outcome(job: HistoryItem['job']) {
@@ -167,17 +170,17 @@
 <svelte:head><title>History · nzb-scout</title></svelte:head>
 
 <header class="history-heading">
-  <div class="history-heading-actions">
-    <h1>History</h1>
-    <button type="button" class="button-ghost" onclick={openClearDialog}>Clear history</button>
+  <h1>History</h1>
+  <div class="history-toolbar">
+    <form class="history-filter" onsubmit={filterNow}>
+      <label for="history-filter">Filter by header or title</label>
+      <div class="filter-inputs">
+        <input id="history-filter" type="search" bind:value={filter} oninput={filterSoon} />
+        <button type="submit" class="button-ghost">Filter</button>
+      </div>
+    </form>
+    <button type="button" class="button-ghost clear-history-trigger" onclick={openClearDialog}>Clear history</button>
   </div>
-  <form class="history-filter" onsubmit={filterNow}>
-    <label for="history-filter">Filter by header or title</label>
-    <div class="filter-inputs">
-      <input id="history-filter" type="search" bind:value={filter} oninput={filterSoon} />
-      <button type="submit" class="button-ghost">Filter</button>
-    </div>
-  </form>
 </header>
 
 <dialog
@@ -209,19 +212,33 @@
   <div class="history-surface">
     <!-- svelte-ignore a11y_no_redundant_roles (Mobile display overrides can remove native table semantics.) -->
     <table class="history-table" aria-label="Search history" role="table">
-      <thead><tr><th scope="col">Header</th><th scope="col">Title</th><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">Sends</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Search</th><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">SABnzbd</th><th scope="col">Actions</th></tr></thead>
       <!-- svelte-ignore a11y_no_redundant_roles (Keep rowgroup semantics with block layout.) -->
       <tbody role="rowgroup">
         {#each items as { job, sends } (job.id)}
+          {@const title = job.query.title?.trim()}
+          {@const hasTitle = !!title && title !== job.query.header}
+          {@const titleId = `history-title-${job.id}`}
+          {@const jobLink = `/jobs/${encodeURIComponent(job.id)}`}
+          {@const date = dateParts(job.createdAt)}
           <!-- svelte-ignore a11y_no_redundant_roles (Keep row semantics with grid layout.) -->
           <tr role="row">
-            <td class="history-header mono" role="cell">{job.query.header}</td>
-            <td class="history-title" role="cell">{job.query.title}</td>
-            <td class="history-date" role="cell"><time datetime={job.createdAt}>{dateLabel(job.createdAt)}</time></td>
-            <td class="history-outcome" class:found={job.status === 'done' && !!job.hit} role="cell">{outcome(job)}</td>
+            <td class="history-search" role="cell">
+              <a id={titleId} class="history-title" class:mono={!hasTitle} href={jobLink}>{hasTitle ? title : job.query.header}</a>
+              {#if hasTitle}<code class="history-header muted">{job.query.header}</code>{/if}
+            </td>
+            <td class="history-date" role="cell">
+              <time datetime={job.createdAt}>
+                <span>{date.day}</span>
+                {#if date.time}<small>{date.time}</small>{/if}
+              </time>
+            </td>
+            <td class="history-outcome" role="cell">
+              <span class="outcome-badge" data-outcome={job.status === 'done' && job.hit ? 'found' : job.status}>{outcome(job)}</span>
+            </td>
             <td class="history-sends" role="cell">
               {#if sends.length}
-                <ul>
+                <ul role="list" aria-label="SABnzbd sends">
                   {#each sends as send (send.id)}
                     <li><span>{send.name}</span> <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
                   {/each}
@@ -230,8 +247,8 @@
             </td>
             <td class="history-actions" role="cell">
               <div class="row-actions">
-                <a class="button-ghost" href={`/jobs/${encodeURIComponent(job.id)}`}>Open</a>
-                <a class="button-ghost" href={repeatSearch(job.query)}>Search again</a>
+                <a class="button-ghost" href={jobLink} aria-describedby={titleId}>Open</a>
+                <a class="button-ghost" href={repeatSearch(job.query)} aria-describedby={titleId}>Search again</a>
               </div>
             </td>
           </tr>
@@ -250,12 +267,23 @@
 {/if}
 
 <style>
-  .history-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; margin-block-end: 24px; }
-  .history-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
-  .history-heading h1 { margin: 0; }
-  .history-filter { display: grid; gap: 6px; inline-size: min(100%, 26rem); }
+  .history-heading { margin-block-end: 16px; }
+  .history-heading h1 { margin-block-end: 18px; }
+  .history-toolbar {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px 20px;
+    padding: 12px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: linear-gradient(105deg, var(--surface-subtle), var(--petrol-raised) 68%);
+  }
+  .history-filter { display: grid; gap: 6px; flex: 1 1 18rem; max-inline-size: 26rem; min-inline-size: 0; }
   .filter-inputs { display: flex; gap: 8px; }
   .filter-inputs input { flex: 1; min-inline-size: 0; background: var(--petrol-raised); }
+  .clear-history-trigger { margin-inline-start: auto; color: var(--signal-text); }
   .history-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-block-end: 16px; }
   .history-error p { margin: 0; color: var(--signal-text); }
   .clear-history-dialog {
@@ -270,21 +298,48 @@
   .clear-history-dialog::backdrop { background: var(--overlay); }
   .clear-history-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
   .clear-history-error, .clear-history-confirm { color: var(--signal-text); }
+  .clear-history-confirm { border-color: var(--signal); background: color-mix(in oklch, var(--signal) 12%, var(--petrol-raised)); }
   .history-surface { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
   .history-surface .empty-state { margin: 0; padding: 20px; }
   .history-table { width: 100%; }
-  .history-table th, .history-table td { padding: 14px 16px; }
+  .history-table th, .history-table td { padding: 14px 16px; vertical-align: middle; }
   .history-table th { background: var(--surface-subtle); color: var(--lichen); white-space: nowrap; }
-  .history-table th:first-child { border-start-start-radius: calc(var(--panel-radius) - 1px); }
+  .history-table th:first-child { width: 34%; border-start-start-radius: calc(var(--panel-radius) - 1px); }
   .history-table th:last-child { border-start-end-radius: calc(var(--panel-radius) - 1px); }
   .history-table tbody tr:last-child td { border-block-end: 0; }
   .history-table td { overflow-wrap: anywhere; }
-  .history-title { font-weight: 600; }
-  .history-date, .history-outcome, .history-sends { color: var(--lichen); }
-  .history-outcome.found { color: var(--sodium-text); font-weight: 600; }
+  .history-table tbody tr:focus-within { background: color-mix(in oklch, var(--action-wash) 30%, var(--petrol-raised)); }
+  .history-title { color: var(--action); font-weight: 700; text-decoration-color: color-mix(in oklch, var(--action) 55%, transparent); }
+  .history-title:hover, .history-title:focus-visible { text-decoration-color: currentColor; }
+  .history-header, .history-date small { display: block; }
+  .history-header { margin-block-start: 4px; font-size: var(--t-small); }
+  .history-date time { display: block; }
+  .history-sends { color: var(--lichen); }
+  .outcome-badge {
+    --outcome-color: var(--lichen);
+    display: inline-flex;
+    align-items: center;
+    gap: .375rem;
+    padding: .2rem .5rem;
+    border: 1px solid color-mix(in oklch, var(--outcome-color) 32%, var(--line));
+    border-radius: 999px;
+    background: color-mix(in oklch, var(--outcome-color) 12%, var(--petrol-raised));
+    color: var(--outcome-color);
+    font-size: var(--t-small);
+    font-weight: 650;
+  }
+  .outcome-badge::before { flex: none; inline-size: .375rem; block-size: .375rem; border-radius: 50%; background: currentColor; content: ''; }
+  .outcome-badge[data-outcome='found'] { --outcome-color: var(--sodium-text); }
+  .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
+  .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
+  .outcome-badge[data-outcome='failed'] { --outcome-color: var(--signal-text); }
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
   .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
+  .history-sends .status-pill { background: color-mix(in oklch, currentColor 9%, var(--petrol-raised)); white-space: normal; }
+  .history-sends .status-pill:is([data-status='queued'], [data-status='downloading']) { color: var(--timeline); }
+  .history-sends .status-pill[data-status='paused'] { color: var(--sodium-text); }
+  .history-actions .row-actions { align-items: stretch; }
   .history-actions a { white-space: nowrap; }
   .load-more { margin-top: 16px; }
   @media (max-width: 1023px) {
@@ -293,9 +348,14 @@
     .history-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 12px; padding: 14px; border-block-end: 1px solid var(--line); }
     .history-table tbody tr:last-child { border-block-end: 0; }
     .history-table td { display: block; padding: 0; border: 0; min-inline-size: 0; }
-    .history-header, .history-title, .history-sends, .history-actions { grid-column: 1 / -1; }
-    .history-header, .history-date, .history-outcome { font-size: var(--t-small); }
-    .history-outcome { justify-self: end; text-align: end; }
+    .history-search, .history-sends, .history-actions { grid-column: 1 / -1; }
+    .history-search { margin-block-end: 4px; }
+    .history-date { font-size: var(--t-small); }
+    .history-outcome { justify-self: end; }
     .history-actions { margin-block-start: 4px; }
+  }
+  @media (max-width: 639px) {
+    .history-toolbar { padding: 12px; }
+    .history-heading h1 { margin-block-end: 12px; }
   }
 </style>
