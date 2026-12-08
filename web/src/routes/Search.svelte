@@ -942,6 +942,8 @@
       initialName={job?.query.title || title || header}
       initialPassword={password}
       initialCategory={category}
+      defaultCategory={capabilities?.sabDefaultCategory}
+      visibleCategories={capabilities?.sabVisibleCategories}
       onClose={() => { target = null }}
       onSent={showSend}
       {download}

@@ -62,7 +62,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/health` | | `{ status, message? }` with status `not_configured`, `available` or `unavailable`. Verifies access with the configured key. |
-| GET | `/capabilities` | | `{ sabConfigured, checksAvailable }` from active configuration, without contacting external services. |
+| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories? }` from active configuration, without contacting external services. |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |

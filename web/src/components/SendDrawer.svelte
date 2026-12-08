@@ -2,18 +2,21 @@
   import EnvironmentText from './EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { post, request } from '../lib/api'
+  import { sabCategoryChoices } from '../lib/sabCategories'
   import type { components } from '../lib/schema'
 
   type Result = components['schemas']['Result']
   type Send = components['schemas']['SendRecord']
 
   let {
-    result, initialName, initialPassword, initialCategory, onClose, onSent, download,
+    result, initialName, initialPassword, initialCategory, defaultCategory = '', visibleCategories = [], onClose, onSent, download,
   }: {
     result: Result
     initialName: string
     initialPassword: string
     initialCategory: string
+    defaultCategory?: string
+    visibleCategories?: string[]
     onClose: () => void
     onSent: (record: Send) => void
     download: (id: string, includePassword: boolean) => Promise<void>
@@ -28,21 +31,35 @@
   let includePassword = $state(false)
   let categories = $state<string[]>([])
   let error = $state('')
-  let categoryError = $state(false)
+  let categoryState = $state<'loading' | 'ready' | 'unavailable'>('loading')
   let sending = $state(false)
   let downloading = $state(false)
+  const limited = $derived(visibleCategories.length > 0)
+  const categoryChoices = $derived(limited ? categories.filter((item) => visibleCategories.includes(item)) : categories)
+  const checkingCategories = $derived(limited && categoryState === 'loading')
+  const linkChoiceUnavailable = $derived(limited && !checkingCategories && initialCategory !== '' &&
+    initialCategory !== '*' && !categoryChoices.includes(initialCategory))
+  const bypassAppDefault = $derived(limited && defaultCategory !== '' && defaultCategory !== '*' && !categoryChoices.includes(defaultCategory))
+  const defaultLabel = $derived.by(() => {
+    if (initialCategory === '*' || bypassAppDefault || defaultCategory === '*') return 'SABnzbd default'
+    return defaultCategory ? `Default (${defaultCategory})` : 'SABnzbd default'
+  })
 
   onMount(() => {
     const previous = document.activeElement
     const controller = new AbortController()
     name = initialName
     password = initialPassword
-    category = initialCategory
+    category = limited || initialCategory === '*' ? '' : initialCategory
     dialog.showModal()
     dialog.querySelector('input')?.focus()
     request<string[]>('/api/v1/sab/categories', { signal: controller.signal })
-      .then((items) => { categories = items.filter((item) => item !== '*') })
-      .catch(() => { if (!controller.signal.aborted) categoryError = true })
+      .then((items) => {
+        categories = sabCategoryChoices(items)
+        if (limited && categoryChoices.includes(initialCategory)) category = initialCategory
+        categoryState = 'ready'
+      })
+      .catch(() => { if (!controller.signal.aborted) categoryState = 'unavailable' })
     return () => {
       controller.abort()
       if (dialog?.open) dialog.close()
@@ -56,14 +73,14 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    if (sending) return
+    if (sending || checkingCategories) return
     sending = true
     error = ''
     try {
       const sent = await post<Send>(`/api/v1/results/${encodeURIComponent(result.id)}/send`, {
         name: name.trim() || undefined,
         password: password || undefined,
-        category: category || undefined,
+        category: category || selectedDefault(),
         priority: priority === '' ? undefined : Number(priority),
         paused,
       })
@@ -74,6 +91,11 @@
     } finally {
       sending = false
     }
+  }
+
+  function selectedDefault() {
+    if (initialCategory === '*') return '*'
+    return bypassAppDefault ? '' : undefined
   }
 
   async function saveNZB() {
@@ -110,12 +132,12 @@
       <div class="drawer-options">
         <label>
           Category
-          <select bind:value={category}>
-            <option value="">Default</option>
-            {#if initialCategory && !categories.includes(initialCategory)}
+          <select bind:value={category} disabled={checkingCategories}>
+            <option value="">{defaultLabel}</option>
+            {#if !limited && initialCategory && initialCategory !== '*' && !categories.includes(initialCategory)}
               <option value={initialCategory}>{initialCategory}</option>
             {/if}
-            {#each categories as item}
+            {#each categoryChoices as item (item)}
               <option value={item}>{item}</option>
             {/each}
           </select>
@@ -131,14 +153,23 @@
           </select>
         </label>
       </div>
-      {#if categoryError}<p class="muted">Categories are unavailable. You can use the default category.</p>{/if}
+      {#if checkingCategories}
+        <p class="muted" role="status">Loading SABnzbd categories…</p>
+      {:else if categoryState === 'unavailable'}
+        <p class="muted" role="status">Categories are unavailable. You can use the default shown above.</p>
+      {:else if limited && !categoryChoices.length}
+        <p class="muted">None of the selected categories are available. You can use the default shown above.</p>
+      {/if}
+      {#if linkChoiceUnavailable}
+        <p class="muted" role="status">The category requested by this link is not available in the drawer. Choose a listed option or use the default shown above.</p>
+      {/if}
       <label class="inline-checkbox"><input type="checkbox" bind:checked={paused} /> Start paused</label>
     </div>
 
     <div class="drawer-footer">
       {#if error}<p class="search-error" role="alert"><EnvironmentText text={error} /></p>{/if}
       <div class="drawer-actions">
-        <button type="submit" class="button-primary" disabled={sending}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
+        <button type="submit" class="button-primary" disabled={sending || checkingCategories}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
         <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>
       </div>
       <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include archive password in downloaded filename</label>

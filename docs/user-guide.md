@@ -74,6 +74,8 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
+To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
+
 When the search finds no matches and Direct search needs a date, choose **Prepare Direct search**. Review the group and enter the date before selecting **Search**.
 
 **Download NZB** saves the descriptor for manual import. **Include archive password in downloaded filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.

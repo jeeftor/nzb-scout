@@ -27,3 +27,9 @@ All calls go to `{sabnzbd.url}/api` with `output=json`. Calls that require the k
 - **Name:** defaults to the Query title, else the header. Characters that are invalid in filenames are replaced.
 - **Archive password:** optional. Prefer the password supplied with the send, then the password supplied with the search, then any password read from the source NZB. Send the selected value through SABnzbd's `password` field. Omit that field if no password is available. The automatic upload uses the plain filename and job name. Users can explicitly export a `Title {{password}}.nzb` filename for manual upload or sharing.
 - **Host whitelist:** SABnzbd can refuse requests for a hostname outside its `host_whitelist`. The setup address check explains how to use a hostname SABnzbd accepts.
+
+## Visible categories
+
+**Settings → Downloads** shows the connection status and SABnzbd defaults. **Visible categories** saves exact SABnzbd category names as `sabnzbd.visible_categories`. An empty list shows all available categories. The Send drawer uses the intersection of the saved list and SABnzbd’s reported names. The built-in `*` category is represented by the default choice. While a limit is active, a category from a link must be in the offered options to prefill the drawer. Otherwise explain why the prefill could not be applied.
+
+The drawer labels the app’s configured default when it is available within the current options. If the visibility list hides that category or SABnzbd does not report it, label the fallback **SABnzbd default** and request SABnzbd's own default explicitly. A failed category lookup uses the same fallback while a limit is active. An explicit wildcard in a link uses SABnzbd’s wildcard behavior. This is a presentation setting for interactive sends. Direct API sends, automatic sends, and connection diagnostics still use their existing semantics.

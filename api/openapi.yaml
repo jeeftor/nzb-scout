@@ -1072,6 +1072,11 @@ components:
       properties:
         sabConfigured: {type: boolean}
         checksAvailable: {type: boolean}
+        sabDefaultCategory: {type: string, description: Default category configured in nzb-scout.}
+        sabVisibleCategories:
+          type: array
+          description: Category names allowed as explicit choices in the Send drawer. Empty means all live choices.
+          items: {type: string}
     EngineInfo:
       type: object
       required: [name, enabled, order]

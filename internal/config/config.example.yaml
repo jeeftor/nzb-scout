@@ -16,6 +16,7 @@ sabnzbd:
   url: http://sabnzbd:8080
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
+  visible_categories: []       # empty = show every live category in the Send drawer
   priority: -100
   timeout: 15s
 

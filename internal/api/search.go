@@ -253,13 +253,20 @@ func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h searchHandlers) capabilities(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, struct {
-		SABConfigured   bool `json:"sabConfigured"`
-		ChecksAvailable bool `json:"checksAvailable"`
+	result := struct {
+		SABConfigured        bool     `json:"sabConfigured"`
+		ChecksAvailable      bool     `json:"checksAvailable"`
+		SABDefaultCategory   string   `json:"sabDefaultCategory,omitempty"`
+		SABVisibleCategories []string `json:"sabVisibleCategories,omitempty"`
 	}{
 		SABConfigured:   h.service.SABConfigured(),
 		ChecksAvailable: h.service.ValidateCheckProviders(nil) == nil,
-	})
+	}
+	if h.options.Config != nil {
+		result.SABDefaultCategory = h.options.Config.SABnzbd.Category
+		result.SABVisibleCategories = h.options.Config.SABnzbd.VisibleCategories
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h searchHandlers) sabHealth(w http.ResponseWriter, r *http.Request) {

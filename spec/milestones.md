@@ -54,4 +54,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M43 | **Engine sources in Search** (ui.md). Show engine badges under each result and bundle available timeline favicons. | Verify per-result badges, merged sources, local icons, and both themes at phone width. |
 
+| M44 | **Download category visibility** (sabnzbd.md, ui.md). Move SABnzbd defaults to Downloads and let the operator choose which categories the Send drawer offers. | Verify live choices, empty settings, wildcard/default behavior, stale categories, link overrides, temporary connection failures, and saved settings. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

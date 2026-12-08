@@ -67,6 +67,11 @@ func (cfg *Config) validate() error {
 	check(cfg.Log.Format == "json" || cfg.Log.Format == "text", "log.format must be json or text")
 	check(isHTTPURL(cfg.SABnzbd.URL), "sabnzbd.url must be an HTTP or HTTPS URL")
 	check(cfg.SABnzbd.Timeout > 0, "sabnzbd.timeout must be positive")
+	for i, category := range cfg.SABnzbd.VisibleCategories {
+		check(category != "*" && strings.TrimSpace(category) != "" && len(category) <= 128 &&
+			utf8.ValidString(category) && !strings.ContainsFunc(category, unicode.IsControl),
+			"sabnzbd.visible_categories[%d] must be a category name of up to 128 bytes, excluding the default wildcard", i)
+	}
 	switch cfg.SABnzbd.Priority {
 	case -100, -2, -1, 0, 1, 2:
 	default:

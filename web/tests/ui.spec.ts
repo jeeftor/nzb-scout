@@ -29,7 +29,7 @@ const send: SendRecord = {
   name: 'Example Audiobook', priority: -2, paused: true, status: 'paused', sentAt: createdAt,
 };
 
-async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksAvailable: true }) {
+async function mockAPI(page: Page, capabilities: components['schemas']['Capabilities'] = { sabConfigured: true, checksAvailable: true }) {
   const sent: Record<string, unknown>[] = [];
   const searches: Record<string, unknown>[] = [];
   const oneShots: URLSearchParams[] = [];
@@ -56,6 +56,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'sabnzbd.category': { value: 'audio', source: 'file', editable: true },
             'sabnzbd.api_key': { set: true, source: 'env-file', editable: false, envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
             'sabnzbd.priority': { value: -100, source: 'file', editable: true },
+            'sabnzbd.visible_categories': { value: [], source: 'default', editable: true },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
@@ -86,7 +87,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
       case `/api/v1/results/${resultId}/send`:
         sent.push(request.postDataJSON() as Record<string, unknown>);
         return route.fulfill({ json: send });
-      case '/api/v1/sab/categories': return route.fulfill({ json: ['test', 'audio'] });
+      case '/api/v1/sab/categories': return route.fulfill({ json: ['*', 'test', 'audio'] });
       case `/api/v1/sab/status/${send.nzoId}`: return route.fulfill({ json: { status: 'paused', percent: 0, eta: '', sizeLeft: '1.1 GB' } });
       case '/readyz': return route.fulfill({ json: { status: 'ready' } });
       case '/version': return route.fulfill({ json: { version: fixtureVersion, commit: 'abc123456789', buildDate: createdAt } });
@@ -156,9 +157,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(deploymentKey).toHaveClass(/\benv-var\b/);
               await instructions.press('Enter');
               await expect(deploymentKey).toBeHidden();
-              const config = page.getByRole('region', { name: 'Configuration', exact: true });
-              const sabnzbd = config.getByText('SABnzbd', { exact: true });
-              await sabnzbd.click();
+              await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+              const config = page.getByRole('region', { name: 'Downloads', exact: true });
               await expect(config.getByText('API key', { exact: true })).toBeVisible();
               await expect(config.getByText('Environment file', { exact: true })).toBeVisible();
               await expect(config.locator('[id="config-sabnzbd.category-source"]').getByText('Config file', { exact: true })).toBeVisible();
@@ -178,7 +178,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await categoryHelp.press('Enter');
               await expect(categoryHelp).toHaveAttribute('aria-expanded', 'false');
               await expect(priorityHelp).toHaveAttribute('aria-expanded', 'true');
-              await sabnzbd.click();
+              await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
+              await expect(setup).toBeVisible();
               await page.evaluate(() => window.scrollTo(0, 0));
             }
           }
@@ -413,6 +414,8 @@ test('keyboard search queues a paused result and restores focus after closing th
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true }).locator('option'))
+    .toHaveText(['SABnzbd default', 'test', 'audio']);
   await drawer.press('Escape');
   await expect(drawer).not.toBeVisible();
   await expect(open).toBeFocused();
@@ -421,6 +424,69 @@ test('keyboard search queues a paused result and restores focus after closing th
   await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).press('Enter');
   await expect.poll(() => sent).toEqual([expect.objectContaining({ paused: true })]);
   expect(searches).toEqual([expect.objectContaining({ header: 'EXAMPLE123' })]);
+});
+
+test('Send offers only live selected categories and bypasses a hidden app default explicitly', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['test', 'removed'],
+  });
+  await page.goto('/search?header=EXAMPLE123&cat=audio');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await expect(category.locator('option')).toHaveText(['SABnzbd default', 'test']);
+  await expect(drawer.getByText(/The category requested by this link is not available/)).toBeVisible();
+  await expect(category).toHaveValue('');
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['']);
+});
+
+test('Send keeps an allowed link category and describes the app default', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['audio', 'test'],
+  });
+  await page.goto('/search?header=EXAMPLE123&cat=test');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await expect(category.locator('option')).toHaveText(['Default (audio)', 'test', 'audio']);
+  await expect(category).toHaveValue('test');
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['test']);
+});
+
+test('Send keeps an explicit wildcard default when the live category list is unavailable', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['test'],
+  });
+  await page.route('**/api/v1/sab/categories', (route) => route.fulfill({ status: 502 }));
+  await page.goto('/search?header=EXAMPLE123&cat=*');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true }).locator('option')).toHaveText(['SABnzbd default']);
+  await expect(drawer.getByText(/Categories are unavailable/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['*']);
+});
+
+test('Downloads settings save only selected live SABnzbd categories', async ({ page }) => {
+  const { changes } = await mockAPI(page);
+  await page.goto('/settings');
+  await expect(page.getByRole('region', { name: 'Providers', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Providers', exact: true })).toBeHidden();
+  const choices = page.getByRole('group', { name: 'Visible categories', exact: true });
+  await expect(choices.getByRole('checkbox')).toHaveCount(2);
+  await expect(choices.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await choices.getByRole('checkbox', { name: 'test' }).check();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'] } }]);
+  await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
+  await expect(page.getByRole('region', { name: 'Connection setup', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connections', exact: true })).toBeFocused();
 });
 
 test('reduced motion keeps the sweep and send drawer static', async ({ page }) => {
@@ -527,6 +593,7 @@ test('theme override survives navigation and reload', async ({ page }) => {
 test('settings lock environment fields and save file edits for restart', async ({ page }) => {
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByRole('region', { name: 'SABnzbd', exact: true }).getByText('API key verified', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   const server = page.locator('details').filter({ has: page.getByText('Server', { exact: true }) });
@@ -1407,12 +1474,14 @@ test('search-only deployments export results and explain unavailable optional se
   expect(exports).toEqual(['', '1']);
   expect(sent).toEqual([]);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByText('Not configured', { exact: true })).toBeVisible();
   expect(categoryRequests).toBe(0);
   await page.route('**/api/v1/capabilities', (route) => route.fulfill({
     json: { sabConfigured: true, checksAvailable: false },
   }));
   await page.reload();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(page.getByText('Could not reach the SABnzbd API.', { exact: true })).toBeVisible();
   expect(categoryRequests).toBe(1);
