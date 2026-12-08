@@ -632,7 +632,7 @@
           </div>
           <div>
             <label>Post date <input type="date" value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
-            <p id="direct-search-date" class="muted query-note">Required for direct search.</p>
+            <p id="direct-search-date" class="muted query-note">Direct search uses this date to limit the header scan. Indexers can search without a date.</p>
           </div>
         </div>
       </details>

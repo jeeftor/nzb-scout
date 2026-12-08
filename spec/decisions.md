@@ -38,3 +38,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 32 | 2026-12-07 | Organize Settings around Connections, Search & engines, Advanced, and Shortcuts | Users see one task at a time. A search field finds configuration settings across sections while keeping unsaved edits. |
 | 33 | 2026-12-07 | Give Direct search its own Settings section and label the group and date controls in Search | Users can find the default groups and scan settings in one place and override them for a dated search. |
 | 34 | 2026-12-07 | Use expandable help next to Settings labels | Users can read about a setting with a mouse, touch, or keyboard. The extra text stays collapsed until needed. |
+| 35 | 2026-12-07 | Put frequently used Direct search settings before advanced tuning | Users can update groups, provider, and date offsets without scrolling through connection limits and implementation details. The settings finder searches both. |

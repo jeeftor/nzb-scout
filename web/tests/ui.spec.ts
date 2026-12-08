@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.5.1';
+const fixtureVersion = '0.5.2';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -58,6 +58,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'engines.directsearch.hours_back': { value: 12, source: 'default', editable: true },
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
+            'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
           restartRequired: changes.length > 0,
@@ -359,8 +360,12 @@ test('Settings shows default groups under Direct search and preserves edits acro
   const groups = page.getByLabel('Search groups', { exact: true });
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   await expect(groups).toHaveValue('alt.binaries.mp3.abooks');
-  await expect(page.getByLabel('Direct search provider', { exact: true })).toHaveValue('primary');
-  const windowInfo = page.getByRole('button', { name: 'About Direct search hours back', exact: true });
+  await expect(page.getByLabel('NNTP provider', { exact: true })).toHaveValue('primary');
+  const tuning = page.getByText('Advanced tuning', { exact: true });
+  const batchSize = page.getByLabel('Headers per batch', { exact: true });
+  await expect(tuning).toBeVisible();
+  await expect(batchSize).toBeHidden();
+  const windowInfo = page.getByRole('button', { name: 'About Hours before post date', exact: true });
   const groupInfo = page.getByRole('button', { name: 'About Search groups', exact: true });
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
   await groupInfo.press('Enter');
@@ -373,6 +378,13 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
   await windowInfo.press('Space');
   await expect(windowInfo).toHaveAttribute('aria-expanded', 'false');
+  await finder.fill('direct search step');
+  await expect(batchSize).toHaveValue('20000');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await expect(batchSize).toBeHidden();
+  await tuning.click();
+  await expect(batchSize).toBeVisible();
+  await tuning.click();
   await groups.fill('alt.binaries.mp3.abooks, alt.binaries.fixture');
   await finder.fill('search groups');
   await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
@@ -404,6 +416,7 @@ test('Search shows the active Direct search groups and accepts per-search overri
   await page.getByText('Direct search groups and post date', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
   await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
+  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/limit the header scan/);
   await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
