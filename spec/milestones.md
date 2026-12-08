@@ -86,4 +86,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M59 | **Simpler Headers workspace** (header-archive-pilot.md, ui.md). Put archive actions, progress, and coverage first. Group occasional diagnostics together. | Verify archive actions and status are visible at phone and desktop widths, archive protections hold, and samples, index maintenance, and monthly counts remain available. |
 
+| M60 | **Synthetic integration screenshots** (integration.md). Exercise the first-visit setup and real SABnzbd with local NNTP fixtures. | Verify connection discovery, archived Direct search, downloaded bytes, and uploaded screenshot artifacts independently of publication. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
