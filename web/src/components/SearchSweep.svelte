@@ -1,4 +1,8 @@
 <script lang="ts">
+  import binsearchIcon from '../../../assets/search-engines/binsearch.png'
+  import easynewsIcon from '../../../assets/search-engines/easynews.png'
+  import nzbindexIcon from '../../../assets/search-engines/nzbindex.png'
+  import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -16,13 +20,11 @@
     onPrepareDirect?: () => void
   } = $props()
 
-  const names: Record<string, string> = {
-    nzbindex: 'NZBIndex',
-    binsearch: 'BinSearch',
-    nzbking: 'NZBKing',
-    easynews: 'Easynews',
-    directsearch: 'Direct search',
-  }
+  const favicons = new Map([
+    ['binsearch', binsearchIcon],
+    ['easynews', easynewsIcon],
+    ['nzbindex', nzbindexIcon],
+  ])
 
   let clock = $state(Date.now())
   let started = $state<Record<string, number>>({})
@@ -98,6 +100,7 @@
   <section class="sweep" aria-label="Search engine activity">
     <div class="sweep-lanes">
       {#each lanes as lane (lane.name)}
+        {@const favicon = favicons.get(lane.name)}
         {@const prepare = lane.name === 'directsearch' ? onPrepareDirect : undefined}
         <button
           type="button"
@@ -108,7 +111,10 @@
           aria-pressed={prepare ? undefined : filter === lane.name}
           onclick={() => prepare ? prepare() : onFilter(filter === lane.name ? '' : lane.name)}
         >
-          <span class="lane-name">{names[lane.name] || lane.name}</span>
+          <span class="lane-name">
+            {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
+            {engineName(lane.name)}
+          </span>
           <span class="lane-track" class:elapsed-track={lane.name !== 'directsearch' || !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
           <span class="lane-status">{prepare ? 'Add a post date to run Direct search' : label(lane.name, lane.state, lane.reason)}</span>
         </button>
@@ -121,7 +127,7 @@
     </div>
     <div class="sr-update" aria-live="polite" aria-relevant="additions">
       {#each lanes.filter(({ state }) => state && !['queued', 'searching'].includes(state.status)) as { name, state, reason } (name)}
-        <p>{names[name] || name}. {label(name, state, reason)}</p>
+        <p>{engineName(name)}. {label(name, state, reason)}</p>
       {/each}
     </div>
   </section>
@@ -131,6 +137,8 @@
   .sweep {
     padding: 0 clamp(.625rem, 1.75vw, 1rem) .625rem;
   }
+  .lane-name { display: inline-flex; align-items: center; gap: .375rem; }
+  .lane-icon { flex: none; padding: 2px; border-radius: 4px; background: #fff; }
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }

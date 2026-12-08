@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.12
+
+- See which engines found each post directly in Search. Merged posts show every contributing engine.
+- Recognize NZBIndex, BinSearch, and Easynews by their icons in the search engine timeline.
+
 ## 0.9.11
 
 - See saved positions and gaps on a retention timeline, with monthly header counts available on demand.

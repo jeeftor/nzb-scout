@@ -284,6 +284,26 @@ small { font-size: var(--t-small); }
 
 .query-fields > * { min-inline-size: 0; }
 
+.outcome-badge {
+	--outcome-color: var(--lichen);
+	display: inline-flex;
+	align-items: center;
+	gap: .375rem;
+	padding: .2rem .5rem;
+	border: 1px solid color-mix(in oklch, var(--outcome-color) 32%, var(--line));
+	border-radius: 999px;
+	background: color-mix(in oklch, var(--outcome-color) 12%, var(--petrol-raised));
+	color: var(--outcome-color);
+	font-size: var(--t-small);
+	font-weight: 650;
+}
+.outcome-badge::before { flex: none; inline-size: .375rem; block-size: .375rem; border-radius: 50%; background: currentColor; content: ''; }
+.outcome-badge[data-engine='binsearch'] { --outcome-color: var(--sodium-text); }
+.outcome-badge[data-engine='directsearch'] { --outcome-color: var(--timeline); }
+.outcome-badge[data-engine='easynews'] { --outcome-color: light-dark(#16664c, var(--verdigris)); }
+.outcome-badge[data-engine='nzbindex'] { --outcome-color: var(--action); }
+.outcome-badge[data-engine='nzbking'] { --outcome-color: light-dark(#8a4477, #ed9fce); }
+
 .sweep { min-inline-size: 0; }
 
 .lane {

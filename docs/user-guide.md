@@ -71,7 +71,7 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 ## Search and send
 
 1. Open **Search**, enter a known header, and optionally add a title and archive password. Pasting an NZBLNK into **Header** fills the form and starts searching. Open **Search from a URL** under **Search shortcuts** for examples. Use `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching, `%20` for a space, and `%2B` for a literal plus sign.
-2. Select **Search**. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
+2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
 When the search finds no matches and Direct search needs a date, choose **Prepare Direct search**. Review the group and enter the date before selecting **Search**.

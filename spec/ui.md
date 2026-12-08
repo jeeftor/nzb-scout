@@ -97,7 +97,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 ```
 
 ### Search results (lg)
-The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. When Direct search is available and a date is missing, **Prepare Direct search** opens the editable search with the date field focused and Direct search selected. It waits for the user to submit.
+Search result rows show one badge per contributing engine below the subject, including every source of a merged result. Explain that merged results share message IDs. Use the same names and accent colors as History and let badges wrap. The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. When Direct search is available and a date is missing, **Prepare Direct search** opens the editable search with the date field focused and Direct search selected. It waits for the user to submit.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ nzb-scout       Search   History   Settings   User Script                │
@@ -135,7 +135,7 @@ The search summary leads with the title when supplied and shows the Usenet heade
 ```
 
 ## Sweep (engine board)
-This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary.
+This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary. Where a bundled favicon is available, show it decoratively beside the engine name. Serve these icons with the app and always show the text name.
 
 - **Time axis:** the track's x-axis is elapsed time, shared by every lane. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
 - **Direct search:** shows scan progress instead of time (`scanned / total` article positions across selected groups). Its summary reads "Scanning 41% of 2.1M headers".
