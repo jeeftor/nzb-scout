@@ -11,7 +11,7 @@ import (
 )
 
 func TestFrontendServesAppRoutesAndOnlyExistingAssets(t *testing.T) {
-	frontend, err := Frontend()
+	frontend, err := Frontend("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestFrontendServesAppRoutesAndOnlyExistingAssets(t *testing.T) {
 }
 
 func TestFrontendAutoSendChecksOriginalNavigation(t *testing.T) {
-	frontend, err := Frontend()
+	frontend, err := Frontend("")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,5 +54,35 @@ func TestFrontendAutoSendChecksOriginalNavigation(t *testing.T) {
 			strings.Contains(response.Body.String(), autoSendOn) != (source == "same-origin") {
 			t.Errorf("unexpected auto-send response for Sec-Fetch-Site %q", source)
 		}
+	}
+}
+
+func TestFrontendUserScriptUsesPublicOrRequestOrigin(t *testing.T) {
+	for _, tt := range []struct {
+		name, baseURL, requestURL, origin string
+	}{
+		{"direct HTTP", "", "http://scout.example.net:8080", "http://scout.example.net:8080"},
+		{"direct HTTPS", "", "https://scout.example.net", "https://scout.example.net"},
+		{"reverse proxy", "https://scout.example.net/", "http://localhost:8080", "https://scout.example.net"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			frontend, err := Frontend(tt.baseURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			page := httptest.NewRecorder()
+			frontend.ServeHTTP(page, httptest.NewRequest(http.MethodGet, tt.requestURL+"/user-script", nil))
+			if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `name="nzb-scout-user-script-origin" content="`+tt.origin+`"`) {
+				t.Fatalf("setup page did not display the installer destination: status %d", page.Code)
+			}
+			script := httptest.NewRecorder()
+			frontend.ServeHTTP(script, httptest.NewRequest(http.MethodGet, tt.requestURL+abookScriptPath, nil))
+			body := script.Body.String()
+			if script.Code != http.StatusOK || !strings.Contains(script.Header().Get("Content-Type"), "javascript") ||
+				script.Header().Get("Cache-Control") != "no-store" || !strings.HasPrefix(body, "// ==UserScript==") ||
+				!strings.Contains(body, `const scoutOrigin = "`+tt.origin+`";`) || strings.Contains(body, "__NZB_SCOUT_ORIGIN__") {
+				t.Fatalf("installer did not serve configured JavaScript: status %d", script.Code)
+			}
+		})
 	}
 }

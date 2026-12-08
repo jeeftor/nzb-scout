@@ -5,9 +5,12 @@ package web
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"errors"
+	"html"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -15,11 +18,15 @@ import (
 //go:embed dist
 var frontendFiles embed.FS
 
+//go:embed abook.user.js
+var abookScript []byte
+
 const autoSendOff = `<meta name="nzb-scout-auto-send" content="0"`
 const autoSendOn = `<meta name="nzb-scout-auto-send" content="1"`
+const abookScriptPath = "/user-script/nzb-scout.user.js"
 
 // Frontend serves the bundled UI and its assets from the Go binary.
-func Frontend() (http.Handler, error) {
+func Frontend(baseURL string) (http.Handler, error) {
 	dist, err := fs.Sub(frontendFiles, "dist")
 	if err != nil {
 		return nil, err
@@ -33,11 +40,21 @@ func Frontend() (http.Handler, error) {
 	}
 	sameOriginIndex := bytes.Replace(index, []byte(autoSendOff), []byte(autoSendOn), 1)
 	assets := http.FileServerFS(dist)
+	publicURL, _ := url.Parse(baseURL)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet && r.Method != http.MethodHead {
 			w.Header().Set("Allow", "GET, HEAD")
 			http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.Path == abookScriptPath {
+			origin, _ := json.Marshal(frontendOrigin(publicURL, r))
+			script := bytes.Replace(abookScript, []byte(`"__NZB_SCOUT_ORIGIN__"`), origin, 1)
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			w.Header().Set("X-Content-Type-Options", "nosniff")
+			http.ServeContent(w, r, "nzb-scout.user.js", time.Time{}, bytes.NewReader(script))
 			return
 		}
 		if isFrontendRoute(r.URL.Path) {
@@ -47,6 +64,11 @@ func Frontend() (http.Handler, error) {
 			page := index
 			if r.Header.Get("Sec-Fetch-Site") == "same-origin" {
 				page = sameOriginIndex
+			}
+			if r.URL.Path == "/user-script" {
+				origin := html.EscapeString(frontendOrigin(publicURL, r))
+				meta := []byte(`<meta name="nzb-scout-user-script-origin" content="` + origin + `"></head>`)
+				page = bytes.Replace(page, []byte("</head>"), meta, 1)
 			}
 			http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(page))
 			return
@@ -60,6 +82,17 @@ func Frontend() (http.Handler, error) {
 		}
 		http.NotFound(w, r)
 	}), nil
+}
+
+func frontendOrigin(publicURL *url.URL, r *http.Request) string {
+	if publicURL != nil && publicURL.Host != "" && (publicURL.Scheme == "http" || publicURL.Scheme == "https") {
+		return (&url.URL{Scheme: publicURL.Scheme, Host: publicURL.Host}).String()
+	}
+	scheme := "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	return (&url.URL{Scheme: scheme, Host: r.Host}).String()
 }
 
 func isFrontendRoute(path string) bool {

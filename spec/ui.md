@@ -187,7 +187,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
   - **Providers:** host, connections, **Test connection**.
   - **SABnzbd:** URL, reachable yes/no, categories.
   - **Shortcuts:** the bookmarklet as a draggable link, a **Register nzblnk handler** button, and copyable example URLs for `/search?…` and `/api/v1/search?…` built from `server.base_url`.
-- **User Script** (`/user-script`). Preview the abook.link handoff in a dedicated tab. The planned script reads the visible Search value as the Usenet header after you manually thank a post. It can include the optional NZB password, title, and author when present. The preview gives you a manual path to Search with those details. Installation and page reading are future work.
+- **User Script** (`/user-script`). Show the nzb-scout destination and provide a ready-to-install abook.link userscript. Use the configured public origin when present and the current request origin otherwise. After you manually thank a post, the script adds **Search in nzb-scout** to each unlocked release with a recognized Search or Code field. The link opens a prefilled Search form for review. Pass the optional NZB password when present and use an author and book title as the search title when both are available. Detect release blocks that render after navigation or unlock.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy
