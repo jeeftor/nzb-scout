@@ -28,3 +28,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 22 | 2026-12-07 | Preview the abook.link userscript flow before offering an installable script | The user thanks the post. A future script can read the visible search string and optional metadata, using the existing Search entry point. |
 | 23 | 2026-12-07 | Clear history permanently deletes finished jobs after confirmation | Clearing applies across filters and keeps SABnzbd downloads. Wait for search and result work to finish so a send or cache write can complete safely. |
 | 24 | 2026-12-07 | Serve a configured userscript from the User Script tab | The user unlocks a release through the forum. A link uses the existing Search entry point for review with the destination preconfigured by the app. |
+| 25 | 2026-12-07 | Put browser search URL examples next to the Search form | Users can see supported fields and how to prefill a search using the existing URL entry point. |

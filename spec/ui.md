@@ -179,6 +179,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | **EmptyState** | Text and one action, with no illustrations. |
 
 ## Pages
+- **Search:** offer expandable URL examples below the form. Show the required header, an example with a URL-encoded title and optional NZB password, and how to use `auto=0` to review the filled form before searching.
 - **History:** a table of past jobs with columns header (mono), title, when, outcome ("Found by Easynews", "Nothing found", "Failed"), and sends with their pills. A search box filters by header or title. Row actions: **Open** (goes to `/jobs/:id`) and **Search again**. Empty: "No searches yet. Searches you run show up here."
   - **Clear history** confirms permanent deletion of all finished searches across filters and explains that the old job links will stop working. Already queued SABnzbd downloads stay in SABnzbd. After success, reload the unfiltered history. If work is still active, show the retryable API error.
 - **Settings:** shows the effective configuration and lets you edit YAML-backed, non-secret fields. Each field shows its source. Environment and flag overrides are locked and labeled. Credentials show whether they are set. After saving, show which changes are pending restart and keep the active values visible until restart.

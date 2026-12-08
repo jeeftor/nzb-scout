@@ -628,7 +628,18 @@
         <button class="button-action" type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
       </div>
     </form>
-    <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
+    <aside aria-label="Search shortcuts">
+      <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
+      <details class="search-url-help">
+        <summary>Search from a URL</summary>
+        <p>Open a URL on this server to start a search. Only the header is required.</p>
+        <div class="url-examples">
+          <code>/search?header=EXAMPLE123</code>
+          <code>/search?header=EXAMPLE123&amp;title=Example%20Book&amp;password=sample</code>
+        </div>
+        <p>Add <code>&amp;auto=0</code> to prefill the form and review it before searching.</p>
+      </details>
+    </aside>
   {:else if job}
     <div class="header-slip query-summary">
       <div>
@@ -774,6 +785,11 @@
   .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
   .search-intro p { margin-block: .5rem 0; }
   .search-hint { margin: -.25rem 0 0; padding-inline: .125rem; font-size: var(--t-small); }
+  .search-url-help { margin-block-start: .25rem; padding-inline: .125rem; }
+  .search-url-help summary { min-block-size: 2.75rem; width: fit-content; align-content: center; cursor: pointer; }
+  .search-url-help p { margin-block: .5rem; color: var(--lichen); }
+  .url-examples { display: grid; gap: .25rem; }
+  .url-examples code { overflow-wrap: anywhere; }
   .header-slip { padding: clamp(1rem, 3vw, 1.75rem); }
   .header-field, .query-fields label, .password-field { display: grid; gap: .375rem; min-width: 0; }
   .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
