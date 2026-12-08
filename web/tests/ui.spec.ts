@@ -1131,13 +1131,15 @@ test('Headers exposes archive actions and progress without expanding the tools',
     } });
   });
   let timelineRequests = 0;
-  let monthlyCountsRequested = false;
   await page.route('**/api/v1/providers/primary/groups/archive/dates?*', (route) => {
-    timelineRequests++;
+    const complete = ++timelineRequests >= 2;
     return route.fulfill({ json: {
-      earliestObservedAt: '2026-03-01T00:00:00Z', newestObservedAt: '2026-03-12T00:00:00Z',
-      months: [{ month: '2026-03', headerCount: monthlyCountsRequested ? 1234 : 750 }],
-      indexedChunks: monthlyCountsRequested ? 2 : 1, totalChunks: 2,
+      earliestObservedAt: complete ? '2013-01-01T00:00:00Z' : '2026-03-01T00:00:00Z',
+      newestObservedAt: '2026-03-12T00:00:00Z',
+      months: complete
+        ? [{ month: '2013-01', headerCount: 2110 }, { month: '2026-03', headerCount: 1234 }]
+        : [{ month: '2026-03', headerCount: 750 }],
+      indexedChunks: complete ? 2 : 1, totalChunks: 2,
     } });
   });
   const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false, fetchElapsedMs: 0 };
@@ -1170,14 +1172,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
   await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
   await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
-  const retention = page.getByRole('region', { name: 'Retention timeline' });
+  const retention = page.getByRole('region', { name: 'Article position coverage' });
   await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('Oldest position')).toContainText('2009-01-09');
-  const yearTicks = retention.locator('.year');
-  await expect(yearTicks).toHaveCount(18);
-  await expect(yearTicks.first()).toHaveText('2026');
-  await expect(yearTicks.last()).toHaveText('2009');
-  await expect(yearTicks.nth(1)).toHaveText('');
   await expect(retention.getByText('Newest position')).toContainText('2026-04-12');
   await expect(retention.locator('.endpoints > span').first()).toContainText('Newest position');
   await expect.poll(() => statusReads).toBeGreaterThan(0);
@@ -1220,17 +1217,29 @@ test('Headers exposes archive actions and progress without expanding the tools',
   })).toEqual([255, 255, 0, 255]);
   expect(timelineRequests).toBe(0);
   await tools.click();
-  await expect(page.getByText('Dates from 1 of 2 batches.')).toBeVisible();
   await expect(page.getByRole('button', { name: `Run sample for ${group}`, exact: true })).toBeVisible();
-  expect(timelineRequests).toBe(1);
-  const previews = timelineRequests;
-  monthlyCountsRequested = true;
-  await page.getByRole('button', { name: 'Show monthly counts', exact: true }).press('Enter');
-  const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
-  await expect(month).toBeVisible();
-  expect(timelineRequests).toBeGreaterThan(previews);
+  expect(timelineRequests).toBe(0);
   await tools.click();
+  const dates = page.getByRole('region', { name: 'Saved header dates' });
+  await dates.getByRole('button', { name: 'Show monthly counts', exact: true }).press('Enter');
+  const month = dates.getByRole('cell', { name: 'January 2013, 2,110 saved headers' });
+  await expect(month).toBeVisible();
+  const yearLabels = dates.locator('.year-label');
+  const savedMonths = dates.locator('.calendar-month.saved');
+  await expect(yearLabels).toHaveCount(18);
+  await expect(yearLabels.first()).toHaveText('2026');
+  await expect(yearLabels.last()).toHaveText('2009');
+  await expect(yearLabels.nth(1)).toHaveText('');
+  await expect(savedMonths).toHaveCount(2);
+  await expect(dates.locator('.calendar-year').nth(13).locator('.calendar-month.saved')).toHaveAttribute('title', 'January 2013, 2,110 saved headers');
+  expect(timelineRequests).toBe(2);
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(yearLabels).toHaveText(Array.from({ length: 18 }, (_, index) => String(2026 - index)));
+  await dates.screenshot({ path: testInfo.outputPath('headers-saved-calendar.png'), animations: 'disabled' });
+  await dates.getByRole('button', { name: 'Hide monthly counts', exact: true }).click();
   await expect(month).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 844 });
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
@@ -1261,12 +1270,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
     return canvas.getContext('2d')!.getImageData(Math.floor(canvas.width * 0.775), 1, 1, 1).data[3];
   })).toBeGreaterThan(200);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  await page.setViewportSize({ width: 1440, height: 960 });
-  await expect(yearTicks).toHaveText(Array.from({ length: 18 }, (_, index) => String(2026 - index)));
-  await retention.screenshot({ path: testInfo.outputPath('headers-retention-years.png'), animations: 'disabled' });
   reportDates = false;
   await page.getByRole('button', { name: `Check coverage for ${group}`, exact: true }).click();
-  await expect(yearTicks).toHaveCount(0);
+  await expect(retention.getByText('2026-04-12')).toHaveCount(0);
   await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
 });
 

@@ -47,7 +47,6 @@
   const archiveSizes = [10000, 100000, 1000000]
   const lifetime = new AbortController()
   const archivePolls = new Map<string, symbol>()
-  let archiveToolsOpen = $state<Record<string, boolean>>({})
   let archives = $state<Record<string, ArchiveProgress>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
@@ -538,8 +537,17 @@
               checking={!check || check.state === 'checking'}
             />
           {/if}
+          {#if workspace && archiveAvailable && provider && !providerProblem && canContinueOlder}
+            <ArchiveTimeline
+              provider={provider.name}
+              group={name}
+              oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
+              newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
+              refreshToken={timelineRefreshes[providerGroup]}
+            />
+          {/if}
           {#if workspace}
-            <details class="header-sample archive-tools" bind:open={archiveToolsOpen[providerGroup]}>
+            <details class="header-sample archive-tools">
               <summary aria-label={`Archive tools for ${name}`}>Archive tools</summary>
               <div class="sample-section">
                 <strong>Sample headers</strong>
@@ -547,17 +555,6 @@
               </div>
               {#if indexAvailable && provider}
                 <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
-              {/if}
-              {#if archiveAvailable && provider && !providerProblem}
-                <ArchiveTimeline
-                  active={archiveToolsOpen[providerGroup]}
-                  hasSavedBatches={canContinueOlder}
-                  provider={provider.name}
-                  group={name}
-                  oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
-                  newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
-                  refreshToken={timelineRefreshes[providerGroup]}
-                />
               {/if}
             </details>
           {:else}

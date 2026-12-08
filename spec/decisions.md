@@ -68,3 +68,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 62 | 2026-12-08 | Exercise real SABnzbd with a synthetic local NNTP server | Use disposable credentials and upload integration screenshots separately from release publication. |
 | 63 | 2026-12-08 | Add a separate calendar ruler to article coverage | The observed endpoint years provide calendar context without estimating dates for interior article positions. |
 | 64 | 2026-12-08 | Show archive query scope and live scan progress separately | Use committed header counts for the archive query and measured article positions for the live percentage. |
+| 65 | 2026-12-08 | Align year labels with saved posting months | Draw calendar highlights from the same monthly counts as the table. Article positions retain their own scale. |

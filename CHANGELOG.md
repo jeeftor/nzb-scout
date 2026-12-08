@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.11
+
+- See saved headers under their actual posting months on the Headers calendar. The article-position bar keeps its exact saved and unsaved counts.
+
 ## 0.11.10
 
 - See how many indexed headers Direct search is looking through. Live NNTP scans show the percentage of article positions checked.
