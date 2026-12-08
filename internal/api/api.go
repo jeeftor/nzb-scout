@@ -6,8 +6,6 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
-	"net/url"
-	"strings"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
@@ -19,8 +17,6 @@ import (
 
 // Options contains the HTTP server's dependency settings.
 type Options struct {
-	SABURL             string
-	SABTimeout         time.Duration
 	Logger             *slog.Logger
 	Version            VersionInfo
 	Search             *search.Service
@@ -45,17 +41,6 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	timeout := opts.SABTimeout
-	if timeout <= 0 {
-		timeout = 15 * time.Second
-	}
-	client := &http.Client{
-		Timeout: timeout,
-		CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-
 	mux := http.NewServeMux()
 	if frontend, err := web.Frontend(opts.BaseURL); err != nil {
 		logger.Error("load embedded web UI", "error", err)
@@ -86,23 +71,13 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 		_ = json.NewEncoder(w).Encode(opts.Version)
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		statusCode := http.StatusOK
-		response := readinessResponse{Status: "ready"}
 		if err := database.Ping(r.Context()); err != nil {
-			response.Reasons = append(response.Reasons, "The state database is unavailable.")
-		}
-		if reason := sabReadinessReason(r, client, opts.SABURL); reason != "" {
-			response.Reasons = append(response.Reasons, reason)
-		}
-		if len(response.Reasons) > 0 {
-			response.Status = "not_ready"
-			statusCode = http.StatusServiceUnavailable
+			response := readinessResponse{Status: "not_ready", Reasons: []string{"The state database is unavailable."}}
 			logger.DebugContext(r.Context(), "service not ready", "reasons", response.Reasons)
+			writeJSON(w, http.StatusServiceUnavailable, response)
+			return
 		}
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(statusCode)
-		_ = json.NewEncoder(w).Encode(response)
+		writeJSON(w, http.StatusOK, readinessResponse{Status: "ready"})
 	})
 	if opts.Search != nil {
 		mountSearch(mux, database, opts, logger)
@@ -118,45 +93,4 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 type readinessResponse struct {
 	Status  string   `json:"status"`
 	Reasons []string `json:"reasons,omitempty"`
-}
-
-func sabReadinessReason(r *http.Request, client *http.Client, baseURL string) string {
-	if baseURL == "" {
-		return "Configure the SABnzbd URL to enable readiness."
-	}
-	endpoint, err := url.Parse(baseURL)
-	if err != nil || (endpoint.Scheme != "http" && endpoint.Scheme != "https") || endpoint.Host == "" || endpoint.User != nil {
-		return "Configure a valid HTTP or HTTPS SABnzbd URL."
-	}
-	endpoint = endpoint.JoinPath("api")
-	// SABnzbd's public version endpoint only tests reachability. Keep API keys out of its URL.
-	endpoint.RawQuery = url.Values{"mode": {"version"}, "output": {"json"}}.Encode()
-	endpoint.Fragment = ""
-	request, err := http.NewRequestWithContext(r.Context(), http.MethodGet, endpoint.String(), nil)
-	if err != nil {
-		return "Configure a valid HTTP or HTTPS SABnzbd URL."
-	}
-	response, err := client.Do(request)
-	if err != nil {
-		return "SABnzbd is unreachable. Check that the configured instance is running."
-	}
-	defer response.Body.Close()
-
-	switch response.StatusCode {
-	case http.StatusOK:
-	case http.StatusBadRequest, http.StatusForbidden:
-		return "SABnzbd refused the version request. Check the configured hostname and SABnzbd's host whitelist."
-	default:
-		return "SABnzbd returned an unsuccessful response to the version request."
-	}
-
-	const maxVersionResponse = 4 << 10
-	body, err := io.ReadAll(io.LimitReader(response.Body, maxVersionResponse+1))
-	var version struct {
-		Version string `json:"version"`
-	}
-	if err != nil || len(body) > maxVersionResponse || json.Unmarshal(body, &version) != nil || strings.TrimSpace(version.Version) == "" {
-		return "SABnzbd returned an invalid version response. Check that the configured URL points to SABnzbd."
-	}
-	return ""
 }

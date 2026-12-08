@@ -92,6 +92,9 @@ func TestPublicIndexerRecognizesProviderMiss(t *testing.T) {
 		body  string
 	}{
 		{NewBinSearch("test"), `<title>Fixture - Binsearch results</title><form name="r"><i>No results</i> <i>in most popular groups</i></form>`},
+		{NewBinSearch("test"), `<title>Binsearch -- Usenet search engine</title><form action="/search"><input name="q" value="fixture"></form>
+			<form action="/nzb"><input type="hidden" name="q" value="fixture"><table class="result-table">
+			<tbody><tr><th></th><th></th><th>Subject</th><th>Age</th></tr></tbody></table></form>`},
 		{NewNZBKing("test"), `<title>NZBKing - Usenet Indexer</title><form class="search"><input name="q"></form>Your search criteria did not match any documents.`},
 	}
 	for _, test := range tests {
@@ -138,6 +141,17 @@ func TestPublicIndexerRejectsUnexpectedPageRedirectAndOversizedBody(t *testing.T
 		_, err := index.get(t.Context(), path, "text/html", 4)
 		assertEngineFailure(t, err, "response_too_large", 0)
 	}
+}
+
+func TestBinSearchRejectsUnparseableCandidateRows(t *testing.T) {
+	index := NewBinSearch("test")
+	index.client.Transport = fixtureTransport(func(*http.Request) (*http.Response, error) {
+		return indexFixture(http.StatusOK, `<title>Binsearch -- Usenet search engine</title><form action="/search"><input name="q"></form>
+			<form action="/nzb"><table class="result-table"><tbody><tr><th>Subject</th><th>Age</th></tr>
+			<tr><td>Unrecognized candidate</td><td>1 d</td></tr></tbody></table></form>`), nil
+	})
+	_, err := index.Search(t.Context(), domain.Query{Header: "fixture"}, nil)
+	assertEngineFailure(t, err, "unrecognized_page", 0)
 }
 
 func TestPublicIndexerPreservesContextCancellation(t *testing.T) {

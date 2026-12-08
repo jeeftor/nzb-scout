@@ -9,6 +9,7 @@
   type ConfigView = components['schemas']['ConfigView']
   type Engine = components['schemas']['EngineInfo']
   type Provider = components['schemas']['ProviderInfo']
+  type Capabilities = components['schemas']['Capabilities']
   type Version = paths['/version']['get']['responses'][200]['content']['application/json']
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
@@ -37,6 +38,7 @@
   let saving = $state(false)
   let engines = $state<Engine[] | null>(null)
   let providers = $state<Provider[] | null>(null)
+  let sabConfigured = $state<boolean>()
   let categories = $state<string[] | null>(null)
   let engineError = $state('')
   let providerError = $state('')
@@ -73,10 +75,23 @@
     }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' })
     void request<Provider[]>('/api/v1/providers', { signal }).then((items) => { providers = items })
       .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
-    void request<string[]>('/api/v1/sab/categories', { signal }).then((items) => { categories = items })
-      .catch(() => { if (!signal.aborted) categoryError = 'Could not read categories. Check your SABnzbd connection.' })
+    void loadSAB(signal)
     return () => pending.abort()
   })
+
+  async function loadSAB(signal: AbortSignal) {
+    try {
+      const capabilities = await request<Capabilities>('/api/v1/capabilities', { signal })
+      if (signal.aborted) return
+      sabConfigured = capabilities.sabConfigured
+      if (sabConfigured) categories = await request<string[]>('/api/v1/sab/categories', { signal })
+    } catch (error) {
+      if (signal.aborted) return
+      categoryError = sabConfigured && error instanceof Error
+        ? error.message
+        : 'Could not check the SABnzbd connection.'
+    }
+  }
 
   async function loadConfig(signal?: AbortSignal) {
     configError = ''
@@ -290,12 +305,29 @@
 <section class="settings-panel" aria-labelledby="settings-sabnzbd">
   <h2 id="settings-sabnzbd">SABnzbd</h2>
   <dl class="connection-info">
-    <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
-    <dt>Connection</dt><dd class:failed={!!categoryError}>{#if categories}<span class="status-pill" data-status="completed">API key verified</span>{:else}{categoryError || 'Checking…'}{/if}</dd>
+    {#if sabConfigured}
+      <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
+    {/if}
+    <dt>Connection</dt>
+    <dd>
+      {#if categories}
+        <span class="status-pill" data-status="completed">API key verified</span>
+      {:else if sabConfigured === false}
+        <span class="status-pill">Not configured</span>
+      {:else if categoryError}
+        <span class="status-pill" data-status="failed">Unavailable</span>
+        <p class="failed">{categoryError}</p>
+      {:else}
+        Checking…
+      {/if}
+    </dd>
     {#if categories}
       <dt>Categories</dt><dd>{categories.length ? categories.join(', ') : 'No categories configured'}</dd>
     {/if}
   </dl>
+  {#if sabConfigured === false}
+    <p class="muted">Connect SABnzbd to send NZBs from nzb-scout.</p>
+  {/if}
 </section>
 </div>
 

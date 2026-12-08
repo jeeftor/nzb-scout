@@ -24,7 +24,11 @@ A multi-stage `Dockerfile`:
 - **Shutdown:** on SIGTERM, it stops accepting connections, cancels running jobs (marking them `cancelled`), lets in-flight sends finish for up to 10 s, then exits `0`.
 - **Logs:** go to stdout as JSON (slog), one line per request at `debug`. Startup reports the build, enabled engines and configuration state without credentials, including exact settings for a missing SABnzbd key. Every send is logged at `info`, with the user, name and category.
 
-## Example deployment (`compose.example.yaml`)
+## Default deployment (`compose.yaml`)
+
+The default Compose file starts public indexer search and NZB export with no credentials, publishes a loopback port, and persists configuration and search history in named volumes. Optionally add `compose.setup.yaml` to mount a separate setup key from `secrets/setup_key` and enable connection setup in Settings. Keep the secret directory mode `0700` and the mounted file mode `0444` for the container user. Existing deployments may continue using the SABnzbd example.
+
+## Deployment with environment-managed SABnzbd (`compose.example.yaml`)
 ```yaml
 services:
   nzb-scout:

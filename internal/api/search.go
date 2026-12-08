@@ -43,7 +43,9 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	routes.HandleFunc("GET /api/v1/results/{id}/check", handlers.latestCheck)
 	routes.HandleFunc("POST /api/v1/results/{id}/check", handlers.mutation(handlers.startCheck))
 	routes.HandleFunc("POST /api/v1/results/{id}/send", handlers.mutation(handlers.send))
+	routes.HandleFunc("GET /api/v1/capabilities", handlers.capabilities)
 	routes.HandleFunc("GET /api/v1/sab/categories", handlers.categories)
+	routes.HandleFunc("GET /api/v1/sab/health", handlers.sabHealth)
 	routes.HandleFunc("GET /api/v1/sab/status/{nzoId}", handlers.sabStatus)
 	routes.HandleFunc("GET /api/v1/openapi.json", handlers.openAPI)
 	if options.ConfigEditor != nil {
@@ -248,6 +250,36 @@ func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 		categories = []string{}
 	}
 	writeJSON(w, http.StatusOK, categories)
+}
+
+func (h searchHandlers) capabilities(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		SABConfigured   bool `json:"sabConfigured"`
+		ChecksAvailable bool `json:"checksAvailable"`
+	}{
+		SABConfigured:   h.service.SABConfigured(),
+		ChecksAvailable: h.service.ValidateCheckProviders(nil) == nil,
+	})
+}
+
+func (h searchHandlers) sabHealth(w http.ResponseWriter, r *http.Request) {
+	result := struct {
+		Status  string `json:"status"`
+		Message string `json:"message,omitempty"`
+	}{Status: "available"}
+	if err := h.service.TestSABnzbd(r.Context()); err != nil {
+		result.Status = "unavailable"
+		switch search.SendProblem(err).Code {
+		case sab.CodeNotConfigured:
+			result.Status = "not_configured"
+			result.Message = "Connect SABnzbd to send NZBs."
+		case sab.CodeRejected:
+			result.Message = "SABnzbd refused the request. Check the full API key and API permissions."
+		default:
+			result.Message = "Could not verify the SABnzbd connection. Check the address and that the instance is running."
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
 }
 
 func (h searchHandlers) sabStatus(w http.ResponseWriter, r *http.Request) {

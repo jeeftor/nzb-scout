@@ -76,6 +76,11 @@ func New(baseURL, apiKey string, timeout time.Duration) (*Client, error) {
 	}, nil
 }
 
+// Configured reports whether authenticated SABnzbd operations can be attempted.
+func (c *Client) Configured() bool {
+	return c != nil && c.apiKey != ""
+}
+
 // SendOptions sets the SABnzbd job title, optional credentials and category, and priority.
 // Use priority -2 to add the job in a paused state.
 type SendOptions struct {
@@ -87,7 +92,7 @@ type SendOptions struct {
 
 // Send uploads one NZB and returns its first confirmed SABnzbd job ID.
 func (c *Client) Send(ctx context.Context, contents []byte, options SendOptions) (string, error) {
-	if c.apiKey == "" {
+	if !c.Configured() {
 		return "", keyMissing()
 	}
 	name := nzb.SafeTitle(options.Name)
@@ -157,6 +162,9 @@ func (c *Client) Send(ctx context.Context, contents []byte, options SendOptions)
 
 // Categories lists SABnzbd's available categories, cached for five minutes.
 func (c *Client) Categories(ctx context.Context) ([]string, error) {
+	if !c.Configured() {
+		return nil, keyMissing()
+	}
 	c.categoriesMu.Lock()
 	if time.Since(c.categoriesAt) < categoriesTTL {
 		categories := slices.Clone(c.categories)
@@ -165,6 +173,26 @@ func (c *Client) Categories(ctx context.Context) ([]string, error) {
 	}
 	c.categoriesMu.Unlock()
 
+	categories, err := c.fetchCategories(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	c.categoriesMu.Lock()
+	c.categories = categories
+	c.categoriesAt = time.Now()
+	result := slices.Clone(c.categories)
+	c.categoriesMu.Unlock()
+	return result, nil
+}
+
+// TestConnection verifies category access without using cached results.
+func (c *Client) TestConnection(ctx context.Context) error {
+	_, err := c.fetchCategories(ctx)
+	return err
+}
+
+func (c *Client) fetchCategories(ctx context.Context) ([]string, error) {
 	answer, err := c.get(ctx, url.Values{"mode": {"get_cats"}})
 	if err != nil {
 		return nil, err
@@ -172,17 +200,11 @@ func (c *Client) Categories(ctx context.Context) ([]string, error) {
 	if answer.Categories == nil {
 		return nil, invalidResponse()
 	}
-
-	c.categoriesMu.Lock()
-	c.categories = answer.Categories
-	c.categoriesAt = time.Now()
-	result := slices.Clone(c.categories)
-	c.categoriesMu.Unlock()
-	return result, nil
+	return answer.Categories, nil
 }
 
 func (c *Client) get(ctx context.Context, query url.Values) (response, error) {
-	if c.apiKey == "" {
+	if !c.Configured() {
 		return response{}, keyMissing()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.requestURL(query), nil)

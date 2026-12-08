@@ -31,7 +31,9 @@ nzb-scout/
 ├─ spec/                        # this specification
 ├─ Makefile                     # dev, test, lint, build, docker, smoke
 ├─ Dockerfile                   # node → go → scratch (container.md)
-├─ compose.example.yaml         # minimal standalone deploy
+├─ compose.yaml                 # search and export deployment
+├─ compose.setup.yaml           # opt in to browser connection setup
+├─ compose.example.yaml         # environment-managed SABnzbd example
 ├─ .github/workflows/
 │   ├─ ci.yml                   # go test/vet, golangci-lint, web check+build
 │   └─ release.yml              # multi-arch image → ghcr.io/<owner>/nzb-scout

@@ -26,6 +26,8 @@ Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deplo
 
 Environment, secret-file, flag and read-only settings keep precedence during setup. Settings shows their source and lock reason. All saved changes take effect after restart. SABnzbd testing and server discovery use the saved effective SABnzbd connection so it can be verified before restart. Discovery returns connection details for a user-selected NNTP provider. The provider password is entered separately. Search and send through SABnzbd require only the SABnzbd connection. Direct search and completeness use nzb-scout's own NNTP connections. `server.base_url` is always managed through the deployment.
 
+During setup, an administrator can check a selected SABnzbd address with a short unauthenticated version request and verify draft credentials before saving. The app honors deployment locks, stops at redirects, and requires a newly entered key before testing any destination different from the saved address. A setup save that changes the address must explicitly replace or clear an existing key.
+
 A deployment-owned credential keeps its outbound destination locked during setup. Each supported field reports `envVar`, and secrets also report `envFileVar`. Settings shows these exact names and the YAML location beside fields the deployment manages.
 
 Saving a new credential through setup restricts the saved YAML to its owner. Ordinary saves retain the existing file mode.

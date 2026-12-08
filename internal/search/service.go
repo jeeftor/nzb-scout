@@ -97,6 +97,16 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 	}
 }
 
+// SABConfigured reports whether the active configuration specifies a SABnzbd connection with a key.
+func (s *Service) SABConfigured() bool {
+	return s.sab.Configured()
+}
+
+// TestSABnzbd verifies that the active connection can read SABnzbd categories.
+func (s *Service) TestSABnzbd(ctx context.Context) error {
+	return s.sab.TestConnection(ctx)
+}
+
 // Start persists the job and runs it independently of the HTTP request.
 func (s *Service) Start(ctx context.Context, query domain.Query, send *SendOptions) (*domain.Job, <-chan struct{}, error) {
 	return s.start(ctx, query, send, false)

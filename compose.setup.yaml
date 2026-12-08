@@ -1,0 +1,10 @@
+services:
+  nzb-scout:
+    environment:
+      NZBSCOUT_SERVER_SETUP_KEY_FILE: /run/secrets/setup_key
+    secrets:
+      - setup_key
+
+secrets:
+  setup_key:
+    file: ./secrets/setup_key

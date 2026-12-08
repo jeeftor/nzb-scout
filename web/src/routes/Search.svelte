@@ -14,6 +14,7 @@
   type SABStatus = components['schemas']['SABStatus']
   type CheckReport = components['schemas']['CheckReport']
   type ProviderCheck = components['schemas']['ProviderCheck']
+  type Capabilities = components['schemas']['Capabilities']
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
@@ -42,6 +43,7 @@
   let busy = $state(false)
   let job = $state<Job | null>(null)
   let target = $state<Result | null>(null)
+  let capabilities = $state<Capabilities | null>()
   let sort = $state('newest')
   let filter = $state('')
   let expanded = $state('')
@@ -60,6 +62,9 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
+
+  const sabConfigured = $derived(capabilities?.sabConfigured === true)
+  const checksAvailable = $derived(capabilities?.checksAvailable === true)
 
   let shown = $derived((job?.results ?? []).filter((result) => !filter || result.engines.includes(filter))
     .sort((left, right) => {
@@ -80,11 +85,17 @@
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
     }).catch(() => {})
+    const activeServices = request<Capabilities>('/api/v1/capabilities', { signal: lifetime.signal })
+      .then((available) => { capabilities = available; return available })
+      .catch(() => {
+        if (!lifetime.signal.aborted) capabilities = null
+        return null
+      })
     const poll = setInterval(() => {
       void refreshSABStatus()
       for (const id of Object.keys(activeChecks)) void refreshCheck(id)
     }, 3000)
-    initialise()
+    void initialise(activeServices)
     return () => {
       mounted = false
       lifetime.abort()
@@ -117,7 +128,7 @@
     }
   }
 
-  async function initialise() {
+  async function initialise(activeServices: Promise<Capabilities | null>) {
     const id = /^\/jobs\/([^/]+)\/?$/.exec(url.pathname)?.[1]
     if (id) {
       busy = true
@@ -152,8 +163,18 @@
     confirmSend = wantsSend && !canAutoSend
     if ((header || link) && outer.get('auto') !== '0') {
       const plainLink = link?.replace(/^web\+/i, '')
-      if (wantsSend && canAutoSend && header) await start(undefined, true)
-      else await start(plainLink)
+      if (wantsSend && canAutoSend && header) {
+        const originalQuery = JSON.stringify(makeQuery())
+        const available = await activeServices
+        // Only the original link can authorize an automatic send.
+        if (!mounted || busy || job || originalQuery !== JSON.stringify(makeQuery())) return
+        if (available?.sabConfigured) {
+          await start(undefined, true)
+          return
+        }
+        confirmSend = true
+      }
+      await start(plainLink)
     } else {
       headerInput?.focus()
     }
@@ -334,7 +355,7 @@
 
   async function runCheck(id: string, full: boolean) {
     const jobId = job?.id
-    if (!jobId || startingChecks[id] || activeChecks[id]) return
+    if (!jobId || !checksAvailable || startingChecks[id] || activeChecks[id]) return
     startingChecks[id] = true
     delete checkErrors[id]
     try {
@@ -378,6 +399,7 @@
   }
 
   async function refreshSABStatus() {
+    if (!sabConfigured) return
     for (const record of Object.values(sent)) {
       if (['completed', 'failed'].includes(status[record.nzoId]?.status ?? record.status)) continue
       try {
@@ -444,12 +466,14 @@
         break
       case 'Enter':
         event.preventDefault()
-        target = result
+        if (sabConfigured) openSend(result)
+        else void saveResult(result.id)
         break
       case 'c':
         event.preventDefault()
         expanded = result.id
-        void runCheck(result.id, false)
+        if (checksAvailable) void runCheck(result.id, false)
+        else void refreshCheck(result.id)
         break
       case 'd':
         event.preventDefault()
@@ -478,9 +502,10 @@
     setTimeout(() => URL.revokeObjectURL(link.href), 1000)
   }
 
-  async function saveResult(id: string) {
+  async function saveResult(id: string, includePassword = false) {
+    error = ''
     try {
-      await download(id)
+      await download(id, includePassword)
     } catch (failure) {
       error = message(failure, 'The NZB could not be downloaded.')
     }
@@ -540,34 +565,38 @@
   {@const running = !!(startingChecks[result.id] || activeChecks[result.id])}
   {@const percent = completeness(result)}
   {@const tone = report && !running ? report.status === 'failed' ? 'incomplete' : percent === undefined ? undefined : percent >= 99.5 ? 'completed' : percent >= 90 ? 'degraded' : 'incomplete' : undefined}
-  <button
-    type="button"
-    class="button-ghost check-badge"
-    data-tone={tone}
-    aria-expanded={expanded === result.id}
-    title={report?.providers.map((row) => `${row.provider}: ${providerSummary(row)}`).join('\n') || undefined}
-    onclick={() => {
-      if (running || report) toggleResult(result.id)
-      else {
-        expanded = result.id
-        void runCheck(result.id, false)
-      }
-    }}
-  >
-    {#if running}Checking {checkProgress(report?.providers ?? [])}
-    {:else if report?.status === 'failed'}Check failed
-    {:else if report && percent !== undefined}{percent.toFixed(1)}%
-    {:else if report}View check
-    {:else}Check
-    {/if}
-  </button>
+  {#if checksAvailable || running || report}
+    <button
+      type="button"
+      class="button-ghost check-badge"
+      data-tone={tone}
+      aria-expanded={expanded === result.id}
+      title={report?.providers.map((row) => `${row.provider}: ${providerSummary(row)}`).join('\n') || undefined}
+      onclick={() => {
+        if (running || report) toggleResult(result.id)
+        else {
+          expanded = result.id
+          void runCheck(result.id, false)
+        }
+      }}
+    >
+      {#if running}Checking {checkProgress(report?.providers ?? [])}
+      {:else if report?.status === 'failed'}Check failed
+      {:else if report && percent !== undefined}{percent.toFixed(1)}%
+      {:else if report}View check
+      {:else}Check
+      {/if}
+    </button>
+  {:else if capabilities?.checksAvailable === false}
+    <span class="muted">NNTP required</span>
+  {/if}
 {/snippet}
 
 <div class="search-page" class:editing>
   {#if editing}
     <div class="search-intro">
       <h1>Search Usenet</h1>
-      <p class="muted">Find a post by its header and send it to SABnzbd.</p>
+      <p class="muted">Find a post by its header and download an NZB.</p>
     </div>
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
       <label class="header-field">
@@ -623,6 +652,9 @@
     </form>
     <aside aria-label="Search shortcuts">
       <p class="muted search-hint">Paste an NZBLNK link to fill in the form and start a search.</p>
+      {#if capabilities && (!sabConfigured || !checksAvailable)}
+        <p class="muted search-hint"><a href="/settings">Set up optional connections</a> to send NZBs or check article availability.</p>
+      {/if}
       <details class="search-url-help">
         <summary>Search from a URL</summary>
         <p>Open a URL on this server to start a search. Only the header is required.</p>
@@ -659,15 +691,24 @@
   {#if job}
     <section id="results" class="results" aria-label="Search results" tabindex="-1" bind:this={resultsArea}>
       {#if confirmSend && job.status !== 'running' && job.results.length > 0}
-        <div class="search-notice">
-          <p>Review the result before sending it to SABnzbd.</p>
-          <button type="button" onclick={() => {
-            const result = job?.results.find(({ id }) => id === job?.hit?.resultId) ?? job?.results[0]
-            if (result) openSend(result)
-          }}>Review send</button>
-        </div>
+        {#if sabConfigured}
+          <div class="search-notice">
+            <p>Review the result before sending it to SABnzbd.</p>
+            <button type="button" onclick={() => {
+              const result = job?.results.find(({ id }) => id === job?.hit?.resultId) ?? job?.results[0]
+              if (result) openSend(result)
+            }}>Review send</button>
+          </div>
+        {:else if capabilities === null}
+          <p class="search-notice">Could not check the SABnzbd connection. You can download the NZB.</p>
+        {/if}
       {/if}
       {#if job.results.length}
+        {#if capabilities?.sabConfigured === false}
+          <div class="search-notice">
+            <p>Download the NZB for manual import, or <a href="/settings">connect SABnzbd</a> to send it from nzb-scout.</p>
+          </div>
+        {/if}
         <div class="results-toolbar">
           <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
           <label>Sort
@@ -705,7 +746,11 @@
                     {#if result.complete !== undefined && !currentCheck(result.id)}<span class="indexer-complete muted">{result.complete}% from indexer</span>{/if}
                   </td>
                   <td class="result-actions">
-                    <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                    {#if sabConfigured}
+                      <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                    {:else}
+                      <button type="button" class="button-primary" onclick={() => saveResult(result.id)}>Download NZB</button>
+                    {/if}
                     <div class="mobile-check">{@render checkBadge(result)}</div>
                     {#if record}
                       <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{statusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
@@ -721,7 +766,11 @@
                         <span>{result.poster || 'Poster unavailable'}</span>
                         {#if result.groups?.length}<span class="mono">{result.groups.join(', ')}</span>{/if}
                         <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
-                        <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
+                        {#if sabConfigured}
+                          <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
+                        {:else}
+                          <button type="button" class="button-ghost" onclick={() => saveResult(result.id, true)}>Download with password in filename</button>
+                        {/if}
                       </div>
                       <section class="result-check" aria-label="Completeness check">
                         {#if report}
@@ -737,10 +786,16 @@
                           </ul>
                         {/if}
                         {#if checkErrors[result.id]}<p class="check-failed" role="alert">{checkErrors[result.id]}</p>{/if}
-                        <div>
-                          <button type="button" class="button-ghost" onclick={() => runCheck(result.id, false)} disabled={running}>Check sample</button>
-                          <button type="button" class="button-ghost" onclick={() => runCheck(result.id, true)} disabled={running}>Check all segments</button>
-                        </div>
+                        {#if checksAvailable}
+                          <div>
+                            <button type="button" class="button-ghost" onclick={() => runCheck(result.id, false)} disabled={running}>Check sample</button>
+                            <button type="button" class="button-ghost" onclick={() => runCheck(result.id, true)} disabled={running}>Check all segments</button>
+                          </div>
+                        {:else if capabilities?.checksAvailable === false}
+                          <p class="muted"><a href="/settings">Set up an NNTP provider</a> to check completeness.</p>
+                        {:else if capabilities === null}
+                          <p class="muted">Could not check which providers are available.</p>
+                        {/if}
                       </section>
                     </td>
                   </tr>

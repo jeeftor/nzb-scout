@@ -59,13 +59,16 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/results/{id}/check` | | `CheckReport` (latest) |
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
 | GET | `/sab/categories` | | `string[]` |
+| GET | `/sab/health` | | `{ status, message? }` with status `not_configured`, `available` or `unavailable`. Verifies access with the configured key. |
+| GET | `/capabilities` | | `{ sabConfigured, checksAvailable }` from active configuration, without contacting external services. |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |
 | GET | `/config` | | Redacted effective settings, sources, editability and any saved changes awaiting restart |
 | PATCH | `/config` | [Partial config](config.md#settings-api) | Updated settings and restart status. `409` for a locked field or read-only config. `400` for an invalid edit. |
 | GET, PATCH | `/setup` | `X-NZB-Scout-Setup-Key` and optional partial config on PATCH | Active settings, sources, locks and pending changes. PATCH supports connection destinations and write-only credentials. |
-| POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` | Authenticated SABnzbd connection test using saved settings. |
+| POST | `/setup/sab/probe` | `X-NZB-Scout-Setup-Key` and `{ url }` | Verify that the selected address serves a SABnzbd version response without sending an API key. |
+| POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` and optional `{ url?, apiKey? }` | Verify category access using saved settings or permitted draft values. Require a freshly entered key for a different destination. |
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
@@ -75,6 +78,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Limits:** request bodies are capped at 1 MiB.
+- **SABnzbd setup:** changing a saved address with an existing key requires an explicit replacement or empty key in the same PATCH.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
 - **Completeness:** `POST` defaults to the configured providers, with optional `providers` and `full` overrides. `GET` returns `404` until a check has been requested and then reports `id`, `resultId`, `full`, `status`, and `providers`. Each provider row reports `provider`, `checked`, `present`, `total`, `done`, and either `percent` on successful completion or an `error` on failure. A repeated request while a check is running returns the active check ID if its options match, or `409` otherwise.
 - **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. M4 adds events and history. M5 adds the UI and Settings API. Provider connection tests and completeness checks start in M6.
@@ -85,7 +89,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 ## Health endpoints
 
 - `GET /healthz` returns `200` with `ok` when the HTTP server is running. It makes no outbound calls.
-- `GET /readyz` checks SQLite and the configured SABnzbd version endpoint on demand. It returns `200` when both checks pass or `503` with reasons. The SABnzbd check verifies reachability. See [handoff](sabnzbd.md).
+- `GET /readyz` checks SQLite on demand. It returns `200` when the database is ready or `503` with reasons. Use `GET /api/v1/sab/health` for SABnzbd health. See [handoff](sabnzbd.md).
 
 ## Version endpoint
 
