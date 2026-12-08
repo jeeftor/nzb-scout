@@ -210,3 +210,41 @@ test('userscript handles discussion navigation and optional passwords', async ({
   const remaining = await links.evaluate((link) => new URL((link as HTMLAnchorElement).href).searchParams.get('header'));
   expect(remaining).toBe('CODE WITH PASSWORD');
 });
+
+test('a shared unlock block gives each book its own search key, title, and optional password', async ({ page }) => {
+  await loadForum(page, '/d/105-series', `
+    <h1 class="DiscussionHero-title">Example Series</h1>
+    <dl class="abook-rail-specs"><dt>Author</dt><dd>Example Author</dd></dl>
+    <div class="abook-gate abook-gate-open">
+      <div class="abook-gate-lbl"><span class="abook-gate-badge--open">Unlocked</span></div>
+      <div class="abook-gate-body">
+        <table><tr><td><strong>First Book</strong></td></tr></table>
+        <p><strong>Search Key:</strong></p>
+        <p>Code:</p><pre><code>HEADER ONE</code></pre>
+        <button class="abook-copy-btn">Copy string</button>
+        <p>Password:</p><p>Code:</p><pre><code>first-pass</code></pre>
+        <table><tr><td><strong>Second Book</strong></td></tr></table>
+        <p>Search Key:</p><p>Code:</p><pre><code>HEADER TWO</code></pre>
+        <p>Password:</p><p>Code:</p><pre><code>second-pass</code></pre>
+        <table><tr><td><strong>Third Book</strong></td></tr></table>
+        <p>Search Key:</p><p>Code:</p><pre><code>HEADER THREE</code></pre>
+      </div>
+    </div>
+  `);
+  await installFixture(page, fixtureOrigin);
+  const links = page.getByRole('link', { name: searchLink, exact: true });
+  await expect(links).toHaveCount(3);
+  await expect(page.locator('.abook-gate-lbl').getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.abook-copy-btn + [data-nzb-scout-search]')).toHaveCount(1);
+  const searches = await links.evaluateAll((elements) => elements.map((element) =>
+    Object.fromEntries(new URL((element as HTMLAnchorElement).href).searchParams)));
+  expect(searches).toEqual([
+    { header: 'HEADER ONE', title: 'Example Author - First Book', password: 'first-pass', auto: '1' },
+    { header: 'HEADER TWO', title: 'Example Author - Second Book', password: 'second-pass', auto: '1' },
+    { header: 'HEADER THREE', title: 'Example Author - Third Book', auto: '1' },
+  ]);
+  await page.locator('.abook-gate').evaluate((gate) => gate.classList.replace('abook-gate-open', 'abook-gate-locked'));
+  await expect(links).toHaveCount(0);
+  await page.locator('.abook-gate').evaluate((gate) => gate.classList.replace('abook-gate-locked', 'abook-gate-open'));
+  await expect(links).toHaveCount(3);
+});

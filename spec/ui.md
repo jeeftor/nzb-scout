@@ -184,6 +184,8 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 
 Use a distinct installation panel on the User Script page, with the destination next to the install link. Show the steps for using the script and explain updates in a short disclosure.
 
+When an unlocked block contains several releases, put a search button beside each release's own search key. For a series layout with per-book tables, use the book heading and associate a password only with its own release. Treat a **Code** box introduced by **Password** as the password field.
+
 Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABnzbd** is the primary action. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
 
 Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
