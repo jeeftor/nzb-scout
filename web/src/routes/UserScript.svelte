@@ -10,35 +10,91 @@
 
 <h1>{title}</h1>
 
-<section aria-labelledby="abook-heading">
-  <h2 id="abook-heading">abook.link</h2>
-  <p>Install a userscript manager such as Violentmonkey or Tampermonkey, then install the script for this nzb-scout server.</p>
-  <dl>
-    <dt>Search destination</dt>
-    <dd><code>{destination}</code></dd>
-  </dl>
-  <a class="button-action" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
-  <p>On abook.link, click <strong>Say thanks</strong> on a release, then click <strong>Search in nzb-scout</strong> beside <strong>Unlocked</strong> to start a search in a new tab.</p>
-  <a href="/search">Open Search</a>
-</section>
+<div class="script-layout">
+  <section class="install-panel" aria-labelledby="abook-heading">
+    <h2 id="abook-heading">abook.link</h2>
+    <p>Install a userscript manager such as Violentmonkey or Tampermonkey in the browser you use for abook.link. Then install the script for this server.</p>
+    <div class="install-target">
+      <dl>
+        <dt>Search destination</dt>
+        <dd><code>{destination}</code></dd>
+      </dl>
+      <a class="button-primary" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
+    </div>
+    <details>
+      <summary>How updates work</summary>
+      <p>Your userscript manager checks the original installation address for a newer script version. That server must be reachable. If your server address changes, open <strong>User Script</strong> on the new server and install the script there.</p>
+    </details>
+  </section>
+
+  <section class="steps-panel" aria-labelledby="script-steps">
+    <h2 id="script-steps">Use the script</h2>
+    <ol>
+      <li>On an abook.link release, select <strong>Say thanks</strong> to reveal its search details.</li>
+      <li>Beside <strong>Unlocked</strong>, select <strong>Search in nzb-scout</strong> to start a search in a new tab.</li>
+    </ol>
+    <a href="/search">Open Search</a>
+  </section>
+</div>
 
 <style>
+  .script-layout {
+    display: grid;
+    gap: 1rem;
+    align-items: start;
+    max-inline-size: 68rem;
+  }
+
   section {
-    margin-block-start: 1rem;
-    max-inline-size: 42rem;
-    padding: 1rem;
+    min-inline-size: 0;
+    padding: clamp(1rem, 3vw, 1.75rem);
     border: 1px solid var(--line);
     border-radius: var(--panel-radius);
     background: var(--petrol-raised);
     box-shadow: var(--shadow-panel);
   }
 
-  p {
-    margin-block: .75rem;
-    color: var(--lichen);
+  .install-panel {
+    border-color: color-mix(in oklch, var(--action) 32%, var(--line));
+    background: linear-gradient(145deg, var(--action-wash), var(--petrol-raised) 72%);
   }
 
-  dl { margin-block: .75rem; }
-  dt { font-weight: 600; }
-  dd { margin-inline-start: 0; overflow-wrap: anywhere; }
+  .install-panel h2 { font-size: clamp(1.25rem, 2.6vw, 1.75rem); }
+  p, li { color: var(--lichen); }
+  strong { color: var(--bone); }
+
+  .install-target {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: .75rem 1rem;
+    margin-block: 1.25rem .75rem;
+    padding: .875rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--petrol-raised);
+  }
+
+  dl { flex: 1 1 12rem; min-inline-size: 0; margin: 0; }
+  dt { color: var(--lichen); font-size: var(--t-small); font-weight: 650; }
+  dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+  .install-target a { flex: none; max-inline-size: 100%; }
+
+  details { border-block-start: 1px solid var(--line); }
+  summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }
+  details p { margin-block-end: 0; }
+
+  ol { margin-block: 1rem; padding-inline-start: 1.5rem; }
+  li { padding-inline-start: .25rem; }
+  li + li { margin-block-start: .75rem; }
+  li::marker { color: var(--sodium-text); font-weight: 750; }
+  .steps-panel a { color: var(--action); font-weight: 650; }
+
+  @media (min-width: 56rem) {
+    .script-layout { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }
+  }
+
+  @media (max-width: 34rem) {
+    .install-target a { inline-size: 100%; }
+  }
 </style>

@@ -42,3 +42,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 36 | 2026-12-07 | Prioritize the search title and result actions on the results page | Users can recognize the search, check availability, and download the NZB while engine diagnostics remain available on demand. |
 | 37 | 2026-12-07 | Check newsgroup coverage on demand using bounded NNTP samples | Users can estimate the age and size of a group before starting a search or saving the group list. |
 | 38 | 2026-12-07 | Use distinct accent colors and an expandable setup guide | Violet navigation, blue engine activity, amber hits, green success and coral errors make states easier to scan. Deployment instructions are visible on request. |
+| 39 | 2026-12-07 | Give Search, History and User Script a consistent visual hierarchy | The primary action is easy to locate on each page. Supporting details stay near the fields and actions they explain. |
