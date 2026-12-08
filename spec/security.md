@@ -20,5 +20,5 @@
 | Container escape impact | `scratch`, non-root UID, `read_only`, and no shell. Recommended: `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`. |
 
 ## Dependencies
-- Dependabot covers Go modules, npm and the GitHub Actions in use.
-- `govulncheck` runs in CI. `npm audit --omit=dev` runs in CI and fails on high-severity findings.
+- CI runs `npm audit --omit=dev` and fails on high-severity findings in production web dependencies.
+- Go vulnerability scanning and automated dependency updates are pending.
