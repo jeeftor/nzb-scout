@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.1
+
+- Streamline Search by moving the group controls into Search engine options and removing the date field. Dated links and saved searches still support live Direct search.
+- Read the Headers retention timeline from newest on the left to oldest on the right.
+
 ## 0.10.0
 
 - New header indexes use a compact SQLite format. Rebuild an existing header index from Headers and keep using it until the new index is ready. The original index and archive files stay on disk.

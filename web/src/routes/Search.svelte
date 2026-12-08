@@ -40,6 +40,7 @@
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
+  const applicableEngines = $derived(selectedEngines.filter((name) => name !== 'directsearch' || !!date))
   let firstHit = $state(true)
   let firstHitPicked = $state(false)
   let category = $state('')
@@ -67,10 +68,7 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
-  let postDateInput = $state<HTMLInputElement>()
-  let directOptions = $state<HTMLDetailsElement>()
   const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
-  const canPrepareDirect = $derived(noMatches && !job?.query.date && engines.some(({ name, enabled }) => name === 'directsearch' && enabled))
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
@@ -255,8 +253,10 @@
       headerInput?.focus()
       return
     }
-    if (!link && enginesPicked && !selectedEngines.length) {
-      error = 'Select a search engine.'
+    if (!link && !applicableEngines.length && (enginesPicked || selectedEngines.length)) {
+      error = selectedEngines.includes('directsearch') && !date
+        ? 'Select an indexer. Live Direct search needs a dated link or saved search.'
+        : 'Select a search engine.'
       return
     }
     error = ''
@@ -462,22 +462,11 @@
     syncURL()
   }
 
-  function edit(prepareDirect = false) {
-    if (prepareDirect) {
-      enginesPicked = true
-      selectedEngines = ['directsearch']
-    }
+  function edit() {
     editing = true
     confirmSend = false
     syncURL()
-    requestAnimationFrame(() => {
-      if (prepareDirect && directOptions) {
-        directOptions.open = true
-        postDateInput?.focus()
-      } else {
-        headerInput?.focus()
-      }
-    })
+    requestAnimationFrame(() => headerInput?.focus())
   }
 
   function keydown(event: KeyboardEvent) {
@@ -633,7 +622,6 @@
         <SearchSweep
           job={current} {engines} {filter} {scan}
           onFilter={(value) => { filter = value }}
-          onPrepareDirect={canPrepareDirect ? () => edit(true) : undefined}
         />
       </details>
     {/if}
@@ -658,9 +646,40 @@
         <label><span>Title <small>Optional</small></span> <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
         <label><span>Archive password <small>Optional</small></span> <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
-      <details class="query-options" bind:this={directOptions}>
-        <summary>Direct search options</summary>
-        <div class="query-fields">
+      <details class="query-options">
+        <summary>Search engine options
+          {#if enginesPicked}<span class="selected-count">{applicableEngines.length} selected</span>{/if}
+        </summary>
+        {#if engines.length}
+          <fieldset>
+            <legend>Search engines</legend>
+            {#each engines as engine (engine.name)}
+              {@const needsDate = engine.name === 'directsearch' && !date}
+              <label class="inline-checkbox">
+                <input
+                  type="checkbox"
+                  checked={!needsDate && selectedEngines.includes(engine.name)}
+                  disabled={!engine.enabled || needsDate}
+                  onchange={(event) => {
+                    enginesPicked = true
+                    selectedEngines = event.currentTarget.checked
+                      ? [...selectedEngines, engine.name]
+                      : selectedEngines.filter((name) => name !== engine.name)
+                    syncURL()
+                  }}
+                />
+                {engineName(engine.name)}
+              </label>
+            {/each}
+          </fieldset>
+        {/if}
+        {#if date}
+          <p class="muted query-note">Live search date <code>{displayDate(date)}</code></p>
+        {:else if engines.some(({ name, enabled }) => name === 'directsearch' && enabled)}
+          <p class="muted query-note">Live Direct search needs a dated link or saved search.</p>
+        {/if}
+        <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
+        <div class="group-options">
           <fieldset class="search-group-options">
             <legend>Search groups</legend>
             {#if groupsFromSearch}
@@ -697,48 +716,16 @@
               <p class="muted query-note">Add search groups under <a href="/settings">Settings</a> → Direct search.</p>
             {/if}
           </fieldset>
-          <div>
-            <label>Post date <input type="date" bind:this={postDateInput} value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
-            <p id="direct-search-date" class="muted query-note">Enter an approximate posting date for a live header scan. Indexers can search without a date.</p>
-          </div>
+          <label class="inline-checkbox">
+            <input type="checkbox" bind:checked={limitGroups} disabled={!hasGroupChoices && !limitGroups} onchange={syncURL} aria-describedby="limit-groups-note" />
+            Limit indexers to search groups
+          </label>
+          <p class="muted query-note group-limit-note" id="limit-groups-note">
+            {#if hasGroupChoices}Limits NZBIndex and BinSearch to your search groups. Easynews and NZBKing are skipped.
+            {:else}Choose or configure a search group to use this limit.
+            {/if}
+          </p>
         </div>
-        <label class="inline-checkbox">
-          <input type="checkbox" bind:checked={limitGroups} disabled={!hasGroupChoices && !limitGroups} onchange={syncURL} aria-describedby="limit-groups-note" />
-          Limit indexers to search groups
-        </label>
-        <p class="muted query-note group-limit-note" id="limit-groups-note">
-          {#if hasGroupChoices}Limits NZBIndex and BinSearch to your search groups. Easynews and NZBKing are skipped.
-          {:else}Choose or configure a search group to use this limit.
-          {/if}
-        </p>
-      </details>
-      <details class="query-options">
-        <summary>Search engine options
-          {#if enginesPicked}<span class="selected-count">{selectedEngines.length} selected</span>{/if}
-        </summary>
-        {#if engines.length}
-          <fieldset>
-            <legend>Search engines</legend>
-            {#each engines as engine (engine.name)}
-              <label class="inline-checkbox">
-                <input
-                  type="checkbox"
-                  checked={selectedEngines.includes(engine.name)}
-                  disabled={!engine.enabled}
-                  onchange={(event) => {
-                    enginesPicked = true
-                    selectedEngines = event.currentTarget.checked
-                      ? [...selectedEngines, engine.name]
-                      : selectedEngines.filter((name) => name !== engine.name)
-                    syncURL()
-                  }}
-                />
-                {engineName(engine.name)}
-              </label>
-            {/each}
-          </fieldset>
-        {/if}
-        <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
       </details>
       <div class="form-actions">
         <button class="button-action" type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
@@ -921,15 +908,8 @@
         <div class="empty-outcome">
           <div>
             <h2>No matching posts</h2>
-            {#if canPrepareDirect}
-              <p>Direct search can scan your provider’s headers around the post date.</p>
-            {:else}
-              <p>Review the engine results or try another header.</p>
-            {/if}
+            <p>Review the engine results or try another header.</p>
           </div>
-          {#if canPrepareDirect && !editing}
-            <button type="button" class="button-action" onclick={() => edit(true)}>Prepare Direct search</button>
-          {/if}
         </div>
       {/if}
     </section>
@@ -980,11 +960,11 @@
   .query-note { margin: .375rem 0 0; font-size: var(--t-small); overflow-wrap: anywhere; }
   .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .query-options[open] { padding-block-end: .5rem; }
-  .query-options[open] .query-fields { margin-block: .25rem .75rem; }
   .selected-count { margin-inline-start: .375rem; padding: .125rem .4rem; border-radius: 1rem; background: var(--action-wash); color: var(--action); font-size: var(--t-small); }
   summary { padding-block: .5rem; font-weight: 600; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-end: .25rem; }
   .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
+  .group-options { border-block-start: 1px solid var(--line); padding-block-start: .5rem; }
   .search-group-options { display: grid; gap: .25rem; }
   .search-group-options legend { font-weight: 600; }
   .search-group-options .inline-checkbox { display: flex; padding-inline: .25rem; }

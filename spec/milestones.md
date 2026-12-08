@@ -58,4 +58,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M45 | **Compact local header index** (header-index-pilot.md). Store equivalent data in a narrower SQLite schema and explicitly rebuild an existing index from its archive. | Verify identical literal lookup and article metadata, legacy ledger reconciliation, safe publication, interrupted or failed rebuilds, queued automatic imports, and compare index size on a scratch sample. |
 
+| M46 | **Simpler search and retention display** (ui.md, header-archive-pilot.md). Keep dates out of the standard Search form and display the retention timeline newest first. | Verify undated form behavior, dated link and History compatibility, group controls, and unchanged coverage totals. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
