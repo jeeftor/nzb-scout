@@ -37,9 +37,8 @@
   const schedule = $derived(config?.fields.header_archive_schedule?.value)
   const autoIndex = $derived(config?.fields.header_index_auto_import?.value === true)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
-  const archivedGroups = $derived(inventory?.datasets
-    .filter((dataset) => dataset.provider === provider?.name && dataset.chunkCount > 0)
-    .map((dataset) => dataset.group) ?? [])
+  const archiveDatasets = $derived(inventory?.datasets
+    .filter((dataset) => dataset.provider === provider?.name) ?? [])
   const archiveBytes = $derived(inventory?.datasets.reduce((total, dataset) => total + dataset.storedBytes, 0) ?? 0)
 
   onMount(() => {
@@ -152,7 +151,7 @@
           {provider}
           {providerProblem}
           archiveAvailable={!inventoryError && inventory?.state === 'ready'}
-          {archivedGroups}
+          {archiveDatasets}
           indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
           {autoIndex}
           onArchiveFinished={() => { void refresh() }}

@@ -27,8 +27,8 @@ func TestInventoryReportsSavedRangesAndFileBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []DatasetInventory{
-		{Provider: "primary", Group: "alt.binaries.example", ChunkCount: 3, CoveredPositions: 8, StoredBytes: 17},
-		{Provider: "secondary", Group: "alt.binaries.example", ChunkCount: 1, CoveredPositions: 1, StoredBytes: 14},
+		{Provider: "primary", Group: "alt.binaries.example", ChunkCount: 3, CoveredPositions: 8, StoredBytes: 17, SavedRanges: []SavedRange{{First: 1, Last: 5}, {First: 10, Last: 12}}},
+		{Provider: "secondary", Group: "alt.binaries.example", ChunkCount: 1, CoveredPositions: 1, StoredBytes: 14, SavedRanges: []SavedRange{{First: 9, Last: 9}}},
 	}
 	if inventory.State != "ready" || !reflect.DeepEqual(inventory.Datasets, want) {
 		t.Fatalf("inventory = %+v, want ready with %+v", inventory, want)

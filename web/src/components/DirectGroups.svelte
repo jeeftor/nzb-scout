@@ -1,11 +1,13 @@
 <script lang="ts">
   import EnvironmentText from './EnvironmentText.svelte'
   import ArchiveTimeline from './ArchiveTimeline.svelte'
+  import ArchiveCoverage from './ArchiveCoverage.svelte'
   import ArchiveIndex from './ArchiveIndex.svelte'
   import { onDestroy } from 'svelte'
   import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
 
+  type ArchiveDataset = components['schemas']['HeaderArchiveInventory']['datasets'][number]
   type Provider = components['schemas']['ProviderInfo']
   type Coverage = components['schemas']['GroupCoverage']
   type HeaderSample = components['schemas']['GroupHeaderSample']
@@ -16,7 +18,7 @@
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archivedGroups = [], indexAvailable = false, autoIndex = false, onArchiveFinished,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveFinished,
   }: {
     id: string
     groups: string[]
@@ -25,7 +27,7 @@
     provider: Provider | undefined
     providerProblem: string
     archiveAvailable?: boolean
-    archivedGroups?: string[]
+    archiveDatasets?: ArchiveDataset[]
     indexAvailable?: boolean
     autoIndex?: boolean
     onArchiveFinished?: () => void
@@ -35,6 +37,7 @@
   const maxGroups = 32
   const groupName = /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/
   const articleCount = new Intl.NumberFormat()
+  const runPercentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
   const measurement = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
   const sampleSizes = [1000, 5000, 10000]
   let checks = $state<Record<string, Check>>({})
@@ -56,22 +59,39 @@
 
   onDestroy(() => lifetime.abort())
 
-  $effect(() => {
-    const providerName = provider?.name
-    if (!archiveAvailable || !providerName || providerProblem) return
-    const openGroups = [...new Set(groups.filter((group) => archiveOpen[group]))]
-    if (!openGroups.length) return
+  const savedGroupKey = $derived([...new Set(groups)].join(','))
 
+  $effect(() => {
+    if (editable || !provider?.name || providerProblem || !savedGroupKey) return
+    const names = savedGroupKey.split(',')
     const controller = new AbortController()
-    const poll = () => {
-      for (const group of openGroups) {
-        void refreshArchive(providerName, group, controller.signal)
+    queueMicrotask(async () => {
+      for (const name of names) {
+        if (controller.signal.aborted) return
+        await checkCoverage(name, controller.signal)
       }
+    })
+    return () => controller.abort()
+  })
+
+  $effect(() => {
+    if (!archiveAvailable || !provider?.name || providerProblem || !savedGroupKey) return
+    const providerName = provider.name
+    const names = savedGroupKey.split(',')
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll(initial = false) {
+      for (const group of names) {
+        if (controller.signal.aborted) return
+        if (initial || archiveOpen[group] || archives[checkKey(providerName, group)]?.state === 'running') {
+          await refreshArchive(providerName, group, controller.signal)
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, 1500)
     }
-    const timer = setInterval(poll, 1500)
-    queueMicrotask(poll)
+    queueMicrotask(() => { void poll(true) })
     return () => {
-      clearInterval(timer)
+      clearTimeout(timer)
       controller.abort()
     }
   })
@@ -114,15 +134,25 @@
     return JSON.stringify([name, group])
   }
 
-  async function checkCoverage(group: string) {
-    if (!provider || providerProblem) return
+  async function checkCoverage(group: string, signal = lifetime.signal) {
+    if (!provider || providerProblem || signal.aborted) return
     const name = provider.name
     const key = checkKey(name, group)
+    if (checks[key]?.state === 'checking') return
     checks[key] = { state: 'checking' }
     try {
-      const coverage = await post<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, { group })
-      checks[key] = { state: 'ready', coverage }
+      const coverage = await request<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group }),
+        signal,
+      })
+      if (!signal.aborted) checks[key] = { state: 'ready', coverage }
     } catch (error) {
+      if (signal.aborted) {
+        delete checks[key]
+        return
+      }
       let message = error instanceof Error ? error.message : 'Could not check group coverage.'
       if (error instanceof HTTPError && !error.problem && [502, 504].includes(error.status)) {
         message = `The coverage request returned HTTP ${error.status} without details. Check the nzb-scout and reverse proxy logs.`
@@ -279,7 +309,8 @@
         {@const archive = archives[providerGroup]}
         {@const archivePositions = archiveSizesByGroup[providerGroup] ?? archiveSizes[0]}
         {@const archiveAction = archiveActions[providerGroup]}
-        {@const canContinueOlder = archivedGroups.includes(name)}
+        {@const archiveDataset = archiveDatasets.find((dataset) => dataset.group === name)}
+        {@const canContinueOlder = !!archiveDataset?.chunkCount}
         <li>
           <div class="group-row">
             <div class="group-name">
@@ -386,7 +417,13 @@
             <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
           {/if}
           {#if archiveAvailable && provider && !providerProblem}
+            <ArchiveCoverage
+              coverage={check?.state === 'ready' ? check.coverage : undefined}
+              savedRanges={archiveDataset?.savedRanges ?? []}
+              checking={!check || check.state === 'checking'}
+            />
             <ArchiveTimeline
+              hasSavedBatches={canContinueOlder}
               provider={provider.name}
               group={name}
               oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
@@ -467,7 +504,8 @@
                   {#if archive.targetPositions > 0}
                     {@const processed = archive.scannedPositions + archive.reusedPositions}
                     <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>
-                    <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed</p>
+                    {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
+                    <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed ({processed > 0 && !share ? '<0.01%' : runPercentage.format(share)})</p>
                   {/if}
                   <dl class="archive-totals">
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>

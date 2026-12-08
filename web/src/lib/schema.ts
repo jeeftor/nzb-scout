@@ -779,6 +779,11 @@ export interface components {
                 coveredPositions: number;
                 /** Format: int64 */
                 storedBytes: number;
+                /** @description Sorted nonadjacent inclusive ranges covered by completed batch filenames. */
+                savedRanges: {
+                    first: string;
+                    last: string;
+                }[];
             }[];
         };
         GroupIndexStatus: {

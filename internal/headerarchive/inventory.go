@@ -19,11 +19,18 @@ type Inventory struct {
 
 // DatasetInventory summarizes the completed chunks on disk for one provider and group.
 type DatasetInventory struct {
-	Provider         string `json:"provider"`
-	Group            string `json:"group"`
-	ChunkCount       int64  `json:"chunkCount"`
-	CoveredPositions int64  `json:"coveredPositions"`
-	StoredBytes      int64  `json:"storedBytes"`
+	Provider         string       `json:"provider"`
+	Group            string       `json:"group"`
+	ChunkCount       int64        `json:"chunkCount"`
+	CoveredPositions int64        `json:"coveredPositions"`
+	StoredBytes      int64        `json:"storedBytes"`
+	SavedRanges      []SavedRange `json:"savedRanges"`
+}
+
+// SavedRange is an inclusive span of provider article positions covered by completed batches.
+type SavedRange struct {
+	First int64 `json:"first,string"`
+	Last  int64 `json:"last,string"`
 }
 
 // Inventory reads filesystem metadata without opening or validating chunk contents.
@@ -101,12 +108,17 @@ func inventoryDataset(ctx context.Context, filesystem fs.FS, dir string, dataset
 	}
 
 	slices.SortFunc(ranges, func(left, right bounds) int { return cmp.Compare(left.First, right.First) })
-	var coveredThrough int64
 	for _, batch := range ranges {
-		if batch.Last > coveredThrough {
-			dataset.CoveredPositions += batch.Last - max(batch.First-1, coveredThrough)
-			coveredThrough = batch.Last
+		saved := dataset.SavedRanges
+		if len(saved) > 0 && batch.First-1 <= saved[len(saved)-1].Last {
+			last := &saved[len(saved)-1]
+			last.Last = max(last.Last, batch.Last)
+		} else {
+			dataset.SavedRanges = append(saved, SavedRange{First: batch.First, Last: batch.Last})
 		}
+	}
+	for _, batch := range dataset.SavedRanges {
+		dataset.CoveredPositions += batch.Last - batch.First + 1
 	}
 	return nil
 }
