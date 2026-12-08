@@ -35,7 +35,7 @@ Keep the cursor tied to the submitted filters. A new search resets the cursor. D
 
 The authenticated contract follows the forum guide and is exercised with fixtures. Confirm the capability response, search and cursor shapes, and canonical links with a read-only key during live acceptance.
 
-Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. Before release, verify a real read-only lookup, open a result in a signed-in browser, and verify the existing manual Thanks and userscript handoff.
+Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. Publish the optional prototype after fixture checks pass so operators can test it with their own key. For live acceptance, verify a real read-only lookup, open a result in a signed-in browser, and verify the manual Thanks and userscript handoff.
 
 ## Scout routes
 

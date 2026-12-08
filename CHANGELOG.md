@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.12.0
 
 - Search the abook.link catalogue by title or author and open the original discussion. Configure a read-only developer key to enable catalogue lookups.
 
