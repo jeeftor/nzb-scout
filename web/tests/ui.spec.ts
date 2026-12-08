@@ -107,6 +107,77 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
   return { sent, searches, oneShots, changes };
 }
 
+test('the first-visit guide keeps Search usable and can be reopened from Settings', async ({ page }) => {
+  const { searches, changes } = await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'binsearch', enabled: true, order: 2, healthy: false },
+    { name: 'easynews', enabled: false, order: 3 },
+  ] }));
+  await page.route(`**/api/v1/results/${resultId}/nzb`, (route) => route.fulfill({
+    contentType: 'application/x-nzb',
+    headers: { 'Content-Disposition': 'attachment; filename="fixture.nzb"' },
+    body: '<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"></nzb>',
+  }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const guide = page.getByRole('region', { name: 'Get started' });
+  const header = page.getByRole('textbox', { name: 'Header', exact: true });
+
+  await page.goto('/search?h=EXAMPLE123&auto=0');
+  await expect(guide).toHaveCount(0);
+  await expect(header).toHaveValue('EXAMPLE123');
+  await page.goto('/');
+  await expect(guide.getByText('Public search engines')).toBeVisible();
+  await expect(guide.getByText('NZBIndex, BinSearch')).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/settings');
+  await expect(header).toBeEditable();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await guide.getByRole('button', { name: 'Start searching' }).press('Enter');
+  await expect(guide).toHaveCount(0);
+  await expect(header).toBeFocused();
+  await page.reload();
+  await expect(guide).toHaveCount(0);
+
+  await page.goto('/settings');
+  await page.getByRole('link', { name: 'Getting started', exact: true }).click();
+  await expect(guide).toBeVisible();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+  await expect(guide).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await expect(guide).toHaveCount(0);
+  await header.fill('EXAMPLE123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download NZB', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('fixture.nzb');
+  expect(searches).toHaveLength(1);
+  expect(changes).toEqual([]);
+});
+
+test('the first-visit guide can be dismissed for the current page without browser storage', async ({ page }) => {
+  await mockAPI(page);
+  await page.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'nzb-scout.getting-started.dismissed') throw new DOMException('Storage is unavailable', 'SecurityError');
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'nzb-scout.getting-started.dismissed') throw new DOMException('Storage is unavailable', 'SecurityError');
+      setItem.call(this, key, value);
+    };
+  });
+  await page.goto('/');
+  const guide = page.getByRole('region', { name: 'Get started' });
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeFocused();
+});
+
 async function checkAccessibility(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(violations).toEqual([]);

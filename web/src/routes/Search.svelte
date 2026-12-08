@@ -26,6 +26,10 @@
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
 
+  const guideKey = 'nzb-scout.getting-started.dismissed'
+  const publicEngines = new Set(['nzbindex', 'binsearch', 'nzbking'])
+  let guideOpen = $state(false)
+
   let header = $state('')
   let title = $state('')
   let password = $state('')
@@ -40,6 +44,7 @@
   let sourceUrl = $state('')
   let sourceBoard = $state('')
   let engines = $state<Engine[]>([])
+  const enabledEngines = $derived(engines.filter(({ enabled }) => enabled))
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
   let firstHit = $state(true)
@@ -88,6 +93,18 @@
     }))
 
   onMount(() => {
+    const searchPage = url.pathname === '/' || url.pathname === '/search'
+    const reopen = url.search === '?getting-started=1'
+    if (searchPage && !url.hash && (!url.search || reopen)) {
+      guideOpen = true
+      if (!reopen) {
+        try {
+          guideOpen = localStorage.getItem(guideKey) !== '1'
+        } catch {
+          // Show the guide for this visit if browser storage is unavailable.
+        }
+      }
+    }
     mounted = true
     const lifetime = new AbortController()
     request<Engine[]>('/api/v1/engines', { signal: lifetime.signal }).then((available) => {
@@ -119,6 +136,19 @@
       clearTimeout(noticeTimer)
     }
   })
+
+  function dismissGuide() {
+    guideOpen = false
+    try {
+      localStorage.setItem(guideKey, '1')
+    } catch {
+      // The guide still closes for the current visit.
+    }
+    if (url.search === '?getting-started=1' && location.search === url.search) {
+      history.replaceState(null, '', '/search')
+    }
+    headerInput?.focus()
+  }
 
   function linkQuery(link: string) {
     const match = /^(?:web\+)?nzblnk:(?:\/\/)?\?([^#]*)$/i.exec(link.trim())
@@ -676,6 +706,25 @@
     <div class="search-intro">
       <h1>Search Usenet</h1>
     </div>
+    {#if guideOpen && !job}
+      <section class="getting-started" aria-labelledby="getting-started">
+        <div>
+          <h2 id="getting-started">Get started</h2>
+          <p>Paste a Usenet header or NZBLNK to search. Add connections when you want to send downloads or search your provider.</p>
+          {#if enabledEngines.length}
+            <p class="muted">
+              <strong>{enabledEngines.every(({ name }) => publicEngines.has(name)) ? 'Public search engines' : 'Enabled search engines'}</strong>
+              <span>{enabledEngines.map(({ name }) => engineName(name)).join(', ')}</span>
+            </p>
+          {/if}
+        </div>
+        <div class="guide-actions">
+          <button type="button" onclick={dismissGuide}>Start searching</button>
+          <a class="button-ghost" href="/settings">Add a connection</a>
+          <button class="button-ghost" type="button" onclick={dismissGuide}>Dismiss</button>
+        </div>
+      </section>
+    {/if}
     <div class="search-workspace">
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
       <div class="header-entry">
@@ -989,6 +1038,21 @@
   .search-page { min-width: 0; gap: clamp(1rem, 3vw, 1.75rem); }
   .search-intro { padding-block: clamp(.25rem, 1vw, .75rem) 0; }
   .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
+  .getting-started {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1.5rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+  }
+  .getting-started h2 { margin-block: 0 .375rem; }
+  .getting-started p { margin-block: .25rem 0; }
+  .getting-started p strong { margin-inline-end: .375rem; }
+  .guide-actions { display: flex; flex-wrap: wrap; gap: .375rem; }
   .search-workspace { display: grid; align-items: start; gap: clamp(1rem, 2vw, 1.5rem); }
   .search-form { border-block-start: .22rem solid var(--action); }
   .search-shortcuts { min-inline-size: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--panel-radius); background: linear-gradient(155deg, color-mix(in oklch, var(--action) 9%, var(--petrol-raised)), var(--petrol-raised) 75%); }

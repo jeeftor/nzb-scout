@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6
+
+- Open Search on a new browser for a short guide to searching and optional connection setup. Reopen it any time from Settings.
+
 ## 0.11.5
 
 - See the abook.link board in the Send drawer and remember a selected SABnzbd category for that board. Saved board mappings take effect immediately.
