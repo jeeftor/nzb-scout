@@ -27,6 +27,7 @@ type queryInput struct {
 	Engines     []string `json:"engines"`
 	FirstHit    *bool    `json:"firstHit"`
 	SourceURL   string   `json:"sourceUrl"`
+	SourceBoard string   `json:"sourceBoard"`
 	LimitGroups bool     `json:"limitGroups"`
 }
 
@@ -74,10 +75,13 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 	input := queryInput{
 		Header: valueOrAlias(values, "header", "h"), Title: valueOrAlias(values, "title", "t"),
 		Password: valueOrAlias(values, "password", "p"), Date: valueOrAlias(values, "date", "d"),
-		Groups: values["group"], SourceURL: values.Get("source_url"),
+		Groups: values["group"], SourceURL: values.Get("source_url"), SourceBoard: values.Get("source_board"),
 	}
 	if len(values["source_url"]) > 1 {
 		return domain.Query{}, nil, false, 0, invalidQuery("Specify at most one original post URL.")
+	}
+	if len(values["source_board"]) > 1 {
+		return domain.Query{}, nil, false, 0, invalidQuery("Specify at most one original forum board.")
 	}
 	if !values.Has("group") {
 		input.Groups = values["g"]
@@ -177,6 +181,9 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	if input.SourceURL != "" && !sourcePermalink.MatchString(input.SourceURL) {
 		return domain.Query{}, invalidQuery("Use a canonical HTTPS abook.link discussion or post URL.")
 	}
+	if input.SourceBoard != "" && (input.SourceURL == "" || !domain.ValidSourceBoard(input.SourceBoard)) {
+		return domain.Query{}, invalidQuery("Use an abook.link board slug with its original post URL.")
+	}
 	if len(input.Groups) > 32 {
 		return domain.Query{}, invalidQuery("Specify at most 32 newsgroups.")
 	}
@@ -209,7 +216,8 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	}
 	return domain.Query{
 		Header: input.Header, Title: input.Title, Password: input.Password, Groups: groups,
-		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups, SourceURL: input.SourceURL,
+		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups,
+		SourceURL: input.SourceURL, SourceBoard: input.SourceBoard,
 	}, nil
 }
 

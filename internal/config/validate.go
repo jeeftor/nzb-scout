@@ -11,7 +11,14 @@ import (
 	"strings"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/jeeftor/nzb-scout/internal/domain"
 )
+
+func validSABCategory(category string) bool {
+	return category != "*" && strings.TrimSpace(category) != "" && len(category) <= 128 &&
+		utf8.ValidString(category) && !strings.ContainsFunc(category, unicode.IsControl)
+}
 
 func validProviderName(name string) bool {
 	if name == "" {
@@ -66,9 +73,16 @@ func (cfg *Config) validate() error {
 	check(isHTTPURL(cfg.SABnzbd.URL), "sabnzbd.url must be an HTTP or HTTPS URL")
 	check(cfg.SABnzbd.Timeout > 0, "sabnzbd.timeout must be positive")
 	for i, category := range cfg.SABnzbd.VisibleCategories {
-		check(category != "*" && strings.TrimSpace(category) != "" && len(category) <= 128 &&
-			utf8.ValidString(category) && !strings.ContainsFunc(category, unicode.IsControl),
+		check(validSABCategory(category),
 			"sabnzbd.visible_categories[%d] must be a category name of up to 128 bytes, excluding the default wildcard", i)
+	}
+	boardSlugs := make(map[string]bool)
+	for i, mapping := range cfg.SABnzbd.AbookCategoryMappings {
+		slug, category, found := strings.Cut(mapping, "=")
+		check(found && domain.ValidSourceBoard(slug) && validSABCategory(category),
+			"sabnzbd.abook_category_mappings[%d] must be a forum board slug and a category joined by '='", i)
+		check(!boardSlugs[slug], "sabnzbd.abook_category_mappings[%d] repeats a board slug", i)
+		boardSlugs[slug] = true
 	}
 	switch cfg.SABnzbd.Priority {
 	case -100, -2, -1, 0, 1, 2:

@@ -38,3 +38,32 @@ func TestVisibleSABCategoriesSettings(t *testing.T) {
 		t.Fatalf("environment category list was writable: %v", err)
 	}
 }
+
+func TestAbookCategoryMappingsSettings(t *testing.T) {
+	const field = "sabnzbd.abook_category_mappings"
+	editor := newTestEditor(t, "{}\n", Options{})
+	patch := func(mappings ...string) (SettingsView, error) {
+		return editor.Patch(map[string]any{"sabnzbd": map[string]any{"abook_category_mappings": mappings}})
+	}
+	for _, invalid := range [][]string{
+		{"youth"}, {"other/kids=fixture"}, {"kids-children-12=*"},
+		{"kids-children-12=fixture", "kids-children-12=duplicate"},
+	} {
+		if _, err := patch(invalid...); err == nil {
+			t.Fatalf("invalid board mapping accepted: %v", invalid)
+		}
+	}
+	want := "kids-children-12=fixture"
+	view, err := patch(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pending, ok := view.Fields[field].Pending.([]string); !ok ||
+		!slices.Equal(pending, []string{want}) || !view.RestartRequired {
+		t.Fatalf("unexpected pending board mapping: %+v", view.Fields[field])
+	}
+	restarted, err := Load(editor.options)
+	if err != nil || !slices.Equal(restarted.SABnzbd.AbookCategoryMappings, []string{want}) {
+		t.Fatalf("saved board mapping did not survive restart: %v", err)
+	}
+}

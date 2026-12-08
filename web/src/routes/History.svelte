@@ -154,6 +154,7 @@
     const values = new URLSearchParams({ header: query.header, title: query.title, auto: '1' })
     if (query.date) values.set('date', query.date)
     if (query.sourceUrl) values.set('source_url', query.sourceUrl)
+    if (query.sourceBoard) values.set('source_board', query.sourceBoard)
     if (query.limitGroups) values.set('limit_groups', '1')
     if (query.engines?.length) values.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) values.set('first_hit', String(query.firstHit))
@@ -234,6 +235,9 @@
               {#if hasTitle}<code class="history-header muted">{job.query.header}</code>{/if}
               {#if job.query.sourceUrl}
                 <a class="history-source" href={job.query.sourceUrl} target="_blank" rel="noopener noreferrer" aria-describedby={titleId}>Original post · abook.link</a>
+              {/if}
+              {#if job.query.sourceBoard}
+                <a class="history-source" href={`https://abook.link/t/${encodeURIComponent(job.query.sourceBoard)}`} target="_blank" rel="noopener noreferrer" aria-describedby={titleId}>Forum · abook.link</a>
               {/if}
             </td>
             <td class="history-date" role="cell">

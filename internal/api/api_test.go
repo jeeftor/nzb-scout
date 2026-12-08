@@ -153,7 +153,10 @@ func TestOptionalServiceStatus(t *testing.T) {
 	}
 	provider := nntp.New(config.Provider{Host: "provider.example.test", Port: 563, TLS: true, Connections: 1})
 	connected := NewHandler(database, Options{
-		Config: &config.Config{SABnzbd: config.SABnzbd{Category: "default", VisibleCategories: []string{"fixture"}}},
+		Config: &config.Config{SABnzbd: config.SABnzbd{
+			Category: "default", VisibleCategories: []string{"fixture"},
+			AbookCategoryMappings: []string{"kids-children-12=fixture"},
+		}},
 		Search: search.New(database, nil, client, search.Options{
 			Check:          config.Check{Providers: []string{"fixture"}},
 			CheckProviders: map[string]*nntp.Provider{"fixture": provider},
@@ -163,6 +166,7 @@ func TestOptionalServiceStatus(t *testing.T) {
 	request(connected, "/api/v1/capabilities", map[string]any{
 		"sabConfigured": true, "checksAvailable": true,
 		"sabDefaultCategory": "default", "sabVisibleCategories": []any{"fixture"},
+		"sabAbookCategoryMappings": []any{"kids-children-12=fixture"},
 	})
 	if calls.Load() != 0 {
 		t.Fatal("readiness or capabilities contacted SABnzbd")

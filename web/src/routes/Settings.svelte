@@ -56,6 +56,7 @@
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
   const visibleCategoriesPath = 'sabnzbd.visible_categories'
+  const boardMappingsPath = 'sabnzbd.abook_category_mappings'
   const archiveSchedulePath = 'header_archive_schedule'
   const archiveTimePath = 'header_archive_schedule_time'
   const archiveTimezonePath = 'header_archive_schedule_timezone'
@@ -121,6 +122,9 @@
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
   let groupInput = $state('')
+  let boardInput = $state('')
+  let boardCategory = $state('')
+  const boardSlug = $derived(boardInput.trim())
   const expandedHelp = new SvelteSet<string>()
   let configError = $state('')
   let saveStatus = $state('')
@@ -130,6 +134,13 @@
   let sabConfigured = $state<boolean>()
   let categories = $state<string[] | null>(null)
   const liveCategories = $derived(sabCategoryChoices(categories ?? []))
+  const mappingCategories = $derived.by(() => {
+    const field = view?.fields[visibleCategoriesPath]
+    const selected = field && editValue(visibleCategoriesPath, field)
+    return Array.isArray(selected) && selected.length
+      ? liveCategories.filter((category) => selected.includes(category))
+      : liveCategories
+  })
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
@@ -273,6 +284,7 @@
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
     if (path === 'sabnzbd.url') return 'URL'
+    if (path === boardMappingsPath) return 'abook.link board mappings'
     if (path === 'data_dir') return 'Data directory'
     if (path === 'header_archive_dir') return 'Header archive directory'
     if (path === autoIndexPath) return 'Automatically import saved headers'
@@ -318,7 +330,16 @@
   function discard() {
     drafts = {}
     groupInput = ''
+    boardInput = ''
+    boardCategory = ''
     configError = ''
+  }
+
+  function addBoardMapping(field: Field, mappings: string[]) {
+    const existing = mappings.filter((rule) => !rule.startsWith(boardSlug + '='))
+    edit(boardMappingsPath, field, [...existing, boardSlug + '=' + boardCategory])
+    boardInput = ''
+    boardCategory = ''
   }
 
   function buildPatch(values: Record<string, Value>) {
@@ -429,12 +450,13 @@
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
   {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
-  {@const emptyValue = path === visibleCategoriesPath ? 'All categories' : 'Empty'}
+  {@const emptyValue = path === visibleCategoriesPath ? 'All categories' : path === boardMappingsPath ? 'No mappings' : 'Empty'}
+  {@const isCategoryGroup = path === visibleCategoriesPath || path === boardMappingsPath}
   <div class="config-row" class:group-config={path === directGroupsPath}>
     <div class="field-label">
       <div class="field-title">
-        {#if field.editable && field.set === undefined && path !== visibleCategoriesPath}<label for={fieldId}>{displayName(path)}</label>
-        {:else}<strong id={path === visibleCategoriesPath ? fieldId : undefined}>{displayName(path)}</strong>{/if}
+        {#if field.editable && field.set === undefined && !isCategoryGroup}<label for={fieldId}>{displayName(path)}</label>
+        {:else}<strong id={isCategoryGroup ? fieldId : undefined}>{displayName(path)}</strong>{/if}
         {#if help}
           <button
             type="button"
@@ -486,6 +508,35 @@
             </div>
           {:else}
             <p class="field-note">{categories ? 'SABnzbd has no selectable categories.' : 'Category choices are unavailable.'}</p>
+          {/if}
+        {:else if path === boardMappingsPath}
+          {@const mappings = Array.isArray(value) ? value : []}
+          {@const valid = boardSlug.length <= 128 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(boardSlug) && mappingCategories.includes(boardCategory)}
+          <p class="field-note" id={`${fieldId}-instructions`}>Use the slug after <code>/t/</code> in the forum URL. The mapped category must be visible in the Send drawer.</p>
+          <div class="board-mapping-fields" role="group" aria-labelledby={fieldId} aria-describedby={`${fieldId}-instructions`}>
+            <label>Forum board slug <input type="text" placeholder="kids-children-12" maxlength="128" bind:value={boardInput} /></label>
+            <label>SABnzbd category
+              <select bind:value={boardCategory}>
+                <option value="">{mappingCategories.length ? 'Choose a category' : 'No visible categories available'}</option>
+                {#each mappingCategories as choice (choice)}<option value={choice}>{choice}</option>{/each}
+              </select>
+            </label>
+            <button type="button" class="button-ghost" disabled={!valid} onclick={() => addBoardMapping(field, mappings)}>
+              {mappings.some((rule) => rule.startsWith(boardSlug + '=')) ? 'Update mapping' : 'Add mapping'}
+            </button>
+          </div>
+          {#if mappings.length}
+            <ul class="board-mappings">
+              {#each mappings as rule (rule)}
+                {@const divider = rule.indexOf('=')}
+                {@const slug = rule.slice(0, divider)}
+                <li>
+                  <span><code>{slug}</code> → {rule.slice(divider + 1)}</span>
+                  <button type="button" class="button-ghost" aria-label={`Remove mapping for ${slug}`}
+                    onclick={() => edit(path, field, mappings.filter((entry) => entry !== rule))}>Remove</button>
+                </li>
+              {/each}
+            </ul>
           {/if}
         {:else if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
@@ -774,6 +825,12 @@
   .category-choices label { display: flex; align-items: center; min-block-size: 2.25rem; gap: .5rem; }
   .category-choices input { flex: none; }
   .category-choices small { display: block; color: var(--lichen); }
+  .board-mapping-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block-start: .5rem; }
+  .board-mapping-fields label { flex: 1 1 10rem; min-inline-size: 0; }
+  .board-mapping-fields input, .board-mapping-fields select { inline-size: 100%; }
+  .board-mappings { display: grid; gap: .5rem; padding: 0; margin-block: .5rem 0; list-style: none; }
+  .board-mappings li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .board-mappings li > span { overflow-wrap: anywhere; }
   fieldset { padding: 0; border: 0; min-inline-size: 0; margin: 0; }
   details { border-block-start: 1px solid var(--line); }
   details:last-of-type { border-block-end: 1px solid var(--line); }

@@ -38,6 +38,7 @@
   const groupsFromSearch = $derived(groups.some((group, index) => group !== selectedGroups[index]))
   let date = $state('')
   let sourceUrl = $state('')
+  let sourceBoard = $state('')
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
@@ -156,6 +157,7 @@
         limitGroups = query.limitGroups ?? false
         date = query.date ?? ''
         sourceUrl = query.sourceUrl ?? ''
+        sourceBoard = query.sourceBoard ?? ''
         firstHit = query.firstHit
         firstHitPicked = true
         if (query.engines?.length) {
@@ -173,6 +175,7 @@
     }
     const outer = url.searchParams
     sourceUrl = outer.get('source_url') ?? ''
+    sourceBoard = outer.get('source_board') ?? ''
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
     fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
     const limits = outer.getAll('limit_groups')
@@ -222,6 +225,7 @@
       limitGroups: limitGroups || undefined,
       date: date || undefined,
       sourceUrl: sourceUrl || undefined,
+      sourceBoard: sourceBoard || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
     }
@@ -234,6 +238,7 @@
     if (query.password) params.set('password', query.password)
     if (query.date) params.set('date', query.date)
     if (query.sourceUrl) params.set('source_url', query.sourceUrl)
+    if (query.sourceBoard) params.set('source_board', query.sourceBoard)
     if (query.limitGroups) params.set('limit_groups', '1')
     for (const item of query.groups ?? []) params.append('group', item)
     if (query.engines?.length) params.set('engines', query.engines.join(','))
@@ -269,7 +274,7 @@
     try {
       const next = automaticSend
         ? await startAutomaticSend(query)
-        : await post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl ? { nzblnk: link } : query)
+        : await post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard ? { nzblnk: link } : query)
       if (!mounted) return
       sent = {}
       status = {}
@@ -454,6 +459,7 @@
     if (!clipboard || !values || busy || target) return
     event.preventDefault()
     sourceUrl = ''
+    sourceBoard = ''
     fillFromURL(values)
     confirmSend = false
     flash('Filled from nzblnk link')
@@ -928,6 +934,9 @@
       initialName={job?.query.title || title || header}
       initialPassword={password}
       initialCategory={category}
+      mappedCategory={sourceBoard
+        ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(sourceBoard + '='))?.slice(sourceBoard.length + 1)
+        : undefined}
       defaultCategory={capabilities?.sabDefaultCategory}
       visibleCategories={capabilities?.sabVisibleCategories}
       onClose={() => { target = null }}

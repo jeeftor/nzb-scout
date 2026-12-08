@@ -30,10 +30,11 @@ test('userscript waits for manual thanks and starts one search on click', async 
   const origin = new URL(baseURL).origin;
   const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
   const sourceUrl = `${forum}/d/101/7`;
+  const sourceBoard = 'kids-children-12';
   const job = {
     id: jobId,
     status: 'done',
-    query: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', firstHit: true, sourceUrl },
+    query: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', firstHit: true, sourceUrl, sourceBoard },
     createdAt: '2026-01-01T00:00:00Z',
     results: [],
     engines: {},
@@ -60,6 +61,13 @@ test('userscript waits for manual thanks and starts one search on click', async 
     await route.fulfill({ json: [] });
   });
   await loadForum(page, '/d/101-sample/4?example=ignored#elsewhere', `
+    <script id="flarum-json-payload" type="application/json">${JSON.stringify({
+      resources: [{ type: 'tags', id: 'unrelated', attributes: { slug: 'other-99', isPrimary: true } }],
+      apiDocument: {
+        data: { type: 'discussions', id: '101', relationships: { tags: { data: [{ type: 'tags', id: '11' }] } } },
+        included: [{ type: 'tags', id: '11', attributes: { slug: sourceBoard, isPrimary: true, isHidden: false } }],
+      },
+    })}</script>
     <h1 class="DiscussionHero-title">Discussion title</h1>
     <dl class="abook-rail-specs"><dt>Author</dt><dd>Discussion author</dd></dl>
     <div class="PostStream-item" data-number="7"><article class="Post-body">
@@ -107,16 +115,18 @@ test('userscript waits for manual thanks and starts one search on click', async 
   expect(destination.pathname).toBe('/search');
   expect(destination.searchParams.get('auto')).toBe('1');
   expect(destination.searchParams.get('source_url')).toBe(sourceUrl);
+  expect(destination.searchParams.get('source_board')).toBe(sourceBoard);
   expect(destination.searchParams.has('send')).toBe(false);
   const [scout] = await Promise.all([page.waitForEvent('popup'), link.click()]);
   await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
   expect(writes).toEqual([{
     path: '/api/v1/jobs',
-    body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [], sourceUrl },
+    body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [], sourceUrl, sourceBoard },
   }]);
   await scout.reload();
   await scout.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(scout).toHaveURL((url) => url.searchParams.get('source_url') === sourceUrl);
+  await expect(scout).toHaveURL((url) => url.searchParams.get('source_board') === sourceBoard);
 
   await scout.getByRole('link', { name: 'History', exact: true }).click();
   const original = scout.getByRole('link', { name: 'Original post · abook.link', exact: true });
@@ -124,11 +134,43 @@ test('userscript waits for manual thanks and starts one search on click', async 
   await expect(original).toHaveAttribute('href', sourceUrl);
   await expect(original).toHaveAttribute('target', '_blank');
   await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(scout.getByRole('link', { name: 'Forum · abook.link', exact: true })).toHaveAttribute('href', `${forum}/t/${sourceBoard}`);
   const row = scout.getByRole('row').filter({ has: original });
   await row.getByRole('link', { name: 'Search again', exact: true }).click();
   await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
   expect(writes).toHaveLength(2);
-  expect(writes[1].body).toMatchObject({ sourceUrl });
+  expect(writes[1].body).toMatchObject({ sourceUrl, sourceBoard });
+});
+
+test('userscript selects the current child board after navigating away from the initial discussion', async ({ page }) => {
+  await loadForum(page, '/d/101-sample', `
+    <script id="flarum-json-payload" type="application/json">{
+      "apiDocument": {
+        "data": {"type":"discussions","id":"101","relationships":{"tags":{"data":[{"type":"tags","id":"11"}]}}},
+        "included":[{"type":"tags","id":"11","attributes":{"slug":"kids-children-12","isPrimary":true}}]
+      }
+    }</script>
+    <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: SAMPLE</p></div></div>`);
+  await installFixture(page, fixtureOrigin);
+  const link = page.getByRole('link', { name: searchLink });
+  await expect(link).toHaveAttribute('href', /source_board=kids-children-12/);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/d/102-next');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(link).not.toHaveAttribute('href', /source_board/);
+  await page.evaluate(() => {
+    const parent = { data: { id: '20', attributes: { slug: 'non-fiction-20', isPrimary: true } } };
+    const child = {
+      data: {
+        id: '21', attributes: { slug: 'biography-21' },
+        relationships: { parent: { data: { type: 'tags', id: '20' } } },
+      },
+    };
+    Object.assign(window, { app: { current: { get: () => ({ id: () => '102', tags: () => [parent, child] }) } } });
+    document.querySelector('.abook-gate-body p')!.textContent = 'Search: NEXT SAMPLE';
+  });
+  await expect(link).toHaveAttribute('href', /source_board=biography-21/);
 });
 
 test('the unlocked action fits narrow layouts and adapts to the forum theme', async ({ page }) => {
