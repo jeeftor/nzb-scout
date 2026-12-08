@@ -448,7 +448,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Check SQLite and SABnzbd reachability */
+        /** Check app readiness through SQLite */
         get: operations["getReadiness"];
         put?: never;
         post?: never;
@@ -1643,7 +1643,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Both readiness checks passed. */
+            /** @description The state database is available. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -1652,7 +1652,7 @@ export interface operations {
                     "application/json": components["schemas"]["Readiness"];
                 };
             };
-            /** @description At least one readiness check failed. */
+            /** @description The state database is unavailable. */
             503: {
                 headers: {
                     [name: string]: unknown;

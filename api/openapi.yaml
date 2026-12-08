@@ -638,15 +638,15 @@ paths:
   /readyz:
     get:
       operationId: getReadiness
-      summary: Check SQLite and SABnzbd reachability
+      summary: Check app readiness through SQLite
       responses:
         '200':
-          description: Both readiness checks passed.
+          description: The state database is available.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Readiness'}
         '503':
-          description: At least one readiness check failed.
+          description: The state database is unavailable.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Readiness'}
