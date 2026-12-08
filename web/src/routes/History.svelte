@@ -153,6 +153,7 @@
   function repeatSearch(query: HistoryItem['job']['query']) {
     const values = new URLSearchParams({ header: query.header, title: query.title, auto: '1' })
     if (query.date) values.set('date', query.date)
+    if (query.sourceUrl) values.set('source_url', query.sourceUrl)
     if (query.limitGroups) values.set('limit_groups', '1')
     if (query.engines?.length) values.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) values.set('first_hit', String(query.firstHit))
@@ -231,6 +232,9 @@
             <td class="history-search" role="cell">
               <a id={titleId} class="history-title" class:mono={!hasTitle} href={jobLink}>{hasTitle ? title : job.query.header}</a>
               {#if hasTitle}<code class="history-header muted">{job.query.header}</code>{/if}
+              {#if job.query.sourceUrl}
+                <a class="history-source" href={job.query.sourceUrl} target="_blank" rel="noopener noreferrer" aria-describedby={titleId}>Original post · abook.link</a>
+              {/if}
             </td>
             <td class="history-date" role="cell">
               <time datetime={job.createdAt}>
@@ -322,6 +326,7 @@
   .history-title:hover, .history-title:focus-visible { text-decoration-color: currentColor; }
   .history-header, .history-date small { display: block; }
   .history-header { margin-block-start: 4px; font-size: var(--t-small); }
+  .history-source { display: block; width: fit-content; margin-block-start: .25rem; font-size: var(--t-small); }
   .history-date time { display: block; }
   .history-sends { color: var(--lichen); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }

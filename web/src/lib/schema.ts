@@ -656,11 +656,14 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A canonical abook.link discussion or post URL. The server never fetches it. */
+        SourceURL: string;
         QueryInput: {
             header: string;
             title?: string;
             /** @description Optional archive password. */
             password?: string;
+            sourceUrl?: components["schemas"]["SourceURL"];
             /** @description Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch. */
             groups?: string[];
             /** @description A post date is required for Direct search. */
@@ -671,6 +674,7 @@ export interface components {
             limitGroups?: boolean;
         };
         Query: {
+            sourceUrl?: components["schemas"]["SourceURL"];
             header: string;
             title: string;
             groups?: string[];
@@ -1137,6 +1141,7 @@ export interface operations {
                 /** @description Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP. */
                 engines?: string[];
                 first_hit?: boolean;
+                source_url?: components["schemas"]["SourceURL"];
                 /** @description Limit supported engines to explicit groups or configured defaults. */
                 limit_groups?: 0 | 1;
                 send?: 0 | 1;

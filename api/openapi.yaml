@@ -44,6 +44,9 @@ paths:
         - name: first_hit
           in: query
           schema: {type: boolean}
+        - name: source_url
+          in: query
+          schema: {$ref: '#/components/schemas/SourceURL'}
         - name: limit_groups
           in: query
           description: Limit supported engines to explicit groups or configured defaults.
@@ -997,6 +1000,10 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
   schemas:
+    SourceURL:
+      type: string
+      pattern: '^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$'
+      description: A canonical abook.link discussion or post URL. The server never fetches it.
     QueryInput:
       type: object
       additionalProperties: false
@@ -1005,6 +1012,7 @@ components:
         header: {type: string, minLength: 1}
         title: {type: string}
         password: {type: string, description: Optional archive password.}
+        sourceUrl: {$ref: '#/components/schemas/SourceURL'}
         groups: {type: array, items: {type: string}, description: Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch.}
         date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
@@ -1015,6 +1023,7 @@ components:
       additionalProperties: false
       required: [header, title, firstHit]
       properties:
+        sourceUrl: {$ref: '#/components/schemas/SourceURL'}
         header: {type: string}
         title: {type: string}
         groups: {type: array, items: {type: string}}

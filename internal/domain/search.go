@@ -12,6 +12,7 @@ type Query struct {
 	Date        string   `json:"date,omitempty"`
 	Engines     []string `json:"engines,omitempty"`
 	FirstHit    bool     `json:"firstHit"`
+	SourceURL   string   `json:"sourceUrl,omitempty"`
 	LimitGroups bool     `json:"limitGroups,omitempty"`
 }
 

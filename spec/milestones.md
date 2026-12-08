@@ -60,4 +60,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M46 | **Simpler search and retention display** (ui.md, header-archive-pilot.md). Keep dates out of the standard Search form and display the retention timeline newest first. | Verify undated form behavior, dated link and History compatibility, group controls, and unchanged coverage totals. |
 
+| M47 | **Original post links in History** (ui.md, api.md). Save the abook.link post or discussion that launched a search. | Verify reply and shared-release URLs, URL validation, persistence, search again, and existing entries without an originating link. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
