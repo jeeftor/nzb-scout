@@ -84,7 +84,7 @@ func timelineFixture(t *testing.T) (*Pilot, *os.Root) {
 	t.Helper()
 	root := t.TempDir()
 	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1\n")
-	path := filepath.Join(root, "pilot-v1", "fixture", "alt.binaries.fixture")
+	path := filepath.Join(root, "alt.binaries.fixture", "fixture")
 	if err := os.MkdirAll(path, 0o700); err != nil {
 		t.Fatal(err)
 	}

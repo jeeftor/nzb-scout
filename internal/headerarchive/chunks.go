@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -33,9 +34,10 @@ const (
 var ErrArchiveUnavailable = errors.New("header archive mount or marker is unavailable")
 
 var (
-	providerPath = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
-	groupPath    = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
-	active       sync.Map
+	errNoSavedRange = errors.New("no saved archive range overlaps current provider retention")
+	providerPath    = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	groupPath       = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
+	active          sync.Map
 )
 
 // Progress counts positions and bytes after each durable chunk or reused range.
@@ -59,9 +61,9 @@ type chunkHeader struct {
 	bounds
 }
 
-// Run archives the newest bounded range of the selected group. Each completed
-// batch remains usable if a later batch fails or the run is canceled.
-func Run(ctx context.Context, root, providerName, group string, positions int, provider *nntp.Provider, update func(Progress)) error {
+// Run archives a bounded range of the selected group. An older run continues
+// below the newest continuous saved range. Completed batches survive failures.
+func Run(ctx context.Context, root, providerName, group string, positions int, older bool, provider *nntp.Provider, update func(Progress)) error {
 	if positions < 1 || positions > MaxPositions {
 		return fmt.Errorf("header archive range must contain between 1 and %d positions", MaxPositions)
 	}
@@ -89,7 +91,7 @@ func Run(ctx context.Context, root, providerName, group string, positions int, p
 	if err := validateMarker(archive); err != nil {
 		return err
 	}
-	datasetPath := filepath.Join("pilot-v1", providerName, group)
+	datasetPath := archiveDatasetPath(providerName, group)
 	key := filepath.Join(root, datasetPath)
 	if _, loaded := active.LoadOrStore(key, struct{}{}); loaded {
 		return errors.New("a header archive run is already active for this provider and group")
@@ -109,19 +111,33 @@ func Run(ctx context.Context, root, providerName, group string, positions int, p
 		update(Progress{})
 		return nil
 	}
-	target := bounds{First: max(first, last-int64(positions)+1), Last: last}
-	progress := Progress{TargetPositions: target.Last - target.First + 1}
-	update(progress)
-
-	if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
-		return fmt.Errorf("prepare header archive group: %w", err)
+	if !older {
+		if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
+			return fmt.Errorf("prepare header archive group: %w", err)
+		}
 	}
 	dataset, err := archive.OpenRoot(datasetPath)
+	if older && errors.Is(err, fs.ErrNotExist) {
+		return errNoSavedRange
+	}
 	if err != nil {
 		return fmt.Errorf("open header archive group: %w", err)
 	}
 	defer dataset.Close()
 	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
+	target := bounds{First: max(first, last-int64(positions)+1), Last: last}
+	if older {
+		target, err = olderTarget(ctx, dataset, header, bounds{First: first, Last: last}, int64(positions))
+		if err != nil {
+			return err
+		}
+		if target.First == 0 {
+			update(Progress{})
+			return nil
+		}
+	}
+	progress := Progress{TargetPositions: target.Last - target.First + 1}
+	update(progress)
 	covered, err := coveredRanges(ctx, dataset, header, target)
 	if err != nil {
 		return err
@@ -156,6 +172,10 @@ func Run(ctx context.Context, root, providerName, group string, positions int, p
 	return nil
 }
 
+func archiveDatasetPath(provider, group string) string {
+	return path.Join(group, provider)
+}
+
 func validateMarker(archive *os.Root) error {
 	const (
 		name     = ".nzb-scout-header-archive"
@@ -183,6 +203,49 @@ func validateMarker(archive *os.Root) error {
 	return nil
 }
 
+func olderTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, available bounds, positions int64) (bounds, error) {
+	entries, err := fs.ReadDir(dataset.FS(), ".")
+	if err != nil {
+		return bounds{}, fmt.Errorf("list archived ranges: %w", err)
+	}
+	type savedRange struct {
+		bounds
+		entry fs.DirEntry
+	}
+	var saved []savedRange
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return bounds{}, err
+		}
+		batch, ok := parseChunkName(entry.Name())
+		if ok && batch.Last >= available.First && batch.First <= available.Last {
+			saved = append(saved, savedRange{bounds: batch, entry: entry})
+		}
+	}
+	if len(saved) == 0 {
+		return bounds{}, errNoSavedRange
+	}
+	slices.SortFunc(saved, func(left, right savedRange) int { return cmp.Compare(right.Last, left.Last) })
+	boundary := saved[0]
+	for _, batch := range saved[1:] {
+		if batch.Last < boundary.First-1 {
+			break
+		}
+		if batch.First < boundary.First {
+			boundary = batch
+		}
+	}
+	// Completed names locate the boundary without decompressing the entire
+	// archive. Check the boundary itself and batches reused in the new window.
+	if err := validateSavedRange(dataset, identity, boundary.entry, boundary.bounds); err != nil {
+		return bounds{}, err
+	}
+	if boundary.First <= available.First {
+		return bounds{}, nil
+	}
+	return bounds{First: max(available.First, boundary.First-positions), Last: boundary.First - 1}, nil
+}
+
 func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, target bounds) ([]bounds, error) {
 	entries, err := fs.ReadDir(dataset.FS(), ".")
 	if err != nil {
@@ -197,12 +260,8 @@ func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 		if !ok || batch.Last < target.First || batch.First > target.Last {
 			continue
 		}
-		if !entry.Type().IsRegular() {
-			return nil, fmt.Errorf("archive chunk %s is not a regular file", entry.Name())
-		}
-		identity.bounds = batch
-		if err := verifyChunk(dataset, entry.Name(), identity); err != nil {
-			return nil, fmt.Errorf("validate archive chunk %s: %w", entry.Name(), err)
+		if err := validateSavedRange(dataset, identity, entry, batch); err != nil {
+			return nil, err
 		}
 		ranges = append(ranges, batch)
 	}
@@ -216,6 +275,17 @@ func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 		}
 	}
 	return merged, nil
+}
+
+func validateSavedRange(dataset *os.Root, identity chunkHeader, entry fs.DirEntry, batch bounds) error {
+	if !entry.Type().IsRegular() {
+		return fmt.Errorf("archive chunk %s is not a regular file", entry.Name())
+	}
+	identity.bounds = batch
+	if err := verifyChunk(dataset, entry.Name(), identity); err != nil {
+		return fmt.Errorf("validate archive chunk %s: %w", entry.Name(), err)
+	}
+	return nil
 }
 
 func chunkName(batch bounds) string {

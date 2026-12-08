@@ -409,7 +409,7 @@ export interface paths {
         /** Read the archive pilot status */
         get: operations["groupArchiveStatus"];
         put?: never;
-        /** Start a bounded archive pilot run */
+        /** Archive recent article positions or continue below the saved range */
         post: operations["startGroupArchive"];
         /** Request cancellation of the active archive pilot */
         delete: operations["cancelGroupArchive"];
@@ -1868,6 +1868,8 @@ export interface operations {
             content: {
                 "application/json": {
                     positions: number;
+                    /** @description Continue below the newest continuous saved range within current retention. Defaults to archiving recent positions. */
+                    older?: boolean;
                 };
             };
         };

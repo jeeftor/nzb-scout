@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -39,7 +40,7 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	var measured Progress
 	update := func(progress Progress) { measured = progress }
 	run := func() error {
-		return Run(t.Context(), root, "fixture", "alt.binaries.fixture", 15_003, provider, update)
+		return Run(t.Context(), root, "fixture", "alt.binaries.fixture", 15_003, false, provider, update)
 	}
 	if err := run(); err == nil {
 		t.Fatal("an incomplete range was reported as complete")
@@ -47,7 +48,7 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	if measured.TargetPositions != 15000 || measured.ScannedPositions != 10000 || measured.FetchedHeaders != 1 || measured.StoredBytes <= 0 {
 		t.Fatalf("incorrect partial progress: %+v", measured)
 	}
-	groupDir := filepath.Join(root, "pilot-v1", "fixture", "alt.binaries.fixture")
+	groupDir := filepath.Join(root, "alt.binaries.fixture", "fixture")
 	files, err := os.ReadDir(groupDir)
 	if err != nil || len(files) != 1 || files[0].Name() != "5001-15000.jsonl.gz" {
 		t.Fatalf("published files = %v (%v)", files, err)
@@ -97,6 +98,84 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	}
 }
 
+func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	groupBounds := exchange{"GROUP " + group, "211 40000 10001 50000 " + group + "\r\n"}
+	provider := testProvider(t, []exchange{
+		groupBounds,
+		{"OVER 40001-40001", "423 empty\r\n"},
+		{"OVER 40001-50000", "423 empty\r\n"},
+	}, []exchange{
+		groupBounds,
+		{"OVER 30001-40000", "423 empty\r\n"},
+	}, []exchange{
+		{"GROUP " + group, "211 40010 10001 50010 " + group + "\r\n"},
+		{"OVER 20001-30000", "423 empty\r\n"},
+		{"OVER 10001-15000", "423 empty\r\n"},
+	}, []exchange{groupBounds})
+	if err := Run(t.Context(), root, "fixture", group, 10000, false, provider, nil); err != nil {
+		t.Fatal(err)
+	}
+	dataset, err := os.OpenRoot(filepath.Join(root, group, "fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dataset.Close()
+	header := chunkHeader{Version: 1, Provider: "fixture", Group: group, bounds: bounds{15001, 20000}}
+	if _, _, err := publishChunk(t.Context(), dataset, header, func(int64, int64, func(nntp.Overview) error) error { return nil }); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	err = Run(ctx, root, "fixture", group, 20000, true, provider, func(progress Progress) {
+		if progress.ScannedPositions == 10000 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation after the first completed batch, got %v", err)
+	}
+
+	var final Progress
+	update := func(progress Progress) { final = progress }
+	if err := Run(t.Context(), root, "fixture", group, 20000, true, provider, update); err != nil {
+		t.Fatal(err)
+	}
+	if final.TargetPositions != 20000 || final.ScannedPositions != 15000 || final.ReusedPositions != 5000 {
+		t.Fatalf("incorrect continued progress: %+v", final)
+	}
+	if err := Run(t.Context(), root, "fixture", group, 20000, true, provider, update); err != nil {
+		t.Fatal(err)
+	}
+	if final != (Progress{}) {
+		t.Fatalf("expected no work at the retention limit: %+v", final)
+	}
+}
+
+func TestOlderTargetRequiresAndVerifiesAnInRetentionBoundary(t *testing.T) {
+	dataset, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dataset.Close()
+	header := chunkHeader{Version: 1, Provider: "fixture", Group: "alt.binaries.fixture", bounds: bounds{10000, 19999}}
+	if err := dataset.WriteFile(chunkName(header.bounds), []byte("invalid gzip"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	_, err = olderTarget(t.Context(), dataset, header, bounds{20000, 30000}, 10000)
+	if !errors.Is(err, errNoSavedRange) {
+		t.Fatalf("expired ranges should leave no starting point: %v", err)
+	}
+	_, err = olderTarget(t.Context(), dataset, header, bounds{500, 30000}, 10000)
+	if err == nil || errors.Is(err, errNoSavedRange) {
+		t.Fatalf("the corrupt boundary should prevent planning: %v", err)
+	}
+}
+
 func TestArchiveRejectsInvalidMarkerBeforeWriting(t *testing.T) {
 	for _, marker := range []string{"", "different-header-archive\n", "nzb-scout-header-archive-v1\nextra"} {
 		root := t.TempDir()
@@ -105,11 +184,11 @@ func TestArchiveRejectsInvalidMarkerBeforeWriting(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		err := Run(t.Context(), root, "fixture", "alt.binaries.fixture", 1, nntp.New(config.Provider{}), nil)
+		err := Run(t.Context(), root, "fixture", "alt.binaries.fixture", 1, false, nntp.New(config.Provider{}), nil)
 		if !errors.Is(err, ErrArchiveUnavailable) {
 			t.Fatalf("unexpected error for %q: %v", marker, err)
 		}
-		if _, err := os.Stat(filepath.Join(root, "pilot-v1")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(root, "alt.binaries.fixture")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unverified archive root was written to: %v", err)
 		}
 	}

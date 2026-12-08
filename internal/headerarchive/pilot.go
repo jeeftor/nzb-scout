@@ -48,7 +48,7 @@ func (p *Pilot) Status(provider, group string) Status {
 }
 
 // Start begins a bounded run unless another archive run is active.
-func (p *Pilot) Start(name, group string, positions int, provider *nntp.Provider) (Status, bool) {
+func (p *Pilot) Start(name, group string, positions int, older bool, provider *nntp.Provider) (Status, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cancel != nil {
@@ -59,12 +59,12 @@ func (p *Pilot) Start(name, group string, positions int, provider *nntp.Provider
 	p.status = Status{State: "running"}
 	p.started = time.Now()
 	p.cancel = cancel
-	go p.run(ctx, name, group, positions, provider)
+	go p.run(ctx, name, group, positions, older, provider)
 	return p.status, true
 }
 
-func (p *Pilot) run(ctx context.Context, name, group string, positions int, provider *nntp.Provider) {
-	err := Run(ctx, p.root, name, group, positions, provider, func(progress Progress) {
+func (p *Pilot) run(ctx context.Context, name, group string, positions int, older bool, provider *nntp.Provider) {
+	err := Run(ctx, p.root, name, group, positions, older, provider, func(progress Progress) {
 		p.mu.Lock()
 		p.status.Progress = progress
 		p.mu.Unlock()
@@ -79,6 +79,9 @@ func (p *Pilot) run(ctx context.Context, name, group string, positions int, prov
 		p.status.State = "complete"
 	case errors.Is(ctx.Err(), context.Canceled):
 		p.status.State = "cancelled"
+	case errors.Is(err, errNoSavedRange):
+		p.status.State = "failed"
+		p.status.Error = "Use Archive recent to start a saved range within the provider’s current retention."
 	case errors.Is(err, ErrArchiveUnavailable):
 		p.status.State = "failed"
 		p.status.Error = "Check the archive mount, its marker file, and write permissions."

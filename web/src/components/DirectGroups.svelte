@@ -13,6 +13,7 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
+  type ArchiveAction = 'recent' | 'older' | 'cancel'
 
   let {
     id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, indexAvailable = false, onArchiveFinished,
@@ -44,7 +45,7 @@
   let archives = $state<Record<string, ArchiveProgress>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
-  let archiveActions = $state<Record<string, 'POST' | 'DELETE'>>({})
+  let archiveActions = $state<Record<string, ArchiveAction>>({})
   let archiveErrors = $state<Record<string, string>>({})
   let archiveStatusErrors = $state<Record<string, string>>({})
   let inputError = $state('')
@@ -174,7 +175,7 @@
     }
   }
 
-  async function changeArchive(group: string, method: 'POST' | 'DELETE', positions?: number) {
+  async function changeArchive(group: string, action: ArchiveAction, positions?: number) {
     if (!archiveAvailable || !provider || providerProblem) return
     const providerName = provider.name
     const key = checkKey(providerName, group)
@@ -182,15 +183,15 @@
 
     // A status response started before the action must not replace its result.
     archivePolls.delete(key)
-    archiveActions[key] = method
+    archiveActions[key] = action
     delete archiveErrors[key]
     try {
       const result = await request<ArchiveProgress>(archivePath(providerName, group), {
-        method,
+        method: action === 'cancel' ? 'DELETE' : 'POST',
         signal: lifetime.signal,
-        ...(method === 'POST' ? {
+        ...(action !== 'cancel' ? {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ positions }),
+          body: JSON.stringify({ positions, ...(action === 'older' ? { older: true } : {}) }),
         } : {}),
       })
       applyArchiveStatus(key, result)
@@ -379,10 +380,10 @@
           {#if archiveAvailable}
             <details class="header-sample" ontoggle={(event) => { archiveOpen[name] = event.currentTarget.open }}>
               <summary aria-label={`Header archive for ${name}`}>Header archive</summary>
-              <p class="muted">Save recent headers in compressed batches. The archive reuses ranges it has already saved.</p>
+              <p class="muted">Save the latest headers or continue toward the oldest available positions. Completed batches are reused.</p>
               <div class="sample-controls">
                 <label>
-                  Recent article positions to archive
+                  Article positions per run
                   <select
                     value={archivePositions}
                     disabled={!provider || !!providerProblem || !!archiveAction || archive?.state === 'running'}
@@ -399,16 +400,23 @@
                     class="button-ghost"
                     aria-label={`Cancel archive for ${name}`}
                     disabled={!!archiveAction}
-                    onclick={() => { void changeArchive(name, 'DELETE') }}
-                  >{archiveAction === 'DELETE' ? 'Cancelling…' : 'Cancel'}</button>
+                    onclick={() => { void changeArchive(name, 'cancel') }}
+                  >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
                 {:else}
                   <button
                     type="button"
                     class="button-ghost"
-                    aria-label={`Start archive for ${name}`}
+                    aria-label={`Archive recent for ${name}`}
                     disabled={!provider || !!providerProblem || !!archiveAction || !archive}
-                    onclick={() => { void changeArchive(name, 'POST', archivePositions) }}
-                  >{archiveAction === 'POST' ? 'Starting…' : 'Start archive'}</button>
+                    onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
+                  >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Continue older for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    onclick={() => { void changeArchive(name, 'older', archivePositions) }}
+                  >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
                 {/if}
               </div>
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
@@ -418,7 +426,7 @@
                   {#if archive.state === 'running'}
                     <p>Archiving headers…</p>
                   {:else if archive.state === 'complete'}
-                    <p>Archive run complete.</p>
+                    <p>{archive.targetPositions > 0 ? 'Archive run complete.' : 'No article positions to archive.'}</p>
                   {:else if archive.state === 'cancelled'}
                     <p>Archive run cancelled. Completed batches remain available.</p>
                   {:else}

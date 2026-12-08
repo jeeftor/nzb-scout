@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+- Continue archiving older headers in bounded runs. Completed batches are reused after cancellation or restart.
+- Archive folders now use `<group>/<provider>/`. Follow the [one-time folder move](docs/user-guide.md#move-an-existing-header-archive) to keep batches saved by earlier releases.
+
 ## 0.9.3
 
 - Import your saved NAS header batches into a local SQLite index without downloading them again.
