@@ -17,7 +17,10 @@ import (
 // MaxSize is the maximum number of bytes accepted for an NZB.
 const MaxSize = 64 << 20
 
-const namespace = "http://www.newzbin.com/DTD/2003/nzb"
+const (
+	namespace      = "http://www.newzbin.com/DTD/2003/nzb"
+	namespaceHTTPS = "https://www.newzbin.com/DTD/2003/nzb"
+)
 
 var par2Volume = regexp.MustCompile(`\.vol[0-9]+[+-][0-9]+\.par2$`)
 
@@ -173,8 +176,13 @@ func parse(data []byte) (*document, error) {
 		}
 		return nil, errors.New("invalid data after the NZB document")
 	}
-	if doc.XMLName.Local != "nzb" || (doc.XMLName.Space != "" && doc.XMLName.Space != namespace) || len(doc.Files) == 0 {
+	if doc.XMLName.Local != "nzb" || len(doc.Files) == 0 {
 		return nil, errors.New("NZB has no usable files")
+	}
+	switch doc.XMLName.Space {
+	case "", namespace, namespaceHTTPS:
+	default:
+		return nil, errors.New("unsupported NZB namespace")
 	}
 	for _, entry := range doc.Files {
 		if len(entry.Segments) == 0 {
