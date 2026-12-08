@@ -67,10 +67,10 @@ func (p *Provider) OverviewMode() string {
 	return ""
 }
 
-// ensureOverview returns the provider's overview method, probing once per provider.
+// ensureOverview returns the cached or first supported method that has not rejected this range.
 // The probe uses a one-article range so detection stays cheap.
-func (p *Provider) ensureOverview(s *Session, article int64) (overviewMode, error) {
-	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown {
+func (p *Provider) ensureOverview(s *Session, article int64, rejected map[overviewMode]bool) (overviewMode, error) {
+	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown && !rejected[mode] {
 		if mode == overviewUnsupported {
 			return 0, errNoOverview
 		}
@@ -78,7 +78,7 @@ func (p *Provider) ensureOverview(s *Session, article int64) (overviewMode, erro
 	}
 	p.overviewMu.Lock()
 	defer p.overviewMu.Unlock()
-	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown {
+	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown && !rejected[mode] {
 		if mode == overviewUnsupported {
 			return 0, errNoOverview
 		}
@@ -86,6 +86,9 @@ func (p *Provider) ensureOverview(s *Session, article int64) (overviewMode, erro
 	}
 	sawBadRequest := false
 	for _, mode := range []overviewMode{overviewOver, overviewXhdr, overviewXover} {
+		if rejected[mode] {
+			continue
+		}
 		supported, err := s.probeOverview(mode, article)
 		switch {
 		case errors.Is(err, errBadRequest):
@@ -105,7 +108,9 @@ func (p *Provider) ensureOverview(s *Session, article int64) (overviewMode, erro
 			return mode, nil
 		}
 	}
-	p.overview.Store(int32(overviewUnsupported))
+	if len(rejected) == 0 {
+		p.overview.Store(int32(overviewUnsupported))
+	}
 	return 0, errNoOverview
 }
 
@@ -186,18 +191,28 @@ func (s *Session) Overview(first, last int64, visit func(Overview) error) error 
 	if visit == nil {
 		return errors.New("NNTP overview requires a visitor")
 	}
-	for attempt := 0; attempt < 2; attempt++ {
-		mode, err := s.provider.ensureOverview(s, first)
+	rejected := make(map[overviewMode]bool)
+	visitedThrough := first - 1
+	for {
+		mode, err := s.provider.ensureOverview(s, first, rejected)
 		if err != nil {
 			return err
 		}
-		err = s.fetchOverview(first, last, mode, visit)
+		err = s.fetchOverview(first, last, mode, func(item Overview) error {
+			if err := visit(item); err != nil {
+				return err
+			}
+			visitedThrough = item.Number
+			return nil
+		})
 		if !errors.Is(err, errUnsupportedMethod) {
 			return err
 		}
 		s.provider.overview.CompareAndSwap(int32(mode), int32(overviewUnknown))
+		rejected[mode] = true
+		// XHDR can reject a later sub-batch after delivering earlier rows.
+		first = visitedThrough + 1
 	}
-	return errNoOverview
 }
 
 // fetchOverview reads one range with a known method.
@@ -261,12 +276,16 @@ const xhdrSubBatch = 1024
 
 // xhdrOverview issues one XHDR request per field per sub-range and merges rows.
 func (s *Session) xhdrOverview(first, last int64, visit func(Overview) error) error {
-	for start := first; start <= last; start += xhdrSubBatch {
-		if err := s.xhdrRange(start, min(start+xhdrSubBatch-1, last), visit); err != nil {
+	for {
+		end := first + min(last-first, xhdrSubBatch-1)
+		if err := s.xhdrRange(first, end, visit); err != nil {
 			return err
 		}
+		if end == last {
+			return nil
+		}
+		first = end + 1
 	}
-	return nil
 }
 
 // xhdrRange merges one bounded sub-range of per-field XHDR responses.

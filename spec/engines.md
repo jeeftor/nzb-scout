@@ -35,6 +35,8 @@ Overview metadata comes from one of three commands, tried in order until the ser
 
 Both direct search and completeness use the same context-aware NNTP transport with verified TLS when configured. The provider connection limit applies across searches, checks, and connection tests. A failed connection or unexpected protocol response is an error. For completeness, `223` counts as present and `430` counts as missing.
 
+If a method accepts the one-article probe but rejects the requested range, try another method for the remainder of that range. Resume after the last returned row to avoid visiting it twice. A range-specific rejection does not permanently mark the provider as unsupported.
+
 An explicit group coverage check uses the active configured provider and one shared connection slot. Read the estimated article count and bounds from GROUP. Sample up to 128 positions at each edge with the provider's detected overview method, merging overlapping ranges. Report the oldest dated header observed near the lower edge and the newest near the upper edge. If sampling is interrupted, keep the reported count and bounds and mark the sample incomplete. Log failures with the command stage and sanitized error. Coverage does not search by subject or download articles.
 
 ## NZBLNK

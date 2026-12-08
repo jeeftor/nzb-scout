@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.4';
+const fixtureVersion = '0.7.0';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -693,13 +693,14 @@ test('Settings tests an enabled provider and shows why another is disabled', asy
   ] }));
   await page.route('**/api/v1/providers/example/test', (route) => {
     tested = route.request().method() === 'POST';
-    return route.fulfill({ json: { ok: true, latencyMs: 18 } });
+    expect(route.request().postDataJSON()).toEqual({ group: 'alt.binaries.mp3.abooks' });
+    return route.fulfill({ json: { ok: true, latencyMs: 18, overview: 'xhdr' } });
   });
   await page.goto('/settings');
   await expect(page.getByText('Missing NNTP credentials')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Test connection to backup' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Test connection to example' }).press('Enter');
-  await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms · overview: xhdr' })).toBeVisible();
   expect(tested).toBe(true);
 });
 

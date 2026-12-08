@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -274,6 +275,65 @@ func TestOverviewXHDRSpansSubBatches(t *testing.T) {
 	if len(rows) != 2 || rows[0].Number != 500 || rows[0].Subject != "Subject A" ||
 		rows[1].Number != 1100 || rows[1].Subject != "Subject B" {
 		t.Fatalf("unexpected sub-batch rows: %+v", rows)
+	}
+}
+
+func TestOverviewFallsBackWhenProbedMethodRejectsRange(t *testing.T) {
+	provider := New(fixture(t, func(conn net.Conn) {
+		serve(t, conn, append(authenticated(),
+			exchange{"OVER 17-17", "224 overview follows\r\n.\r\n"},
+			exchange{"OVER 17-20", "501 range unsupported\r\n"},
+			exchange{"XHDR subject 17-17", "500 unknown command\r\n"},
+			exchange{"XOVER 17-17", "224 overview follows\r\n.\r\n"},
+			exchange{"XOVER 17-20", "224 overview follows\r\n17\tFixture\tPoster\tMon, 7 Dec 2026 19:00:00 +0100\t<fixture@example.net>\r\n.\r\n"},
+		))
+	}))
+	session, err := provider.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	var rows []int64
+	err = session.Overview(17, 20, func(row Overview) error {
+		rows = append(rows, row.Number)
+		return nil
+	})
+	if err != nil || !slices.Equal(rows, []int64{17}) || provider.OverviewMode() != "xover" {
+		t.Fatalf("rows = %v, mode = %q, error = %v", rows, provider.OverviewMode(), err)
+	}
+}
+
+func TestOverviewRangeFallbackDoesNotReplayXHDRRows(t *testing.T) {
+	const date = "Mon, 7 Dec 2026 19:00:00 +0100"
+	provider := New(fixture(t, func(conn net.Conn) {
+		serve(t, conn, append(authenticated(),
+			exchange{"OVER 1-1", "500 unknown command\r\n"},
+			exchange{"XHDR subject 1-1", "221 fields follow\r\n.\r\n"},
+			exchange{"XHDR date 1-1", "221 fields follow\r\n.\r\n"},
+			exchange{"XHDR message-id 1-1", "221 fields follow\r\n.\r\n"},
+			exchange{"XHDR subject 1-1024", "221 fields follow\r\n1024 First\r\n.\r\n"},
+			exchange{"XHDR from 1-1024", "221 fields follow\r\n.\r\n"},
+			exchange{"XHDR date 1-1024", "221 fields follow\r\n1024 " + date + "\r\n.\r\n"},
+			exchange{"XHDR message-id 1-1024", "221 fields follow\r\n1024 <first@example.net>\r\n.\r\n"},
+			exchange{"XHDR bytes 1-1024", "221 fields follow\r\n.\r\n"},
+			exchange{"XHDR subject 1025-1100", "501 range unsupported\r\n"},
+			exchange{"OVER 1025-1025", "500 unknown command\r\n"},
+			exchange{"XOVER 1025-1025", "224 overview follows\r\n.\r\n"},
+			exchange{"XOVER 1025-1100", "224 overview follows\r\n1100\tSecond\tPoster\t" + date + "\t<second@example.net>\r\n.\r\n"},
+		))
+	}))
+	session, err := provider.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	var rows []int64
+	err = session.Overview(1, 1100, func(row Overview) error {
+		rows = append(rows, row.Number)
+		return nil
+	})
+	if err != nil || !slices.Equal(rows, []int64{1024, 1100}) {
+		t.Fatalf("rows = %v, error = %v", rows, err)
 	}
 }
 
