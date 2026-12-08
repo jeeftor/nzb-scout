@@ -65,3 +65,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 59 | 2026-12-08 | Keep the first-visit guide on Search | Search is usable immediately. Dismissal stays in the browser and Settings can reopen the guide. |
 | 60 | 2026-12-08 | Give the Search guide a direct URL | Use the same guide at `/getting-started` and preserve existing links. |
 | 61 | 2026-12-08 | Keep routine archive controls visible on Headers | A single tools disclosure keeps occasional diagnostics available. Monthly counts require an explicit request to avoid reading the full archive automatically. |
+| 62 | 2026-12-08 | Exercise real SABnzbd with a synthetic local NNTP server | Use disposable credentials and upload integration screenshots separately from release publication. |

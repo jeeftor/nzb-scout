@@ -16,6 +16,7 @@ These files are the source of truth for nzb-scout. Change the spec first, then t
 | [ui.md](ui.md) | Visual design: tokens, typography, layout, screens, components, motion, copy |
 | [onboarding.md](onboarding.md) | First-visit Search guide and optional connection setup |
 | [security.md](security.md) | Threat model and mitigations |
+| [integration.md](integration.md) | Synthetic connection setup, Direct search, download, and screenshots |
 | [testing.md](testing.md) | Test strategy by layer |
 | [release.md](release.md) | CI, image publishing, versioning |
 | [milestones.md](milestones.md) | Build order and acceptance criteria |
