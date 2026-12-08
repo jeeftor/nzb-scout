@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -40,7 +41,7 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	var measured Progress
 	update := func(progress Progress) { measured = progress }
 	run := func() error {
-		return Run(t.Context(), root, "fixture", "alt.binaries.fixture", 15_003, false, provider, update)
+		return Run(t.Context(), root, "fixture", "alt.binaries.fixture", RunOptions{Positions: 15_003}, provider, update)
 	}
 	if err := run(); err == nil {
 		t.Fatal("an incomplete range was reported as complete")
@@ -117,7 +118,7 @@ func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 		{"OVER 20001-30000", "423 empty\r\n"},
 		{"OVER 10001-15000", "423 empty\r\n"},
 	}, []exchange{groupBounds})
-	if err := Run(t.Context(), root, "fixture", group, 10000, false, provider, nil); err != nil {
+	if err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, nil); err != nil {
 		t.Fatal(err)
 	}
 	dataset, err := os.OpenRoot(filepath.Join(root, group, "fixture"))
@@ -131,7 +132,7 @@ func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	err = Run(ctx, root, "fixture", group, 20000, true, provider, func(progress Progress) {
+	err = Run(ctx, root, "fixture", group, RunOptions{Positions: 20000, Older: true}, provider, func(progress Progress) {
 		if progress.ScannedPositions == 10000 {
 			cancel()
 		}
@@ -142,17 +143,62 @@ func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 
 	var final Progress
 	update := func(progress Progress) { final = progress }
-	if err := Run(t.Context(), root, "fixture", group, 20000, true, provider, update); err != nil {
+	if err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 20000, Older: true}, provider, update); err != nil {
 		t.Fatal(err)
 	}
 	if final.TargetPositions != 20000 || final.ScannedPositions != 15000 || final.ReusedPositions != 5000 {
 		t.Fatalf("incorrect continued progress: %+v", final)
 	}
-	if err := Run(t.Context(), root, "fixture", group, 20000, true, provider, update); err != nil {
+	if err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 20000, Older: true}, provider, update); err != nil {
 		t.Fatal(err)
 	}
 	if final != (Progress{}) {
 		t.Fatalf("expected no work at the retention limit: %+v", final)
+	}
+}
+
+func TestArchiveAllStartsAtOldestAndReusesCompletedBatches(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	const last = 1_010_000
+	root := t.TempDir()
+	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1")
+	firstRun := []exchange{
+		{"GROUP " + group, "211 1010000 1 1010000 " + group + "\r\n"},
+		{"OVER 1-1", "423 empty\r\n"},
+		{"OVER 1-10000", "423 empty\r\n"},
+	}
+	// Resume after retention advances and the provider adds two newer positions.
+	secondRun := []exchange{{"GROUP " + group, "211 1009992 11 1010002 " + group + "\r\n"}}
+	for first := 10001; first <= last; first += BatchPositions {
+		secondRun = append(secondRun, exchange{fmt.Sprintf("OVER %d-%d", first, first+BatchPositions-1), "423 empty\r\n"})
+	}
+	secondRun = append(secondRun, exchange{"OVER 1010001-1010002", "423 empty\r\n"})
+	provider := testProvider(t, firstRun, secondRun)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	options := RunOptions{All: true}
+	var partial Progress
+	err := Run(ctx, root, "fixture", group, options, provider, func(progress Progress) {
+		partial = progress
+		if progress.ScannedPositions == BatchPositions {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) || partial.TargetPositions != last || partial.ScannedPositions != BatchPositions {
+		t.Fatalf("full archive did not stop after its oldest completed batch: %+v, %v", partial, err)
+	}
+
+	var final Progress
+	var verifiedReuse bool
+	err = Run(t.Context(), root, "fixture", group, options, provider, func(progress Progress) {
+		final = progress
+		if progress.CheckingSaved && progress.ReusedPositions == 9990 && progress.ScannedPositions == 0 {
+			verifiedReuse = true
+		}
+	})
+	if err != nil || !verifiedReuse || final.TargetPositions != 1009992 ||
+		final.ReusedPositions != 9990 || final.ScannedPositions != 1000002 || final.CheckingSaved {
+		t.Fatalf("full archive did not resume at the next uncovered position: %+v, %v", final, err)
 	}
 }
 
@@ -184,7 +230,7 @@ func TestArchiveRejectsInvalidMarkerBeforeWriting(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		err := Run(t.Context(), root, "fixture", "alt.binaries.fixture", 1, false, nntp.New(config.Provider{}), nil)
+		err := Run(t.Context(), root, "fixture", "alt.binaries.fixture", RunOptions{Positions: 1}, nntp.New(config.Provider{}), nil)
 		if !errors.Is(err, ErrArchiveUnavailable) {
 			t.Fatalf("unexpected error for %q: %v", marker, err)
 		}
@@ -212,7 +258,7 @@ func TestArchiveChecksChecksumBeforeTrustingCoverage(t *testing.T) {
 	if err := root.WriteFile(name, data[:len(data)-1], 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := coveredRanges(t.Context(), root, header, header.bounds); !errors.Is(err, io.ErrUnexpectedEOF) {
+	if _, err := coveredRanges(t.Context(), root, header, header.bounds, func(int64) {}); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("truncated archive was considered available: %v", err)
 	}
 }

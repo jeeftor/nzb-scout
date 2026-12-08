@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	// MaxPositions is the maximum number of article positions in one pilot run.
+	// MaxPositions is the maximum article count for a recent or older run.
 	MaxPositions = 1_000_000
 	// BatchPositions bounds the size of one independently published chunk.
 	BatchPositions = 10_000
@@ -47,6 +47,28 @@ type Progress struct {
 	FetchedHeaders   int64 `json:"fetchedHeaders"`
 	ReusedPositions  int64 `json:"reusedPositions"`
 	StoredBytes      int64 `json:"storedBytes"`
+	CheckingSaved    bool  `json:"checkingSaved,omitempty"`
+}
+
+// RunOptions selects a recent or older window, or the full range reported by the provider.
+type RunOptions struct {
+	Positions int
+	Older     bool
+	All       bool
+}
+
+// Validate ensures the run selects one kind of archive range.
+func (o RunOptions) Validate() error {
+	if o.All {
+		if o.Older || o.Positions != 0 {
+			return errors.New("Choose either Archive all or a bounded archive run.")
+		}
+		return nil
+	}
+	if o.Positions < 1 || o.Positions > MaxPositions {
+		return errors.New("Choose between 1 and 1,000,000 article positions.")
+	}
+	return nil
 }
 
 type bounds struct {
@@ -61,11 +83,11 @@ type chunkHeader struct {
 	bounds
 }
 
-// Run archives a bounded range of the selected group. An older run continues
-// below the newest continuous saved range. Completed batches survive failures.
-func Run(ctx context.Context, root, providerName, group string, positions int, older bool, provider *nntp.Provider, update func(Progress)) error {
-	if positions < 1 || positions > MaxPositions {
-		return fmt.Errorf("header archive range must contain between 1 and %d positions", MaxPositions)
+// Run archives a range of the selected group, bounded by the provider snapshot
+// taken at start. Completed batches survive failures.
+func Run(ctx context.Context, root, providerName, group string, options RunOptions, provider *nntp.Provider, update func(Progress)) error {
+	if err := options.Validate(); err != nil {
+		return err
 	}
 	if len(group) > 255 || !groupPath.MatchString(group) {
 		return nntp.ErrInvalidGroup
@@ -111,13 +133,13 @@ func Run(ctx context.Context, root, providerName, group string, positions int, o
 		update(Progress{})
 		return nil
 	}
-	if !older {
+	if !options.Older {
 		if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
 			return fmt.Errorf("prepare header archive group: %w", err)
 		}
 	}
 	dataset, err := archive.OpenRoot(datasetPath)
-	if older && errors.Is(err, fs.ErrNotExist) {
+	if options.Older && errors.Is(err, fs.ErrNotExist) {
 		return errNoSavedRange
 	}
 	if err != nil {
@@ -125,9 +147,9 @@ func Run(ctx context.Context, root, providerName, group string, positions int, o
 	}
 	defer dataset.Close()
 	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
-	target := bounds{First: max(first, last-int64(positions)+1), Last: last}
-	if older {
-		target, err = olderTarget(ctx, dataset, header, bounds{First: first, Last: last}, int64(positions))
+	target := bounds{First: first, Last: last}
+	if options.Older {
+		target, err = olderTarget(ctx, dataset, header, target, int64(options.Positions))
 		if err != nil {
 			return err
 		}
@@ -135,41 +157,71 @@ func Run(ctx context.Context, root, providerName, group string, positions int, o
 			update(Progress{})
 			return nil
 		}
+	} else if !options.All {
+		target.First = max(first, last-int64(options.Positions)+1)
 	}
-	progress := Progress{TargetPositions: target.Last - target.First + 1}
+	progress := Progress{TargetPositions: target.Last - target.First + 1, CheckingSaved: true}
 	update(progress)
-	covered, err := coveredRanges(ctx, dataset, header, target)
+	covered, err := coveredRanges(ctx, dataset, header, target, func(reused int64) {
+		progress.ReusedPositions += reused
+		update(progress)
+	})
+	progress.CheckingSaved = false
+	update(progress)
 	if err != nil {
 		return err
 	}
 
-	for cursor, index := target.Last, len(covered)-1; cursor >= target.First; {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		if index >= 0 && covered[index].Last >= cursor {
-			earliest := max(target.First, covered[index].First)
-			progress.ReusedPositions += cursor - earliest + 1
-			cursor = earliest - 1
-			index--
-		} else {
-			earliest := max(target.First, cursor-BatchPositions+1)
-			if index >= 0 {
-				earliest = max(earliest, covered[index].Last+1)
+	ascending := options.All
+	gaps := uncoveredRanges(target, covered)
+	if !ascending {
+		slices.Reverse(gaps)
+	}
+	for _, gap := range gaps {
+		for {
+			if err := ctx.Err(); err != nil {
+				return err
 			}
-			header.bounds = bounds{First: earliest, Last: cursor}
+			header.bounds = gap
+			if ascending {
+				header.Last = gap.First + min(BatchPositions-1, gap.Last-gap.First)
+			} else {
+				header.First = max(gap.First, gap.Last-BatchPositions+1)
+			}
 			count, size, err := publishChunk(ctx, dataset, header, session.Overview)
 			if err != nil {
-				return fmt.Errorf("archive article positions %d to %d: %w", earliest, cursor, err)
+				return fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
 			}
-			progress.ScannedPositions += cursor - earliest + 1
+			progress.ScannedPositions += header.Last - header.First + 1
 			progress.FetchedHeaders += count
 			progress.StoredBytes += size
-			cursor = earliest - 1
+			update(progress)
+			if header.bounds == gap {
+				break
+			}
+			if ascending {
+				gap.First = header.Last + 1
+			} else {
+				gap.Last = header.First - 1
+			}
 		}
-		update(progress)
 	}
 	return nil
+}
+
+func uncoveredRanges(target bounds, covered []bounds) []bounds {
+	var gaps []bounds
+	coveredThrough := target.First - 1
+	for _, batch := range covered {
+		if batch.First-1 > coveredThrough {
+			gaps = append(gaps, bounds{First: coveredThrough + 1, Last: batch.First - 1})
+		}
+		coveredThrough = min(batch.Last, target.Last)
+	}
+	if coveredThrough < target.Last {
+		gaps = append(gaps, bounds{First: coveredThrough + 1, Last: target.Last})
+	}
+	return gaps
 }
 
 func archiveDatasetPath(provider, group string) string {
@@ -203,24 +255,33 @@ func validateMarker(archive *os.Root) error {
 	return nil
 }
 
-func olderTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, available bounds, positions int64) (bounds, error) {
+type savedRange struct {
+	bounds
+	entry fs.DirEntry
+}
+
+func savedRanges(ctx context.Context, dataset *os.Root, target bounds) ([]savedRange, error) {
 	entries, err := fs.ReadDir(dataset.FS(), ".")
 	if err != nil {
-		return bounds{}, fmt.Errorf("list archived ranges: %w", err)
-	}
-	type savedRange struct {
-		bounds
-		entry fs.DirEntry
+		return nil, fmt.Errorf("list archived ranges: %w", err)
 	}
 	var saved []savedRange
 	for _, entry := range entries {
 		if err := ctx.Err(); err != nil {
-			return bounds{}, err
+			return nil, err
 		}
 		batch, ok := parseChunkName(entry.Name())
-		if ok && batch.Last >= available.First && batch.First <= available.Last {
+		if ok && batch.Last >= target.First && batch.First <= target.Last {
 			saved = append(saved, savedRange{bounds: batch, entry: entry})
 		}
+	}
+	return saved, nil
+}
+
+func olderTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, available bounds, positions int64) (bounds, error) {
+	saved, err := savedRanges(ctx, dataset, available)
+	if err != nil {
+		return bounds{}, err
 	}
 	if len(saved) == 0 {
 		return bounds{}, errNoSavedRange
@@ -246,32 +307,30 @@ func olderTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, av
 	return bounds{First: max(available.First, boundary.First-positions), Last: boundary.First - 1}, nil
 }
 
-func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, target bounds) ([]bounds, error) {
-	entries, err := fs.ReadDir(dataset.FS(), ".")
+func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, target bounds, verified func(int64)) ([]bounds, error) {
+	saved, err := savedRanges(ctx, dataset, target)
 	if err != nil {
-		return nil, fmt.Errorf("list archived ranges: %w", err)
+		return nil, err
 	}
-	var ranges []bounds
-	for _, entry := range entries {
+	slices.SortFunc(saved, func(left, right savedRange) int { return cmp.Compare(left.First, right.First) })
+	var merged []bounds
+	coveredThrough := target.First - 1
+	for _, batch := range saved {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		batch, ok := parseChunkName(entry.Name())
-		if !ok || batch.Last < target.First || batch.First > target.Last {
-			continue
-		}
-		if err := validateSavedRange(dataset, identity, entry, batch); err != nil {
+		if err := validateSavedRange(dataset, identity, batch.entry, batch.bounds); err != nil {
 			return nil, err
 		}
-		ranges = append(ranges, batch)
-	}
-	slices.SortFunc(ranges, func(left, right bounds) int { return cmp.Compare(left.First, right.First) })
-	merged := ranges[:0]
-	for _, batch := range ranges {
 		if len(merged) > 0 && batch.First-1 <= merged[len(merged)-1].Last {
 			merged[len(merged)-1].Last = max(merged[len(merged)-1].Last, batch.Last)
 		} else {
-			merged = append(merged, batch)
+			merged = append(merged, batch.bounds)
+		}
+		last := min(batch.Last, target.Last)
+		if last > coveredThrough {
+			verified(last - max(coveredThrough, batch.First-1))
+			coveredThrough = last
 		}
 	}
 	return merged, nil

@@ -35,6 +35,9 @@
       : undefined
   })
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
+  const archivedGroups = $derived(inventory?.datasets
+    .filter((dataset) => dataset.provider === provider?.name && dataset.chunkCount > 0)
+    .map((dataset) => dataset.group) ?? [])
   const archiveBytes = $derived(inventory?.datasets.reduce((total, dataset) => total + dataset.storedBytes, 0) ?? 0)
 
   onMount(() => {
@@ -144,6 +147,7 @@
           {provider}
           {providerProblem}
           archiveAvailable={!inventoryError && inventory?.state === 'ready'}
+          {archivedGroups}
           indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
           onArchiveFinished={() => { void refresh() }}
           onChange={() => {}}

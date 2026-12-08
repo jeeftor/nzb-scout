@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.5
+
+- Choose **Archive all** to save all retained header positions reported by your provider at the start. Cancel or rerun without downloading completed batches again.
+- See progress while saved batches are checked and reused.
+
+- See why Continue older is unavailable until a group has saved batches.
+
 ## 0.9.4
 
 - Continue archiving older headers in bounded runs. Completed batches are reused after cancellation or restart.

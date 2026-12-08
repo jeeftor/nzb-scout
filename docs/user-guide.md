@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.4/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.4
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.5
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.4/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -92,7 +92,7 @@ At the default log level, `docker compose logs --since 10m nzb-scout` shows the 
 
 Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
 
-To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a run size. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. Choose **Import saved headers** to build a local SQLite index using those files. **Search saved subjects** shows matching articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
+To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a run size. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. For a full backfill, choose **Archive all** and confirm. It works from the oldest to the newest position reported by the provider at the start. A full run may take hours and use significant space. Choose **Archive all** again to resume using your saved batches. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. Choose **Import saved headers** to build a local SQLite index using those files. **Search saved subjects** shows matching articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 

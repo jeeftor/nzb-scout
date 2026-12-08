@@ -159,7 +159,14 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 	checkContract(t, http.MethodPost, samplePath, sampling)
 
 	archivePath := "/api/v1/providers/fixture/groups/archive?group=alt.binaries.fixture"
-	for iteration, body := range []string{`{"positions":10000}`, `{"positions":10000}`, `{"positions":10000,"older":true}`} {
+	for _, body := range []string{`{"all":true,"positions":10000}`, `{"all":true,"older":true}`, `{"all":false}`} {
+		response := requestAPI(handler, http.MethodPost, archivePath, body)
+		if response.Code != http.StatusBadRequest {
+			t.Fatalf("archive accepted an invalid run selection %s: %d %s", body, response.Code, response.Body)
+		}
+		checkContract(t, http.MethodPost, archivePath, response)
+	}
+	for iteration, body := range []string{`{"positions":10000}`, `{"positions":10000}`, `{"positions":10000,"older":true}`, `{"all":true}`} {
 		response := requestAPI(handler, http.MethodPost, archivePath, body)
 		if response.Code != http.StatusAccepted {
 			t.Fatalf("archive start returned %d: %s", response.Code, response.Body)
@@ -177,6 +184,7 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 					{TargetPositions: 1, FetchedHeaders: 1},
 					{TargetPositions: 1, ReusedPositions: 1},
 					{},
+					{TargetPositions: 1, ReusedPositions: 1},
 				}[iteration]
 				if status.TargetPositions != expected.TargetPositions || status.FetchedHeaders != expected.FetchedHeaders || status.ReusedPositions != expected.ReusedPositions {
 					t.Fatalf("archive run %d = %+v", iteration, status)

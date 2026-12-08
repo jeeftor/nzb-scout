@@ -47,24 +47,30 @@ func (p *Pilot) Status(provider, group string) Status {
 	return p.snapshot()
 }
 
-// Start begins a bounded run unless another archive run is active.
-func (p *Pilot) Start(name, group string, positions int, older bool, provider *nntp.Provider) (Status, bool) {
+// Start begins an archive run unless another is active.
+func (p *Pilot) Start(name, group string, options RunOptions, provider *nntp.Provider) (Status, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.cancel != nil {
 		return Status{}, false
 	}
-	ctx, cancel := context.WithTimeout(p.ctx, time.Hour)
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if options.All {
+		ctx, cancel = context.WithCancel(p.ctx)
+	} else {
+		ctx, cancel = context.WithTimeout(p.ctx, time.Hour)
+	}
 	p.provider, p.group = name, group
 	p.status = Status{State: "running"}
 	p.started = time.Now()
 	p.cancel = cancel
-	go p.run(ctx, name, group, positions, older, provider)
+	go p.run(ctx, name, group, options, provider)
 	return p.status, true
 }
 
-func (p *Pilot) run(ctx context.Context, name, group string, positions int, older bool, provider *nntp.Provider) {
-	err := Run(ctx, p.root, name, group, positions, older, provider, func(progress Progress) {
+func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions, provider *nntp.Provider) {
+	err := Run(ctx, p.root, name, group, options, provider, func(progress Progress) {
 		p.mu.Lock()
 		p.status.Progress = progress
 		p.mu.Unlock()

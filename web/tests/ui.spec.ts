@@ -600,7 +600,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   let cancelled = false;
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
     state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
-    datasets: [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: cancelled ? 96000 : 64000 }],
+    datasets: cancelled ? [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 96000 }] : [],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
@@ -611,15 +611,18 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
     earliestObservedAt: '2026-03-01T00:00:00Z', newestObservedAt: '2026-03-12T00:00:00Z',
     months: [{ month: '2026-03', headerCount: 1234 }], indexedChunks: Math.min(2, ++timelineRequests), totalChunks: 2,
   } }));
-  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0 };
+  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false };
   let status = { ...base, state: 'idle' };
   const starts: unknown[] = [];
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
     const request = route.request();
     expect(new URL(request.url()).searchParams.get('group')).toBe(group);
     if (request.method() === 'POST') {
-      starts.push(request.postDataJSON());
-      status = { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000, elapsedMs: 22500 };
+      const payload = request.postDataJSON();
+      starts.push(payload);
+      status = payload.all
+        ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
+        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000, elapsedMs: 22500 };
       return route.fulfill({ status: 202, json: status });
     }
     if (request.method() === 'DELETE') {
@@ -635,9 +638,12 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   const storage = page.getByRole('region', { name: 'Archive storage' });
   await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
   await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
-  await expect(storage.getByText('64 kB', { exact: true }).first()).toBeVisible();
+  await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
   await checkAccessibility(page);
   await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
+  const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
+  await expect(continueOlder).toBeDisabled();
+  await expect(page.getByText('Save a batch with Archive recent or Archive all before continuing older.')).toBeVisible();
   const positions = page.getByRole('combobox', { name: 'Article positions per run' });
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
@@ -654,8 +660,22 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(month).toBeVisible();
   await expect.poll(() => timelineRequests).toBe(2);
   await positions.selectOption('100000');
-  await page.getByRole('button', { name: `Continue older for ${group}`, exact: true }).click();
+  await expect(continueOlder).toBeEnabled();
+  await continueOlder.click();
   await expect.poll(() => starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }]);
+  await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
+  const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
+  await archiveAll.click();
+  await expect(confirmation).toContainText('oldest available position to the newest');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirmation).not.toBeVisible();
+  expect(starts).toHaveLength(2);
+  await archiveAll.click();
+  await confirmation.getByRole('button', { name: 'Start full archive' }).click();
+  await expect(page.getByText('Checking saved batches…')).toBeVisible();
+  await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
+  expect(starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }, { all: true }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
