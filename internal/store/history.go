@@ -120,52 +120,60 @@ func historySends(ctx context.Context, tx *sql.Tx, jobID string) ([]domain.SendR
 // PruneHistory removes jobs finished before the cutoff. It returns cache
 // hashes that no remaining result referenced when the transaction committed.
 func (s *Store) PruneHistory(ctx context.Context, before time.Time) ([]string, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, fmt.Errorf("begin history pruning: %w", err)
-	}
-	defer tx.Rollback()
-
 	// UTC timestamps have optional fractional seconds. Remove the suffix so a
 	// timestamp on an exact second sorts before its fractional continuations.
 	cutoff := strings.TrimSuffix(formatTime(before), "Z")
-	const expiredJobs = `SELECT id FROM jobs WHERE status <> 'running' AND rtrim(finished_at, 'Z') < ?`
-	hashes, err := expiredCacheHashes(ctx, tx, expiredJobs, cutoff)
+	return s.deleteHistory(ctx, "SELECT id FROM jobs WHERE status <> 'running' AND rtrim(finished_at, 'Z') < ?", cutoff)
+}
+
+// ClearHistory removes finished jobs and returns their unreferenced NZB cache hashes.
+func (s *Store) ClearHistory(ctx context.Context) ([]string, error) {
+	return s.deleteHistory(ctx, "SELECT id FROM jobs WHERE status <> 'running'")
+}
+
+func (s *Store) deleteHistory(ctx context.Context, jobs string, args ...any) ([]string, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("begin history deletion: %w", err)
+	}
+	defer tx.Rollback()
+
+	hashes, err := unreferencedCacheHashes(ctx, tx, jobs, args...)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE id IN (`+expiredJobs+`)`, cutoff); err != nil {
-		return nil, fmt.Errorf("delete expired history jobs: %w", err)
+	if _, err := tx.ExecContext(ctx, `DELETE FROM jobs WHERE id IN (`+jobs+`)`, args...); err != nil {
+		return nil, fmt.Errorf("delete history jobs: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("commit history pruning: %w", err)
+		return nil, fmt.Errorf("commit history deletion: %w", err)
 	}
 	return hashes, nil
 }
 
-func expiredCacheHashes(ctx context.Context, tx *sql.Tx, expiredJobs, cutoff string) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `WITH expired_jobs AS (`+expiredJobs+`)
-		SELECT DISTINCT expired.nzb_sha256 FROM results AS expired
-		WHERE expired.job_id IN (SELECT id FROM expired_jobs)
-		  AND expired.nzb_sha256 <> ''
+func unreferencedCacheHashes(ctx context.Context, tx *sql.Tx, jobs string, args ...any) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, `WITH deleted_jobs AS (`+jobs+`)
+		SELECT DISTINCT removed.nzb_sha256 FROM results AS removed
+		WHERE removed.job_id IN (SELECT id FROM deleted_jobs)
+		  AND removed.nzb_sha256 <> ''
 		  AND NOT EXISTS (
-		    SELECT 1 FROM results AS retained WHERE retained.nzb_sha256 = expired.nzb_sha256
-		      AND retained.job_id NOT IN (SELECT id FROM expired_jobs)
-		  )`, cutoff)
+		    SELECT 1 FROM results AS retained WHERE retained.nzb_sha256 = removed.nzb_sha256
+		      AND retained.job_id NOT IN (SELECT id FROM deleted_jobs)
+		  )`, args...)
 	if err != nil {
-		return nil, fmt.Errorf("list expired NZB cache hashes: %w", err)
+		return nil, fmt.Errorf("list unreferenced NZB cache hashes: %w", err)
 	}
 	defer rows.Close()
 	var hashes []string
 	for rows.Next() {
 		var sha string
 		if err := rows.Scan(&sha); err != nil {
-			return nil, fmt.Errorf("read expired NZB cache hash: %w", err)
+			return nil, fmt.Errorf("read unreferenced NZB cache hash: %w", err)
 		}
 		hashes = append(hashes, sha)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("iterate expired NZB cache hashes: %w", err)
+		return nil, fmt.Errorf("iterate unreferenced NZB cache hashes: %w", err)
 	}
 	return hashes, nil
 }

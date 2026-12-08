@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -190,6 +191,63 @@ func TestFetchUsesOriginatingEngineAfterReopeningStore(t *testing.T) {
 
 func fixtureOptions(dataDir string) Options {
 	return Options{DataDir: dataDir, Priority: -100, Limit: 1, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+}
+
+func TestClearHistoryRemovesCachedNZBAndClosesSavedJobStream(t *testing.T) {
+	options := fixtureOptions(t.TempDir())
+	database, err := store.Open(t.Context(), options.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	engine := stagedEngine{
+		name:   "nzbindex",
+		search: func(context.Context) ([]domain.Result, error) { return []domain.Result{{Ref: "fixture"}}, nil },
+		fetch:  func(context.Context, domain.Result) ([]byte, error) { return []byte(stagedNZB), nil },
+	}
+	service := New(database, []Registration{{Engine: engine, Timeout: time.Second}}, nil, options)
+	query := domain.Query{Header: "fixture", Title: "fixture", FirstHit: true}
+	job := finishFixtureJob(t, service, database, query, nil)
+	if _, _, err := service.NZB(t.Context(), job.Hit.ResultID, false); err != nil {
+		t.Fatal(err)
+	}
+	result, err := database.GetResult(t.Context(), job.Hit.ResultID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.cache.Read(result.SHA256); err != nil {
+		t.Fatal(err)
+	}
+	_, events, unsubscribe, err := service.SnapshotAndSubscribe(t.Context(), job.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribe()
+	if err := service.ClearHistory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.cache.Read(result.SHA256); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("cached NZB should have been removed: %v", err)
+	}
+	select {
+	case _, ok := <-events:
+		if ok {
+			t.Fatal("received an event for a cleared job")
+		}
+	default:
+		t.Fatal("the cleared job's event stream was left open")
+	}
+	newJob := finishFixtureJob(t, service, database, query, nil)
+	_, freshEvents, unsubscribeNew, err := service.SnapshotAndSubscribe(t.Context(), newJob.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer unsubscribeNew()
+	select {
+	case <-freshEvents:
+		t.Fatal("clearing history closed subscriptions for later jobs")
+	default:
+	}
 }
 
 func finishFixtureJob(t *testing.T, service *Service, database *store.Store, query domain.Query, send *SendOptions) *domain.Job {

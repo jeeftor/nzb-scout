@@ -14,6 +14,8 @@ import (
 
 // NZB returns a normalized result and its suggested download filename.
 func (s *Service) NZB(ctx context.Context, id string, includePassword bool) ([]byte, string, error) {
+	release := s.HoldHistory()
+	defer release()
 	result, query, err := s.resultAndQuery(ctx, id)
 	if err != nil {
 		return nil, "", err
@@ -31,6 +33,8 @@ func (s *Service) NZB(ctx context.Context, id string, includePassword bool) ([]b
 
 // Send submits a result explicitly and saves its confirmed SABnzbd record.
 func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*domain.SendRecord, error) {
+	release := s.HoldHistory()
+	defer release()
 	result, query, err := s.resultAndQuery(ctx, id)
 	if err != nil {
 		return nil, err
