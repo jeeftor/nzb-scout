@@ -955,7 +955,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
       indexedChunks: monthlyCountsRequested ? 2 : 1, totalChunks: 2,
     } });
   });
-  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false };
+  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false, fetchElapsedMs: 0 };
   let status = { ...base, state: 'idle' };
   const starts: unknown[] = [];
   let statusReads = 0;
@@ -967,7 +967,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
       starts.push(payload);
       status = payload.all
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
-        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000, elapsedMs: 22500 };
+        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000 };
       return route.fulfill({ status: 202, json: status });
     }
     if (request.method() === 'DELETE') {
@@ -1007,9 +1007,14 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   expect(starts).toEqual([{ positions: 1000000 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
+  const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
+  const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
+  await expect(rate).toHaveText('Headers/min5,000');
+  await expect(estimate).toHaveText('Estimated time left20 min');
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
   await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
+  await expect(estimate).toHaveCount(0);
   await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
   await expect(retention.getByText('14,000 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('(70%)', { exact: true })).toBeVisible();
@@ -1041,6 +1046,8 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await archiveAll.click();
   await confirmation.getByRole('button', { name: 'Start full archive' }).click();
   await expect(page.getByText('Checking saved batches…')).toBeVisible();
+  await expect(rate).toHaveCount(0);
+  await expect(estimate).toHaveCount(0);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
   expect(starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }, { all: true }]);
   await expect(positions).toHaveCount(0);

@@ -1259,6 +1259,7 @@ components:
         fetchedHeaders: {type: integer, minimum: 0}
         reusedPositions: {type: integer, minimum: 0}
         checkingSaved: {type: boolean, description: The archive is verifying existing batches before fetching uncovered positions.}
+        fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
         error: {type: string}
     GroupHeaderSample:

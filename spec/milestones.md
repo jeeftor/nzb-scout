@@ -74,4 +74,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M53 | **Default automatic header imports** (header-index-pilot.md, config.md). Index saved batches automatically for configured archives and simplify Settings. | Verify default import, explicit opt-out compatibility, and a clean startup without an archive. |
 
+| M54 | **Archive throughput and ETA** (header-archive-pilot.md). Show newly saved headers per minute and estimated time remaining. | Verify estimates ignore saved batches, tolerate sparse ranges, and disappear when a run stops or has no work left. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

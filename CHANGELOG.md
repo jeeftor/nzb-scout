@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.3
+
+- See the archive download rate and estimated time remaining after new batches start saving.
+
 ## 0.11.2
 
 - Index saved headers automatically when an archive is configured. Existing explicit opt-outs still apply.

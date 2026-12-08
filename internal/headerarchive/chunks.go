@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 )
@@ -48,6 +49,7 @@ type Progress struct {
 	ReusedPositions  int64 `json:"reusedPositions"`
 	StoredBytes      int64 `json:"storedBytes"`
 	CheckingSaved    bool  `json:"checkingSaved,omitempty"`
+	FetchElapsedMs   int64 `json:"fetchElapsedMs,omitempty"`
 	retentionGap     bool
 }
 
@@ -193,6 +195,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	if !ascending {
 		slices.Reverse(gaps)
 	}
+	fetchStarted := time.Now()
 	for _, gap := range gaps {
 		for {
 			if err := ctx.Err(); err != nil {
@@ -214,6 +217,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 			progress.ScannedPositions += header.Last - header.First + 1
 			progress.FetchedHeaders += count
 			progress.StoredBytes += size
+			progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
 			update(progress)
 			if header.bounds == gap {
 				break
