@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.3
+
+- See saved coverage and storage totals update during an archive run, including small ranges at either end of the timeline.
+- Show the run-size selector alongside Archive recent and Continue older when no run is active.
+
 ## 0.10.2
 
 - Open the original abook.link post from History for searches started with the updated userscript.

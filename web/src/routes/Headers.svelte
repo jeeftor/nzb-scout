@@ -8,6 +8,7 @@
   type Provider = components['schemas']['ProviderInfo']
   type Inventory = components['schemas']['HeaderArchiveInventory']
 
+  const inventoryRefreshInterval = 15_000
   const counts = new Intl.NumberFormat()
   const sizes = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
   const storageLabels: Record<Inventory['state'], string> = {
@@ -23,6 +24,7 @@
   let inventoryError = $state('')
   let groupsError = $state('')
   let pending: AbortController | undefined
+  let lastInventoryRefresh = 0
 
   const groups = $derived.by(() => {
     const value = config?.fields['engines.directsearch.groups']?.value
@@ -46,29 +48,42 @@
     return () => pending?.abort()
   })
 
-  async function refresh() {
+  async function refresh(mode: 'full' | 'progress' | 'finished' = 'full') {
+    if (mode === 'progress' && (pending || Date.now() - lastInventoryRefresh < inventoryRefreshInterval)) return
+    lastInventoryRefresh = Date.now()
     pending?.abort()
     const controller = new AbortController()
     pending = controller
     const { signal } = controller
-    loading = true
-    inventoryError = ''
-    groupsError = ''
+    if (mode === 'full') {
+      loading = true
+      inventoryError = ''
+      groupsError = ''
+    }
 
     const storage = request<Inventory>('/api/v1/header-archive', { signal })
-      .then((value) => { if (!signal.aborted) inventory = value })
-      .catch(() => { if (!signal.aborted) inventoryError = 'Could not refresh the archive status.' })
-    const groupSettings = Promise.all([
+      .then((value) => {
+        if (signal.aborted) return
+        inventory = value
+        inventoryError = ''
+      })
+      .catch(() => {
+        if (!signal.aborted && mode === 'full') inventoryError = 'Could not refresh the archive status.'
+      })
+    const groupSettings = mode === 'full' ? Promise.all([
       request<Config>('/api/v1/config', { signal }),
       request<Provider[]>('/api/v1/providers', { signal }),
     ]).then(([savedConfig, savedProviders]) => {
       if (signal.aborted) return
       config = savedConfig
       providers = savedProviders
-    }).catch(() => { if (!signal.aborted) groupsError = 'Could not load your Direct search groups.' })
+    }).catch(() => { if (!signal.aborted) groupsError = 'Could not load your Direct search groups.' }) : undefined
 
     await Promise.all([storage, groupSettings])
-    if (!signal.aborted) loading = false
+    if (!signal.aborted) {
+      pending = undefined
+      loading = false
+    }
   }
 
   function formatSize(bytes: number | undefined) {
@@ -154,7 +169,7 @@
           {archiveDatasets}
           indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
           {autoIndex}
-          onArchiveFinished={() => { void refresh() }}
+          onArchiveInventoryChange={(finished) => { void refresh(finished ? 'finished' : 'progress') }}
           onChange={() => {}}
         />
       {:else}

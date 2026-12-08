@@ -50,7 +50,11 @@
       context.fillStyle = getComputedStyle(target).color
       const scale = target.width / Number(data.total)
       for (const [start, end] of data.spans) {
-        context.fillRect(Number(data.total - end) * scale, 0, Number(end - start) * scale, target.height)
+        const left = Number(data.total - end) * scale
+        const width = Number(end - start) * scale
+        const visibleWidth = Math.max(width, 2)
+        const visibleLeft = Math.max(0, Math.min(left - (visibleWidth - width) / 2, target.width - visibleWidth))
+        context.fillRect(visibleLeft, 0, visibleWidth, target.height)
       }
     }
     draw()
@@ -77,7 +81,7 @@
       <li><span class="key saved" aria-hidden="true"></span> Saved</li>
       <li><span class="key" aria-hidden="true"></span> {number.format(retained.total - retained.saved)} unsaved{retained.gaps ? ' across ' + number.format(retained.gaps) + (retained.gaps === 1 ? ' gap' : ' gaps') : ''}</li>
     </ul>
-    <p class="muted">The bar follows article numbers. Dates are observed near the provider’s endpoints. A saved batch may contain positions without a header.</p>
+    <p class="muted">The bar follows article numbers. Small saved ranges appear as ticks. A saved batch may contain positions without a header.</p>
   {:else if checking}
     <p class="muted">Checking provider retention…</p>
   {:else if coverage?.estimatedArticles === 0}
