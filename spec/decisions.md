@@ -50,3 +50,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 44 | 2026-12-08 | Save scheduled new positions in ascending order after the newest verified batch | Completed batches are durable checkpoints. A partial catch-up leaves the next unsaved position discoverable after restart, with no separate scheduler database. |
 | 45 | 2026-12-08 | Show one History badge per engine that found results | Use saved engine and result data to show all contributors, including when engines returned the same result. |
 | 46 | 2026-12-08 | Use configured Direct search groups as the choices in Search | Settings owns the group names and priority. Existing search links, saved searches, and the API preserve explicit group overrides. |
+| 47 | 2026-12-08 | Make public indexer group filtering an explicit strict option | Send filters only on verified endpoints and use returned group metadata to enforce the limit through NZB export and handoff. |

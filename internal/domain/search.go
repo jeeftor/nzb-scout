@@ -5,13 +5,14 @@ import "time"
 
 // Query specifies a header search. The archive password is private to the job.
 type Query struct {
-	Header   string   `json:"header"`
-	Title    string   `json:"title"`
-	Password string   `json:"-"`
-	Groups   []string `json:"groups,omitempty"`
-	Date     string   `json:"date,omitempty"`
-	Engines  []string `json:"engines,omitempty"`
-	FirstHit bool     `json:"firstHit"`
+	Header      string   `json:"header"`
+	Title       string   `json:"title"`
+	Password    string   `json:"-"`
+	Groups      []string `json:"groups,omitempty"`
+	Date        string   `json:"date,omitempty"`
+	Engines     []string `json:"engines,omitempty"`
+	FirstHit    bool     `json:"firstHit"`
+	LimitGroups bool     `json:"limitGroups,omitempty"`
 }
 
 // Result is an indexer candidate. Its reference and cache hashes are internal.

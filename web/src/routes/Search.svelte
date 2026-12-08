@@ -33,6 +33,8 @@
   let groups = $state<string[]>([])
   let configuredGroups = $state<string[]>()
   let groupConfigError = $state(false)
+  let limitGroups = $state(false)
+  const hasGroupChoices = $derived(groups.length > 0 || !!configuredGroups?.length)
   const selectedGroups = $derived(configuredGroups?.filter((group) => !groups.length || groups.includes(group)) ?? [])
   const groupsFromSearch = $derived(groups.some((group, index) => group !== selectedGroups[index]))
   let date = $state('')
@@ -153,6 +155,7 @@
         header = query.header
         title = query.title
         groups = query.groups ?? []
+        limitGroups = query.limitGroups ?? false
         date = query.date ?? ''
         firstHit = query.firstHit
         firstHitPicked = true
@@ -172,6 +175,12 @@
     const outer = url.searchParams
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
     fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
+    const limits = outer.getAll('limit_groups')
+    if (limits.length > 1 || (limits.length === 1 && limits[0] !== '0' && limits[0] !== '1')) {
+      error = 'Set limit_groups to 0 or 1.'
+      return
+    }
+    limitGroups = limits[0] === '1'
     category = outer.get('cat') ?? ''
     const wantsSend = outer.get('send') === '1'
     confirmSend = wantsSend && !canAutoSend
@@ -210,6 +219,7 @@
       title: title.trim() || undefined,
       password: password || undefined,
       groups: [...new Set(groups)],
+      limitGroups: limitGroups || undefined,
       date: date || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
@@ -222,6 +232,7 @@
     if (query.title) params.set('title', query.title)
     if (query.password) params.set('password', query.password)
     if (query.date) params.set('date', query.date)
+    if (query.limitGroups) params.set('limit_groups', '1')
     for (const item of query.groups ?? []) params.append('group', item)
     if (query.engines?.length) params.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) params.set('first_hit', String(query.firstHit))
@@ -254,7 +265,7 @@
     try {
       const next = automaticSend
         ? await startAutomaticSend(query)
-        : await post<Job>('/api/v1/jobs', link ? { nzblnk: link } : query)
+        : await post<Job>('/api/v1/jobs', link && !query.limitGroups ? { nzblnk: link } : query)
       if (!mounted) return
       sent = {}
       status = {}
@@ -692,6 +703,15 @@
             <p id="direct-search-date" class="muted query-note">Enter an approximate posting date for a live header scan. Indexers can search without a date.</p>
           </div>
         </div>
+        <label class="inline-checkbox">
+          <input type="checkbox" bind:checked={limitGroups} disabled={!hasGroupChoices && !limitGroups} onchange={syncURL} aria-describedby="limit-groups-note" />
+          Limit indexers to search groups
+        </label>
+        <p class="muted query-note group-limit-note" id="limit-groups-note">
+          {#if hasGroupChoices}Limits NZBIndex and BinSearch to your search groups. Easynews and NZBKing are skipped.
+          {:else}Choose or configure a search group to use this limit.
+          {/if}
+        </p>
       </details>
       <details class="query-options">
         <summary>Search engine options
@@ -752,6 +772,9 @@
       <div>
         <h1 class:mono={!hasTitle}>{hasTitle ? job.query.title : job.query.header}</h1>
         {#if hasTitle}<p>Usenet header <code>{job.query.header}</code></p>{/if}
+        {#if job.query.limitGroups}
+          <p>Limited to <code>{job.query.groups?.join(', ')}</code></p>
+        {/if}
       </div>
       <div class="form-actions">
         <button type="button" class="button-ghost" onclick={() => edit()}>Edit</button>
@@ -962,6 +985,7 @@
   .search-group-options input[type='checkbox'] { width: auto; flex: none; }
   .search-group-options code { overflow-wrap: anywhere; }
   .search-group-options button { justify-self: start; }
+  .group-limit-note { margin-block: 0 .5rem; }
   .group-list { display: grid; gap: .25rem; padding: 0; margin: .375rem 0; list-style: none; }
   .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: clamp(1rem, 2vw, 1.5rem); }
   .query-summary > div { min-width: 0; }

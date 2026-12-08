@@ -86,6 +86,32 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 	}
 }
 
+func TestBinSearchSendsRepeatedGroupsOnlyInStrictMode(t *testing.T) {
+	index := NewBinSearch("test")
+	groups := []string{"alt.binaries.example", "alt.binaries.other"}
+	query := domain.Query{Header: "test & subject", Groups: groups}
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		values := request.URL.Query()
+		if request.URL.Path != "/search" || values.Get("q") != query.Header {
+			t.Fatalf("unexpected search request: %s", request.URL)
+		}
+		if query.LimitGroups {
+			if !reflect.DeepEqual(values["group"], groups) || len(values) != 2 {
+				t.Fatalf("strict search should send all group parameters, got %v", values)
+			}
+		} else if len(values) != 1 {
+			t.Fatalf("legacy search changed parameters: %v", values)
+		}
+		return indexFixture(http.StatusOK, `<title>Fixture - Binsearch results</title><form name="r"><i>No results</i> <i>in most popular groups</i></form>`), nil
+	})
+	for _, strict := range []bool{false, true} {
+		query.LimitGroups = strict
+		if _, err := index.Search(t.Context(), query, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestPublicIndexerRecognizesProviderMiss(t *testing.T) {
 	tests := []struct {
 		index *PublicIndexer

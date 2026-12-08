@@ -155,6 +155,7 @@
   function repeatSearch(query: HistoryItem['job']['query']) {
     const values = new URLSearchParams({ header: query.header, title: query.title, auto: '1' })
     if (query.date) values.set('date', query.date)
+    if (query.limitGroups) values.set('limit_groups', '1')
     if (query.engines?.length) values.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) values.set('first_hit', String(query.firstHit))
     for (const group of query.groups ?? []) values.append('group', group)

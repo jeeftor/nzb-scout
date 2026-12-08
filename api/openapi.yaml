@@ -44,6 +44,10 @@ paths:
         - name: first_hit
           in: query
           schema: {type: boolean}
+        - name: limit_groups
+          in: query
+          description: Limit supported engines to explicit groups or configured defaults.
+          schema: {type: integer, enum: [0, 1], default: 0}
         - name: send
           in: query
           schema: {type: integer, enum: [0, 1], default: 0}
@@ -972,10 +976,11 @@ components:
         header: {type: string, minLength: 1}
         title: {type: string}
         password: {type: string, description: Optional archive password.}
-        groups: {type: array, items: {type: string}, description: Explicit groups override the configured defaults for Direct search.}
+        groups: {type: array, items: {type: string}, description: Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch.}
         date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Query:
       type: object
       additionalProperties: false
@@ -987,6 +992,7 @@ components:
         date: {type: string}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Result:
       type: object
       additionalProperties: false

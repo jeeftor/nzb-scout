@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.9
+
+- Optionally limit NZBIndex and BinSearch to your selected newsgroups. Easynews and NZBKing are skipped while the limit is active.
+- Show the age of Easynews results when the provider supplies a posting timestamp.
+
 ## 0.9.8
 
 - Choose configured Direct search groups with checkboxes. A single group is used automatically. Existing search links and saved searches keep their original group overrides.

@@ -76,12 +76,19 @@ func (s *Service) resultAndQuery(ctx context.Context, id string) (*domain.Result
 
 func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query domain.Query) (nzb.Normalized, error) {
 	started := time.Now()
+	var groups []string
+	if query.LimitGroups {
+		groups = query.Groups
+		if len(groups) == 0 {
+			return nzb.Normalized{}, &domain.EngineFailure{Code: "nzb_wrong_group"}
+		}
+	}
 	if result.SHA256 != "" {
 		data, err := s.cache.Read(result.SHA256)
 		if err == nil {
-			password, err := nzb.Password(data)
+			password, err := nzb.Password(data, groups...)
 			if err != nil {
-				return nzb.Normalized{}, s.logNZBOutcome(result, "read_nzb_cache", started, &domain.EngineFailure{Code: "nzb_invalid"})
+				return nzb.Normalized{}, s.logNZBOutcome(result, "read_nzb_cache", started, invalidNZB(err))
 			}
 			s.logNZBOutcome(result, "read_nzb_cache", started, nil)
 			return nzb.Normalized{Bytes: data, SHA256: result.SHA256, MsgsetHash: result.MsgsetHash, Password: password}, nil
@@ -96,9 +103,9 @@ func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query doma
 	}
 	s.logNZBOutcome(result, "fetch_nzb", started, nil)
 	started = time.Now()
-	normalized, err := nzb.Normalize(data, query.Title, query.Password)
+	normalized, err := nzb.Normalize(data, query.Title, query.Password, groups...)
 	if err != nil {
-		return nzb.Normalized{}, s.logNZBOutcome(result, "parse_nzb", started, &domain.EngineFailure{Code: "nzb_invalid"})
+		return nzb.Normalized{}, s.logNZBOutcome(result, "parse_nzb", started, invalidNZB(err))
 	}
 	s.logNZBOutcome(result, "parse_nzb", started, nil)
 	started = time.Now()
@@ -111,6 +118,13 @@ func (s *Service) loadNZB(ctx context.Context, result *domain.Result, query doma
 	s.logNZBOutcome(result, "write_nzb_cache", started, nil)
 	result.SHA256, result.MsgsetHash, result.NZBReady = normalized.SHA256, normalized.MsgsetHash, true
 	return normalized, nil
+}
+
+func invalidNZB(err error) *domain.EngineFailure {
+	if errors.Is(err, nzb.ErrGroupMismatch) {
+		return &domain.EngineFailure{Code: "nzb_wrong_group"}
+	}
+	return &domain.EngineFailure{Code: "nzb_invalid"}
 }
 
 func (s *Service) indexCachedResult(ctx context.Context, result domain.Result, normalized nzb.Normalized) error {

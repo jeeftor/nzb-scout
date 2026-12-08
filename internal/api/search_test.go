@@ -61,9 +61,13 @@ func (f *fixtureIndex) FetchNZB(_ context.Context, result domain.Result) ([]byte
 			`<nzb xmlns="https://www.newzbin.com/DTD/2003/nzb">`
 		subject = "caf\xe9.rar"
 	}
+	extraFile := ""
+	if result.Ref == "wrong-group-nzb" {
+		extraFile = `<file subject="outside"><groups><group>alt.binaries.outside</group></groups><segments><segment number="1">outside@example.test</segment></segments></file>`
+	}
 	return []byte(prefix + `<head><meta type="password">source-password</meta></head>` +
 		`<file poster="fixture" date="1700000000" subject="&quot;` + subject + `&quot; yEnc (1/1)"><groups>` +
-		`<group>alt.binaries.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file></nzb>`), nil
+		`<group>alt.binaries.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file>` + extraFile + `</nzb>`), nil
 }
 
 func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.HandlerFunc) (http.Handler, *store.Store) {
@@ -71,7 +75,7 @@ func setupSearchFixture(t *testing.T, engine *fixtureIndex, download http.Handle
 	return setupSearchEngines(t, []search.Registration{{Engine: engine, Timeout: 2 * time.Second}}, download)
 }
 
-func setupSearchEngines(t *testing.T, engines []search.Registration, download http.HandlerFunc) (http.Handler, *store.Store) {
+func setupSearchEngines(t *testing.T, engines []search.Registration, download http.HandlerFunc, groups ...string) (http.Handler, *store.Store) {
 	t.Helper()
 	dir := t.TempDir()
 	database, err := store.Open(t.Context(), dir)
@@ -87,7 +91,7 @@ func setupSearchEngines(t *testing.T, engines []search.Registration, download ht
 	}
 	logger := slog.New(slog.DiscardHandler)
 	service := search.New(database, engines, client, search.Options{
-		DataDir: dir, Category: "default", Priority: -100, Limit: 4, Logger: logger,
+		DataDir: dir, Category: "default", Priority: -100, Limit: 4, Logger: logger, DefaultGroups: groups,
 	})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
@@ -133,6 +137,83 @@ func TestNZBLNKJobFallsBackToEasynews(t *testing.T) {
 	sent := requestAPI(handler, http.MethodPost, "/api/v1/results/"+job.Hit.ResultID+"/send", "")
 	if sent.Code != http.StatusOK || !strings.Contains(sent.Body.String(), "fixture_easy") {
 		t.Fatalf("send returned %d: %s", sent.Code, sent.Body)
+	}
+}
+
+func TestStrictGroupSearchFiltersResultsBeforeHandoff(t *testing.T) {
+	const group = "alt.binaries.test"
+	index := &fixtureIndex{results: []domain.Result{
+		{Ref: "outside", Subject: "Outside group", Groups: []string{"alt.binaries.test.other"}},
+		{Ref: "unknown", Subject: "Unknown group"},
+		{Ref: "wrong-group-nzb", Subject: "Mixed descriptor", Groups: []string{group}},
+		{Ref: "good", Subject: "Selected group", Groups: []string{group, "alt.binaries.crosspost"}},
+	}}
+	easy := &fixtureIndex{name: "easynews"}
+	king := &fixtureIndex{name: "nzbking"}
+	var uploads atomic.Int32
+	handler, _ := setupSearchEngines(t, []search.Registration{
+		{Engine: index, Timeout: time.Second},
+		{Engine: king, Timeout: time.Second},
+		{Engine: easy, Stage: 1, Timeout: time.Second},
+	}, func(w http.ResponseWriter, _ *http.Request) {
+		uploads.Add(1)
+		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["fixture-nzo"]}`)
+	}, group)
+	path := "/api/v1/search?header=fixture&limit_groups=1&send=1"
+	once := requestAPI(handler, http.MethodGet, path, "")
+	checkContract(t, http.MethodGet, path, once)
+	var response oneShotResponse
+	if err := json.Unmarshal(once.Body.Bytes(), &response); err != nil || once.Code != http.StatusOK || response.Job == nil {
+		t.Fatalf("strict one-shot returned %d: %s (%v)", once.Code, once.Body, err)
+	}
+	job := response.Job
+	if !job.Query.LimitGroups || len(job.Query.Groups) != 1 || job.Query.Groups[0] != group ||
+		len(job.Results) != 2 || job.Results[0].Subject != "Mixed descriptor" || job.Results[1].Subject != "Selected group" ||
+		job.Hit == nil || job.Hit.ResultID != job.Results[1].ID || uploads.Load() != 1 {
+		t.Fatalf("unexpected strict job: %+v", job)
+	}
+	for _, skipped := range []*fixtureIndex{easy, king} {
+		state := job.Engines[skipped.Name()]
+		if skipped.calls.Load() != 0 || state.Status != "skipped" || !strings.Contains(state.Error, "Group filtering") {
+			t.Fatalf("strict search did not skip %s: %+v", skipped.Name(), state)
+		}
+	}
+	attempt := requestAPI(handler, http.MethodPost, "/api/v1/results/"+job.Results[0].ID+"/send", "")
+	if attempt.Code != http.StatusBadGateway || !strings.Contains(attempt.Body.String(), "outside the selected newsgroups") || uploads.Load() != 1 {
+		t.Fatalf("manual send did not reject an out-of-scope NZB (%d): %s", attempt.Code, attempt.Body)
+	}
+	saved := pollJob(t, handler, "/api/v1/jobs/"+job.ID)
+	if !saved.Query.LimitGroups || len(saved.Query.Groups) != 1 || saved.Query.Groups[0] != group {
+		t.Fatalf("resolved strict scope was lost: %+v", saved.Query)
+	}
+}
+
+func TestStrictGroupSearchNeedsGroups(t *testing.T) {
+	index := &fixtureIndex{}
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("invalid request unexpectedly used SABnzbd")
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	for _, request := range []struct{ method, path, body string }{
+		{http.MethodPost, "/api/v1/jobs", `{"header":"fixture","limitGroups":true}`},
+		{http.MethodGet, "/api/v1/search?header=fixture&limit_groups=1", ""},
+		{http.MethodGet, "/api/v1/search?header=fixture&limit_groups=2", ""},
+	} {
+		response := requestAPI(handler, request.method, request.path, request.body)
+		if response.Code != http.StatusBadRequest || !strings.Contains(response.Body.String(), "invalid_query") {
+			t.Fatalf("%s %s returned %d: %s", request.method, request.path, response.Code, response.Body)
+		}
+	}
+	if index.calls.Load() != 0 {
+		t.Fatal("invalid request contacted an upstream provider")
+	}
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"fixture","limitGroups":true,"groups":["alt.binaries.test"]}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("strict JSON job with explicit groups returned %d: %s", created.Code, created.Body)
+	}
+	job := pollJob(t, handler, created.Header().Get("Location"))
+	if !job.Query.LimitGroups || len(job.Query.Groups) != 1 || job.Query.Groups[0] != "alt.binaries.test" {
+		t.Fatalf("strict JSON scope was lost: %+v", job.Query)
 	}
 }
 

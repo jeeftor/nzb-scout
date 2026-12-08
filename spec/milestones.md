@@ -46,4 +46,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M39 | **Search group picker** (ui.md). Choose from configured Direct search groups in the Search form. | Verify zero, one, and multiple configured groups, priority order, the minimum selection, and preserved group overrides from links and History. |
 
+| M40 | **Strict indexer group filtering** (api.md, engines.md, ui.md). Opt in to group-limited NZBIndex and BinSearch queries. | Verify repeated group parameters, explicit skips, omitted or configured groups, strict result and NZB validation, and UI/History preservation. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
@@ -25,7 +26,7 @@ func TestEasynewsSearchAndFetch(t *testing.T) {
 	easy := NewEasynews("nzb-scout/test", username, password)
 	const searchFixture = `{"data": [
 	  {"0": "ignore-unset", "10": "unrelated"},
-	  {"0": "article-a", "7": "fixture poster", "10": "book", "11": "m4b", "19": "set-first", "sig": "sig-a+/="},
+	  {"0": "article-a", "7": "fixture poster", "10": "book", "11": "m4b", "19": "set-first", "sig": "sig-a+/=", "ts": 1720733190},
 	  {"0": "ignore-other", "19": "set-second", "sig": "ignore"},
 	  {"0": "article-b", "10": "repair", "11": "par2", "19": "set-first", "sig": "sig-b"}
 	]}`
@@ -92,7 +93,7 @@ func TestEasynewsSearchAndFetch(t *testing.T) {
 	}
 	result := results[0]
 	if !reflect.DeepEqual(result.Engines, []string{"easynews"}) || result.Subject != "book.m4b" ||
-		result.Poster != "fixture poster" || result.Files != 2 {
+		result.Poster != "fixture poster" || result.Files != 2 || !result.PostedAt.Equal(time.Unix(1720733190, 0)) {
 		t.Fatal("the first Easynews set did not produce the expected result")
 	}
 	for _, value := range []string{username, password, "archive-private", "title-private", "set-first", "set-second", "ignore"} {
@@ -106,6 +107,19 @@ func TestEasynewsSearchAndFetch(t *testing.T) {
 	}
 	if _, err := nzb.Normalize(data, "book", ""); err != nil {
 		t.Fatalf("Easynews NZB could not be normalized: %v", err)
+	}
+}
+
+func TestEasynewsIgnoresUnusableTimestamps(t *testing.T) {
+	for _, field := range []string{"", `,"ts":null`, `,"ts":"invalid"`, `,"ts":0`, `,"ts":-1`, `,"ts":1720733190000`} {
+		easy := NewEasynews("nzb-scout/test", "synthetic-user", "synthetic-password")
+		easy.client.Transport = fixtureTransport(func(*http.Request) (*http.Response, error) {
+			return indexFixture(http.StatusOK, `{"data":[{"0":"row","19":"set","sig":"fixture"`+field+`}]}`), nil
+		})
+		results, err := easy.Search(t.Context(), domain.Query{Header: "fixture"}, nil)
+		if err != nil || len(results) != 1 || !results[0].PostedAt.IsZero() {
+			t.Fatalf("timestamp field %q returned %+v, %v", field, results, err)
+		}
 	}
 }
 
