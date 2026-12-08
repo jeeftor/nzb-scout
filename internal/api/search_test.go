@@ -24,11 +24,11 @@ import (
 )
 
 type fixtureIndex struct {
-	name              string
-	gate              <-chan struct{}
-	results           []domain.Result
-	calls             atomic.Int32
-	useHTTPSNamespace bool
+	name               string
+	gate               <-chan struct{}
+	results            []domain.Result
+	calls              atomic.Int32
+	legacyBinSearchNZB bool
 }
 
 func (f *fixtureIndex) Name() string {
@@ -54,12 +54,15 @@ func (f *fixtureIndex) FetchNZB(_ context.Context, result domain.Result) ([]byte
 	if result.Ref == "bad" {
 		return []byte(`<html>broken result</html>`), nil
 	}
-	scheme := "http"
-	if f.useHTTPSNamespace {
-		scheme = "https"
+	prefix := `<nzb xmlns="http://www.newzbin.com/DTD/2003/nzb">`
+	subject := "fixture.rar"
+	if f.legacyBinSearchNZB {
+		prefix = `<?xml version="1.0" encoding="iso-8859-1" ?>` +
+			`<nzb xmlns="https://www.newzbin.com/DTD/2003/nzb">`
+		subject = "caf\xe9.rar"
 	}
-	return []byte(`<nzb xmlns="` + scheme + `://www.newzbin.com/DTD/2003/nzb"><head><meta type="password">source-password</meta></head>` +
-		`<file poster="fixture" date="1700000000" subject="&quot;fixture.rar&quot; yEnc (1/1)"><groups>` +
+	return []byte(prefix + `<head><meta type="password">source-password</meta></head>` +
+		`<file poster="fixture" date="1700000000" subject="&quot;` + subject + `&quot; yEnc (1/1)"><groups>` +
 		`<group>alt.binaries.test</group></groups><segments><segment bytes="10" number="1">fixture@example.test</segment></segments></file></nzb>`), nil
 }
 
@@ -283,9 +286,9 @@ func TestSearchSendsOnlyOnExplicitAuthorizedRequest(t *testing.T) {
 	}
 }
 
-func TestManualSendNormalizesBinSearchHTTPSNamespace(t *testing.T) {
+func TestManualSendNormalizesBinSearchNZB(t *testing.T) {
 	index := &fixtureIndex{
-		name: "binsearch", useHTTPSNamespace: true,
+		name: "binsearch", legacyBinSearchNZB: true,
 		results: []domain.Result{{Ref: "good", Subject: "fixture"}},
 	}
 	var uploads atomic.Int32
@@ -300,7 +303,7 @@ func TestManualSendNormalizesBinSearchHTTPSNamespace(t *testing.T) {
 		defer upload.Close()
 		data, err := io.ReadAll(upload)
 		if err != nil || !strings.Contains(string(data), `xmlns="http://www.newzbin.com/DTD/2003/nzb"`) ||
-			!strings.Contains(string(data), "fixture@example.test") {
+			!strings.Contains(string(data), "café.rar") || !strings.Contains(string(data), "fixture@example.test") {
 			t.Error("SABnzbd did not receive the normalized descriptor and its segments")
 		}
 		_, _ = io.WriteString(w, `{"status":true,"nzo_ids":["fixture_binsearch"]}`)
