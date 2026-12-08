@@ -55,6 +55,7 @@ type Config struct {
 	Log                   Log        `yaml:"log"`
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
 	Easynews              Easynews   `yaml:"easynews"`
+	Abook                 Abook      `yaml:"abook"`
 	Providers             []Provider `yaml:"providers"`
 	Engines               []Engine   `yaml:"engines"`
 	Search                Search     `yaml:"search"`
@@ -95,6 +96,11 @@ type SABnzbd struct {
 type Easynews struct {
 	Username string `yaml:"username" secret:"true"`
 	Password string `yaml:"password" secret:"true"`
+}
+
+// Abook configures the read-only abook.link catalogue.
+type Abook struct {
+	APIKey string `yaml:"api_key" secret:"true"`
 }
 
 // Provider configures an NNTP server.

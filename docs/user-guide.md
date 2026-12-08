@@ -125,6 +125,12 @@ Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to t
 3. Move each whole `pilot-v1/<provider>/<group>` directory to `<group>/<provider>` on that same filesystem. For example, move `pilot-v1/primary/alt.binaries.mp3.abooks` to `alt.binaries.mp3.abooks/primary`. Keep the provider and group names, batch filenames, and file modification times. A same-filesystem move preserves the timestamps used by the SQLite import ledger.
 4. Leave `.nzb-scout-header-archive` at the root and keep your existing local data directory. Restart nzb-scout and check the group’s saved batch count on **Headers** before starting another run.
 
+## Browse the abook.link catalogue
+
+Create a read-only abook.link developer key with `catalogue:read`. Set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
+
+Open **abook.link**, search by title or author, and use **More filters** for narrator, series, or board slug. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
+
 ## Install the abook.link userscript
 
 ![The User Script tab shows the configured destination and installer](screenshots/user-script.webp)

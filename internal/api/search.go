@@ -386,11 +386,15 @@ func (h searchHandlers) mutation(next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (h searchHandlers) allowMutation(w http.ResponseWriter, r *http.Request) bool {
+	return allowSameOrigin(w, r, h.options.BaseURL)
+}
+
+func allowSameOrigin(w http.ResponseWriter, r *http.Request, baseURL string) bool {
 	origin := "http://" + r.Host
 	if r.TLS != nil {
 		origin = "https://" + r.Host
 	}
-	if public, err := url.Parse(h.options.BaseURL); err == nil && public.Host != "" {
+	if public, err := url.Parse(baseURL); err == nil && public.Host != "" {
 		origin = public.Scheme + "://" + public.Host
 	}
 	for header, allowed := range map[string]string{"Origin": origin, "Sec-Fetch-Site": "same-origin"} {

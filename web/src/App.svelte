@@ -4,6 +4,7 @@
   import { request } from './lib/api';
   import type { paths } from './lib/schema';
   import Search from './routes/Search.svelte';
+  import Abook from './routes/Abook.svelte';
   import History from './routes/History.svelte';
   import Headers from './routes/Headers.svelte';
   import Settings from './routes/Settings.svelte';
@@ -15,6 +16,7 @@
   const url = new URL(window.location.href);
   const tabs = [
     { path: '/search', label: 'Search' },
+    { path: '/abook', label: 'abook.link' },
     { path: '/history', label: 'History' },
     { path: '/headers', label: 'Headers' },
     { path: '/settings', label: 'Settings' },
@@ -135,6 +137,8 @@
 <main class="app-main" id="main-content" tabindex="-1">
   {#if page === '/history'}
     <History />
+  {:else if page === '/abook'}
+    <Abook />
   {:else if page === '/headers'}
     <Headers />
   {:else if page === '/settings'}

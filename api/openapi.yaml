@@ -6,6 +6,46 @@ info:
     Search by Usenet header, follow job events, check article completeness,
     manage settings, browse search history, and optionally queue a result in SABnzbd.
 paths:
+  /api/v1/abook/status:
+    get:
+      operationId: getAbookStatus
+      summary: Read the local abook.link configuration status
+      responses:
+        '200':
+          description: Whether Scout has a deployment-owned developer key.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AbookStatus'}
+  /api/v1/abook/capabilities:
+    get:
+      operationId: checkAbookCapabilities
+      summary: Verify the developer key's catalogue access
+      responses:
+        '200':
+          description: The effective developer key scopes.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AbookCapabilities'}
+        default: {$ref: '#/components/responses/AbookError'}
+  /api/v1/abook/books:
+    get:
+      operationId: searchAbookCatalogue
+      summary: Read a page of abook.link catalogue metadata
+      description: Set at least one filter and repeat it on later pages.
+      parameters:
+        - {in: query, name: title, schema: {type: string, maxLength: 120}}
+        - {in: query, name: author, schema: {type: string, maxLength: 120}}
+        - {in: query, name: narrator, schema: {type: string, maxLength: 120}}
+        - {in: query, name: series, schema: {type: string, maxLength: 120}}
+        - {in: query, name: board, schema: {type: string, maxLength: 120}}
+        - {in: query, name: before, schema: {type: string, maxLength: 512}}
+      responses:
+        '200':
+          description: Up to 20 matching releases, newest first.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AbookBooks'}
+        default: {$ref: '#/components/responses/AbookError'}
   /api/v1/search:
     get:
       operationId: searchOnce
@@ -968,6 +1008,11 @@ components:
       required: true
       schema: {type: string, example: /api/v1/jobs/01ARZ3NDEKTSV4RRFFQ69G5FAV}
   responses:
+    AbookError:
+      description: Catalogue request error. HTTP 429 can include Retry-After seconds.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ErrorReply'}
     SetupView:
       description: Redacted connection settings and pending changes.
       content:
@@ -1029,6 +1074,51 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
   schemas:
+    AbookStatus:
+      type: object
+      required: [configured]
+      properties:
+        configured: {type: boolean}
+    AbookCapabilities:
+      type: object
+      required: [scopes]
+      properties:
+        scopes:
+          type: array
+          items: {type: string}
+    AbookBoard:
+      type: object
+      properties:
+        name: {type: string}
+        slug: {type: string}
+        child: {$ref: '#/components/schemas/AbookBoard'}
+    AbookRelease:
+      type: object
+      required: [id, url, subject]
+      properties:
+        id: {type: string}
+        url: {type: string, format: uri}
+        subject: {type: string}
+        createdAt: {type: string}
+        board: {$ref: '#/components/schemas/AbookBoard'}
+        book:
+          type: object
+          properties:
+            title: {type: string}
+            author: {type: string}
+            narrator: {type: string}
+            series: {type: string}
+            year: {type: string}
+    AbookBooks:
+      type: object
+      required: [items, nextBefore]
+      properties:
+        items:
+          type: array
+          items: {$ref: '#/components/schemas/AbookRelease'}
+        nextBefore:
+          type: string
+          nullable: true
     SourceURL:
       type: string
       pattern: '^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$'

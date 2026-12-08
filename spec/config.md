@@ -32,6 +32,10 @@ A deployment-owned credential keeps its outbound destination locked during setup
 
 Saving a new credential through setup restricts the saved YAML to its owner. Ordinary saves retain the existing file mode.
 
+## abook.link catalogue
+
+Set `abook.api_key`, `NZBSCOUT_ABOOK_API_KEY`, or `NZBSCOUT_ABOOK_API_KEY_FILE` to enable [read-only catalogue search](abook-catalogue.md). The key takes effect after restart.
+
 ## Schema
 `internal/config/config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:
 ```yaml

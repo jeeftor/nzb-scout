@@ -1,0 +1,164 @@
+<script lang="ts">
+  import { onMount } from 'svelte'
+  import { request } from '../lib/api'
+  import type { components } from '../lib/schema'
+
+  type Books = components['schemas']['AbookBooks']
+  type Status = components['schemas']['AbookStatus']
+
+  let draft = $state({ title: '', author: '', narrator: '', series: '', board: '' })
+  let configured = $state<boolean>()
+  let connectionError = $state('')
+  let submitted = $state<string>()
+  let items = $state<Books['items']>([])
+  let nextBefore = $state<string | null>(null)
+  let loading = $state(false)
+  let error = $state('')
+  let searched = $state(false)
+  const lifetime = new AbortController()
+
+  onMount(() => {
+    void request<Status>('/api/v1/abook/status', { signal: lifetime.signal })
+      .then((status) => { configured = status.configured })
+      .catch(() => {
+        if (!lifetime.signal.aborted) connectionError = 'Could not load the abook.link connection status.'
+      })
+    return () => lifetime.abort()
+  })
+
+  function search(event: SubmitEvent) {
+    event.preventDefault()
+    if (loading || (!draft.title.trim() && !draft.author.trim())) return
+
+    const filters = new URLSearchParams()
+    for (const [name, value] of Object.entries(draft)) {
+      if (value.trim()) filters.set(name, value.trim())
+    }
+    submitted = filters.toString()
+    items = []
+    nextBefore = null
+    searched = false
+    void load(filters)
+  }
+
+  function loadMore() {
+    if (loading || !submitted || !nextBefore) return
+    const filters = new URLSearchParams(submitted)
+    filters.set('before', nextBefore)
+    void load(filters)
+  }
+
+  async function load(filters: URLSearchParams) {
+    loading = true
+    error = ''
+    try {
+      const page = await request<Books>('/api/v1/abook/books?' + filters, { signal: lifetime.signal })
+      items = [...items, ...page.items]
+      nextBefore = page.nextBefore
+      searched = true
+    } catch (cause) {
+      if (!lifetime.signal.aborted) {
+        error = cause instanceof Error ? cause.message : 'Could not load the abook.link catalogue.'
+      }
+    } finally {
+      if (!lifetime.signal.aborted) loading = false
+    }
+  }
+</script>
+
+<div class="catalogue">
+  <header>
+    <h1>abook.link</h1>
+    <p class="muted">Find a release and open the discussion. After you thank the post, use Search in nzb-scout.</p>
+  </header>
+
+  {#if connectionError}
+    <p role="alert">{connectionError}</p>
+  {:else if configured === undefined}
+    <p class="muted" role="status">Checking catalogue setup…</p>
+  {:else if !configured}
+    <div class="catalogue-panel">
+      <p>The catalogue requires a read-only abook.link developer key.</p>
+      <a href="/settings#abook-link">Open connection settings</a>
+    </div>
+  {:else}
+    <form class="catalogue-panel" aria-label="Search abook.link" onsubmit={search}>
+      <div class="filters">
+        <label>Title<input bind:value={draft.title} maxlength="120" type="search" /></label>
+        <label>Author<input bind:value={draft.author} maxlength="120" type="search" /></label>
+      </div>
+      <details>
+        <summary>More filters</summary>
+        <div class="filters optional">
+          <label>Narrator<input bind:value={draft.narrator} maxlength="120" aria-describedby="abook-narrator-note" /></label>
+          <label>Series<input bind:value={draft.series} maxlength="120" /></label>
+          <label>Board slug<input bind:value={draft.board} maxlength="120" /></label>
+        </div>
+        <p class="muted" id="abook-narrator-note">Narrator matches releases that include narrator metadata.</p>
+      </details>
+      <button class="button-action" type="submit" disabled={loading || (!draft.title.trim() && !draft.author.trim())}>Search catalogue</button>
+    </form>
+
+    {#if error}<p role="alert">{error}</p>{/if}
+    {#if loading}<p class="muted" role="status">Searching the catalogue…</p>{/if}
+
+    {#if searched && !items.length}
+      <p class="muted" role="status">No releases found.</p>
+    {:else if items.length}
+      <section class="catalogue-panel" aria-labelledby="abook-results">
+        <h2 id="abook-results">Catalogue results</h2>
+        <ul>
+          {#each items as item}
+            <li>
+              <h3>{item.book?.title || item.subject}</h3>
+              {#if item.book?.author || item.book?.narrator || item.book?.series || item.book?.year}
+                <p class="muted metadata">
+                  {[
+                    item.book?.author,
+                    item.book?.narrator ? 'Narrated by ' + item.book.narrator : undefined,
+                    item.book?.series,
+                    item.book?.year,
+                  ].filter(Boolean).join(' · ')}
+                </p>
+              {/if}
+              {#if item.board?.child?.name || item.board?.name || item.board?.child?.slug || item.board?.slug}
+                <p class="muted metadata">{item.board.child?.name || item.board.child?.slug || item.board.name || item.board.slug}</p>
+              {/if}
+              <a class="discussion" href={item.url} target="_blank" rel="noopener noreferrer">Open discussion<span class="sr-only"> for {item.book?.title || item.subject}</span></a>
+            </li>
+          {/each}
+        </ul>
+        {#if nextBefore}<button type="button" class="button-ghost" disabled={loading} onclick={loadMore}>Load more</button>{/if}
+      </section>
+    {/if}
+  {/if}
+</div>
+
+<style>
+  .catalogue { display: grid; gap: 1rem; max-inline-size: 64rem; margin-inline: auto; }
+  h1, h2, h3, p { margin: 0; }
+  header { display: grid; gap: .375rem; }
+  .catalogue-panel {
+    display: grid;
+    gap: .875rem;
+    padding: clamp(.875rem, 2.5vw, 1.5rem);
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    overflow-wrap: anywhere;
+  }
+  .filters, label { display: grid; gap: .375rem; }
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+  .optional { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: .75rem .375rem; }
+  button { justify-self: start; }
+  summary { cursor: pointer; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { display: grid; gap: .25rem; padding-block: .75rem; border-block-start: 1px solid var(--line); }
+  .metadata, details > p { font-size: var(--t-small); }
+  .discussion { justify-self: start; font-size: var(--t-small); }
+  .sr-only { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+  @media (max-width: 639px) {
+    .filters, .optional { grid-template-columns: minmax(0, 1fr); }
+  }
+</style>

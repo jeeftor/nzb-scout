@@ -2,6 +2,7 @@
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount, tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
+  import AbookConnection from '../components/AbookConnection.svelte'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import DirectGroups from '../components/DirectGroups.svelte'
   import { post, request } from '../lib/api'
@@ -699,6 +700,11 @@
 {#if view}
   <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
 {/if}
+
+<section class="settings-panel" aria-labelledby="abook-link">
+  <h2 id="abook-link">abook.link</h2>
+  <AbookConnection />
+</section>
 </div>
 
 {#if !filtering && section === 'downloads'}

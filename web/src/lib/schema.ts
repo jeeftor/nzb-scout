@@ -4,6 +4,60 @@
  */
 
 export interface paths {
+    "/api/v1/abook/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the local abook.link configuration status */
+        get: operations["getAbookStatus"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/abook/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Verify the developer key's catalogue access */
+        get: operations["checkAbookCapabilities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/abook/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read a page of abook.link catalogue metadata
+         * @description Set at least one filter and repeat it on later pages.
+         */
+        get: operations["searchAbookCatalogue"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/search": {
         parameters: {
             query?: never;
@@ -675,6 +729,36 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AbookStatus: {
+            configured: boolean;
+        };
+        AbookCapabilities: {
+            scopes: string[];
+        };
+        AbookBoard: {
+            name?: string;
+            slug?: string;
+            child?: components["schemas"]["AbookBoard"];
+        };
+        AbookRelease: {
+            id: string;
+            /** Format: uri */
+            url: string;
+            subject: string;
+            createdAt?: string;
+            board?: components["schemas"]["AbookBoard"];
+            book?: {
+                title?: string;
+                author?: string;
+                narrator?: string;
+                series?: string;
+                year?: string;
+            };
+        };
+        AbookBooks: {
+            items: components["schemas"]["AbookRelease"][];
+            nextBefore: string | null;
+        };
         /** @description A canonical abook.link discussion or post URL. The server never fetches it. */
         SourceURL: string;
         /** @description Originating abook.link forum board slug. Requires a source URL. */
@@ -1041,6 +1125,15 @@ export interface components {
         };
     };
     responses: {
+        /** @description Catalogue request error. HTTP 429 can include Retry-After seconds. */
+        AbookError: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ErrorReply"];
+            };
+        };
         /** @description Redacted connection settings and pending changes. */
         SetupView: {
             headers: {
@@ -1162,6 +1255,75 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    getAbookStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Whether Scout has a deployment-owned developer key. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbookStatus"];
+                };
+            };
+        };
+    };
+    checkAbookCapabilities: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The effective developer key scopes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbookCapabilities"];
+                };
+            };
+            default: components["responses"]["AbookError"];
+        };
+    };
+    searchAbookCatalogue: {
+        parameters: {
+            query?: {
+                title?: string;
+                author?: string;
+                narrator?: string;
+                series?: string;
+                board?: string;
+                before?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Up to 20 matching releases, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AbookBooks"];
+                };
+            };
+            default: components["responses"]["AbookError"];
+        };
+    };
     searchOnce: {
         parameters: {
             query: {
