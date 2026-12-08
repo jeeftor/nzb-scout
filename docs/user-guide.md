@@ -76,7 +76,7 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
 
-Under **abook.link board mappings**, enter a board slug and select its SABnzbd category. For example, use `kids-children-12` to choose the category you use for children’s audiobooks. Save and restart nzb-scout, then update the userscript. A new search from that forum preselects the category when it is available in the Send drawer. You can change the selection before sending.
+Under **abook.link board mappings**, enter a board slug and select its SABnzbd category. For example, use `kids-children-12` to choose the category you use for children’s audiobooks. Use **Save changes** in the bar that stays visible while you scroll, restart nzb-scout, then update the userscript. A new search from that forum preselects the category when it is available in the Send drawer. You can change the selection before sending.
 
 **Download NZB** saves the descriptor for manual import. **Include archive password in downloaded filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
