@@ -70,7 +70,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 ## Layout
 - Left-aligned workspace, max width 1280px, with 24px gutters (16px on phones). Use a narrower measure for the idle search form. Pair connection summaries on wider Settings screens and stack them in the same reading order on phones.
 - **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
-- **App bar:** 60px tall on desktop. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
+- **App bar:** stays visible at the top while scrolling. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
 - Rotate the radar sweep once when the logo link receives pointer hover or keyboard focus. Keep the logo still with reduced motion.
 - Show the running build version beside the wordmark across Search, History, Settings, and User Script. Label stable releases as `Version X.Y.Z`. Show a short commit for development builds when available.
 
@@ -192,11 +192,11 @@ Under **Settings → Direct search**, show **Search groups** first. In the searc
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, provider, enable control and post-date window when Direct search opens. Put scan tuning behind **Advanced tuning**. The settings finder can still surface each tuning field while the disclosure is closed.
 
-Settings puts a labeled information button beside options that need explanation. It opens help below the label on click, tap or keyboard activation. Help describes the setting's effect and includes units or an example where useful. Open one explanation at a time and keep the configuration inputs and their edit state in place.
+Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Color environment variable names distinctly from YAML keys.
 
 Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
-When Browser setup is disabled, show its status and put the setup-key instructions under **Enable browser setup**. Keep the disclosure and option information buttons usable by keyboard and touch.
+When browser connection editing is disabled, show **Setup key required** and put the instructions under **Configure a setup key**. Keep the disclosure and option information buttons usable by keyboard and touch.
 
 Use violet badges for deployment-controlled settings and blue for fields loaded from the configuration file. Keep the source label visible. Show configured secrets with a green **Set** status and keep the secret value hidden.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.

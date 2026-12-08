@@ -268,12 +268,12 @@
 <section class="setup-panel" aria-labelledby="setup-heading">
   <div class="setup-heading">
     <h2 id="setup-heading">Connection setup</h2>
-    {#if !enabled}<span class="setup-state">Browser setup off</span>{/if}
+    {#if !enabled}<span class="setup-state">Setup key required</span>{/if}
   </div>
   {#if !enabled}
-    <p class="muted">Your deployment manages SABnzbd and NNTP connection settings.</p>
+    <p class="muted">Existing connections use your deployment settings. To edit connections here, configure an administrator setup key.</p>
     <details class="setup-instructions">
-      <summary>Enable browser setup</summary>
+      <summary>Configure a setup key</summary>
       <p>Set a setup key in your deployment, then restart nzb-scout.</p>
       <ul>
         <li><code>NZBSCOUT_SERVER_SETUP_KEY</code> holds the key.</li>
