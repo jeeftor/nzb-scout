@@ -70,6 +70,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 - Left-aligned workspace, max width 1280px, with 24px gutters (16px on phones). Use a narrower measure for the idle search form. Pair connection summaries on wider Settings screens and stack them in the same reading order on phones.
 - **Breakpoints:** `sm` < 640, `md` 640–1023, `lg` ≥ 1024.
 - **App bar:** 60px tall on desktop. It holds the wordmark on the left, then navigation with a distinct selected state. On phones, navigation moves to a bottom tab bar padded for the safe area.
+- Rotate the radar sweep once when the logo link receives pointer hover or keyboard focus. Keep the logo still with reduced motion.
 - Show the running build version beside the wordmark across Search, History, Settings, and User Script. Label stable releases as `Version X.Y.Z`. Show a short commit for development builds when available.
 
 ### Search, empty (lg)

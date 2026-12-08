@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import logo from '../../assets/logo.svg';
+  import logo from '../../assets/logo.svg?raw';
   import { request } from './lib/api';
   import type { paths } from './lib/schema';
   import Search from './routes/Search.svelte';
@@ -65,7 +65,7 @@
 <header class="app-bar">
   <div class="app-bar-inner">
     <a class="app-brand" href="/">
-      <img src={logo} width="32" height="32" alt="">
+      <span class="app-brand-icon" aria-hidden="true">{@html logo}</span>
       <span class="brand-copy">
         <span>nzb-scout</span>
         {#if version}
@@ -104,6 +104,18 @@
 
 <style>
   .app-brand { min-inline-size: 0; }
+  .app-brand-icon :global(svg) { display: block; }
   .brand-copy { display: grid; min-inline-size: 0; gap: .1875rem; line-height: 1.1; }
   .brand-version { color: var(--bone); font-size: .75rem; font-weight: 650; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .app-brand:is(:hover, :focus-visible) .app-brand-icon :global(.radar-sweep) {
+      transform-origin: 50% 50%;
+      animation: radar-turn 1s ease-in-out;
+    }
+  }
+
+  @keyframes radar-turn {
+    to { transform: rotate(360deg); }
+  }
 </style>
