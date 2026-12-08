@@ -68,7 +68,15 @@
       <img src={logo} width="32" height="32" alt="">
       <span class="brand-copy">
         <span>nzb-scout</span>
-        {#if version !== undefined}<small class="brand-version">{version?.version ?? 'Version unavailable'}</small>{/if}
+        {#if version}
+          <small class="brand-version">
+            {version.version === 'dev' && version.commit && version.commit !== 'unknown'
+              ? `Dev build ${version.commit.slice(0, 12)}`
+              : `Version ${version.version}`}
+          </small>
+        {:else if version === null}
+          <small class="brand-version">Version unavailable</small>
+        {/if}
       </span>
     </a>
     <nav class="app-nav" aria-label="Main navigation">
@@ -97,5 +105,5 @@
 <style>
   .app-brand { min-inline-size: 0; }
   .brand-copy { display: grid; min-inline-size: 0; gap: .1875rem; line-height: 1.1; }
-  .brand-version { font-size: .6875rem; font-weight: 600; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }
+  .brand-version { color: var(--bone); font-size: .75rem; font-weight: 650; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }
 </style>

@@ -19,7 +19,7 @@
   - create a GitHub release with notes generated from commits.
 - CI smoke-tests the example Compose deployment using the image built by that run and fixture configuration.
 - **Image builds:** use a separate BuildKit cache scope for publishing. Import the CI cache as well to reuse common layers. Cross-compile the static Go binary for each target on the builder's native platform.
-- **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The shared app bar shows the running version on every screen. Settings also shows the commit and build date. The first server startup log reports the same build metadata before applying the configured log filter.
+- **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The shared app bar labels stable versions and shows a short commit for development builds when available. Settings also shows the full commit and build date. The first server startup log reports the same build metadata before applying the configured log filter.
 
 ## Versioning
 - **Semver, pre-1.0:** minor versions may break config or API, as long as the release notes say so. The query-string entry points (api.md) are kept backward compatible even before 1.0.
