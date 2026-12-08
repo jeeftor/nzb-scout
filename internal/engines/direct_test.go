@@ -36,7 +36,7 @@ func TestDirectSearchGeneratesNZBFromSparseOverview(t *testing.T) {
 	})
 	cache := nzb.OpenCache(t.TempDir())
 	settings := config.Engine{Step: 5, Connections: 4}
-	adapter := NewDirect(provider, settings, cache)
+	adapter := NewDirect(provider, settings, cache, nil)
 	query := domain.Query{
 		Header: "target", Title: "Fixture book", Password: "fixture-password",
 		Groups: []string{"alt.binaries.unknown", group}, Date: "2026-12-07",
@@ -65,7 +65,7 @@ func TestDirectSearchGeneratesNZBFromSparseOverview(t *testing.T) {
 
 	// A fresh adapter can fetch the same NZB without making a provider request.
 	commands := fixture.commands()
-	data, err := NewDirect(provider, settings, cache).FetchNZB(t.Context(), result)
+	data, err := NewDirect(provider, settings, cache, nil).FetchNZB(t.Context(), result)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +103,7 @@ func TestDirectSearchGeneratesNZBFromSparseOverview(t *testing.T) {
 func TestDirectFirstGroupOnlyStopsAfterSupportedGroup(t *testing.T) {
 	const empty, later = "alt.binaries.empty", "alt.binaries.later"
 	provider, fixture := newDirectFixture(t, map[string][]nntp.Overview{empty: {}, later: {}})
-	adapter := NewDirect(provider, config.Engine{Step: 5, Connections: 1, FirstGroupOnly: true}, nzb.OpenCache(t.TempDir()))
+	adapter := NewDirect(provider, config.Engine{Step: 5, Connections: 1, FirstGroupOnly: true}, nzb.OpenCache(t.TempDir()), nil)
 	query := domain.Query{Header: "target", Date: "07.12.2026", Groups: []string{"alt.binaries.missing", empty, later}}
 	results, err := adapter.Search(t.Context(), query, nil)
 	if err != nil || len(results) != 0 {
@@ -128,7 +128,7 @@ func TestDirectSearchResolvesDefaultAndExplicitGroups(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			provider, fixture := newDirectFixture(t, map[string][]nntp.Overview{first: {}, second: {}, explicit: {}})
 			settings := config.Engine{Groups: []string{first, second}, Step: 5, Connections: 1}
-			adapter := NewDirect(provider, settings, nzb.OpenCache(t.TempDir()))
+			adapter := NewDirect(provider, settings, nzb.OpenCache(t.TempDir()), nil)
 			query := domain.Query{Header: "target", Date: "2026-12-07", Groups: test.explicit}
 			if results, err := adapter.Search(t.Context(), query, nil); err != nil || len(results) != 0 {
 				t.Fatalf("search = %+v, %v", results, err)
@@ -146,15 +146,15 @@ func TestDirectSearchResolvesDefaultAndExplicitGroups(t *testing.T) {
 	}
 }
 
-func TestDirectSearchRequiresDateAndAtLeastOneGroup(t *testing.T) {
+func TestDirectSearchWithoutIndexRequiresDateAndAtLeastOneGroup(t *testing.T) {
 	settings := config.Engine{Groups: []string{"alt.binaries.fixture"}}
-	adapter := NewDirect(nil, settings, nzb.Cache{})
+	adapter := NewDirect(nil, settings, nzb.Cache{}, nil)
 	for _, date := range []string{"", "not-a-date"} {
 		if err := adapter.Validate(domain.Query{Header: "target", Date: date}); err == nil || !strings.Contains(err.Error(), "post date") {
 			t.Fatalf("validation with date %q = %v, want post date error", date, err)
 		}
 	}
-	adapter = NewDirect(nil, config.Engine{}, nzb.Cache{})
+	adapter = NewDirect(nil, config.Engine{}, nzb.Cache{}, nil)
 	if err := adapter.Validate(domain.Query{Header: "target", Date: "2026-12-07"}); err == nil || !strings.Contains(err.Error(), "newsgroup") {
 		t.Fatalf("validation without explicit or default groups = %v, want newsgroup error", err)
 	}
@@ -169,7 +169,7 @@ func TestDirectSparseProbesAreBounded(t *testing.T) {
 			{Number: 1_000_000, Date: date.AddDate(0, 0, 1), MessageID: "newest@fixture"},
 		},
 	})
-	adapter := NewDirect(provider, config.Engine{Step: 64, Connections: 2}, nzb.OpenCache(t.TempDir()))
+	adapter := NewDirect(provider, config.Engine{Step: 64, Connections: 2}, nzb.OpenCache(t.TempDir()), nil)
 	query := domain.Query{Header: "target", Date: "07.12.2026", Groups: []string{group}}
 	if candidates, err := adapter.Search(t.Context(), query, nil); err == nil || !strings.Contains(err.Error(), "overview probe limit") || len(candidates) != 0 {
 		t.Fatalf("sparse search = %+v, %v", candidates, err)
@@ -192,7 +192,7 @@ func TestDirectSparseProbesAreBounded(t *testing.T) {
 }
 
 func TestDirectWindowDistinguishesDatesAndTimestamps(t *testing.T) {
-	adapter := NewDirect(nil, config.Engine{HoursBack: 2, HoursForward: 3}, nzb.Cache{})
+	adapter := NewDirect(nil, config.Engine{HoursBack: 2, HoursForward: 3}, nzb.Cache{}, nil)
 	day := time.Date(2026, 12, 7, 0, 0, 0, 0, time.UTC)
 	for value, hours := range map[string]int{"2026-12-07": 24, "07.12.2026": 24, "2026-12-07T00:00:00Z": 0, fmt.Sprint(day.Unix()): 0} {
 		start, end, err := adapter.window(value)

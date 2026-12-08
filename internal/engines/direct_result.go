@@ -20,6 +20,8 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 )
 
+var errDirectMatchBudget = errors.New("too many matching articles to generate direct search NZBs")
+
 type directPostKey struct {
 	header, poster string
 	files          int
@@ -31,15 +33,18 @@ type directFileKey struct {
 }
 
 type directPost struct {
-	key   directPostKey
-	first int64
-	files map[directFileKey]map[int]nntp.Overview
+	key    directPostKey
+	first  int64
+	latest time.Time
+	files  map[directFileKey]map[int]nntp.Overview
 }
 
 type directMatches struct {
-	mu        sync.Mutex
-	posts     map[directPostKey]*directPost
-	remaining int
+	mu            sync.Mutex
+	posts         map[directPostKey]*directPost
+	remaining     int
+	separateAfter time.Duration
+	earlier       []*directPost
 }
 
 func (m *directMatches) add(header string, article nntp.Overview) error {
@@ -59,9 +64,16 @@ func (m *directMatches) add(header string, article nntp.Overview) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	post := m.posts[postKey]
+	if post != nil && m.separateAfter > 0 && article.Date.Sub(post.latest) > m.separateAfter {
+		m.earlier = append(m.earlier, post)
+		post = nil
+	}
 	if post == nil {
 		post = &directPost{key: postKey, first: article.Number, files: make(map[directFileKey]map[int]nntp.Overview)}
 		m.posts[postKey] = post
+	}
+	if m.separateAfter > 0 {
+		post.latest = article.Date
 	}
 	segments := post.files[fileKey]
 	if segments == nil {
@@ -77,7 +89,7 @@ func (m *directMatches) add(header string, article nntp.Overview) error {
 		remaining += overviewStorage(previous)
 	}
 	if remaining < 0 {
-		return errors.New("too many matching articles to generate direct search NZBs")
+		return errDirectMatchBudget
 	}
 	m.remaining = remaining
 	post.first = min(post.first, article.Number)
@@ -90,7 +102,8 @@ func overviewStorage(article nntp.Overview) int {
 }
 
 func (m *directMatches) ordered() []*directPost {
-	posts := make([]*directPost, 0, len(m.posts))
+	posts := make([]*directPost, 0, len(m.posts)+len(m.earlier))
+	posts = append(posts, m.earlier...)
 	for _, post := range m.posts {
 		posts = append(posts, post)
 	}

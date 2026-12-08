@@ -60,3 +60,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 54 | 2026-12-08 | Save explicit canonical abook.link permalinks with searches | Use the containing post number when known and the discussion otherwise. Keep other URL data out of History and make no backend requests to the forum. |
 | 55 | 2026-12-08 | Use an explicit named time zone for calendar archive schedules | Follow local calendar time across offset changes and keep midnight UTC for existing nightly settings. |
 | 56 | 2026-12-08 | Use the assigned abook.link board slug to preselect a download category | Operators map slugs to their own SABnzbd category names. The drawer still checks the visible choices and requires confirmation. |
+| 57 | 2026-12-08 | Use the local header index for undated Direct search | Reuse Direct search NZB assembly on bounded committed rows. Keep dated links on the live scan path and report partial availability through existing checks. |

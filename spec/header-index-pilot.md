@@ -8,6 +8,14 @@ Store the original subject and a normalized form for matching, and preserve the 
 
 Read import status with `GET /api/v1/providers/{name}/groups/index?group=<group>` and start an import with `POST` to the same URL. The lookup is `GET /api/v1/providers/{name}/groups/index/search?group=<group>&q=<search-string>`. Show indexed rows and completed batches by group, and SQLite database and WAL bytes for the instance. Preserve all archive files during upgrades and retries.
 
+## Direct search
+
+Direct search without a post date uses committed headers in the active provider's local index. Search the requested groups in order or use the configured groups when none are supplied. Skip groups without indexed headers. A search with no searchable group explains how to import headers. When first available group only is configured, use the first selected group with indexed headers. A dated query still uses the bounded live scan.
+
+Match literal subjects with the same normalization as the preview. Read all fields needed to assemble NZBs, including message IDs and byte counts. Use the legacy or compact index without modifying either database. Return an actionable error if more than 50,000 article rows match across the search groups or the NZB assembly exceeds its memory budget. Never return a silently truncated set. Use the existing Direct search timeout and cancellation.
+
+Group articles with the existing yEnc parser, then build and cache NZBs in the same way as live Direct search. In the local index an inactivity gap greater than 24 hours separates matching posts with the same parsed subject header, poster, and file count. Within a group, prefer newer posts. Search may find only the parts already imported. The existing availability check can test segments against NNTP.
+
 ## Automatic import
 
 Set `header_index_auto_import` to `true` in YAML, or enable **Automatically import saved headers** in **Settings → Direct search**, then restart. The default is off. The local index can require tens of GB. Ensure the local data directory has room for it before enabling.

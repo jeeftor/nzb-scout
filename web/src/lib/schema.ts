@@ -753,6 +753,8 @@ export interface components {
             sabVisibleCategories?: string[];
             /** @description Active board-slug=category mappings used to preselect a Send drawer category. */
             sabAbookCategoryMappings?: string[];
+            /** @description Groups with committed articles in the local index for the active Direct search provider. */
+            directArchiveGroups?: string[];
         };
         EngineInfo: {
             name: string;
