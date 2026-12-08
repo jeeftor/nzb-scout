@@ -12,12 +12,29 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 )
 
+type archiveActivityProgress struct {
+	ProcessedPositions int64 `json:"processedPositions"`
+	TargetPositions    int64 `json:"targetPositions"`
+}
+
 func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
 	pilot := h.options.HeaderArchive
-	writeJSON(w, http.StatusOK, struct {
-		Enabled bool `json:"enabled"`
-		Running bool `json:"running"`
-	}{Enabled: pilot != nil, Running: pilot != nil && pilot.Running()})
+	response := struct {
+		Enabled  bool                     `json:"enabled"`
+		Running  bool                     `json:"running"`
+		Progress *archiveActivityProgress `json:"progress,omitempty"`
+	}{Enabled: pilot != nil}
+	if pilot != nil {
+		progress, running := pilot.ActiveProgress()
+		response.Running = running
+		if running && progress.TargetPositions > 0 {
+			response.Progress = &archiveActivityProgress{
+				ProcessedPositions: progress.ScannedPositions + progress.ReusedPositions,
+				TargetPositions:    progress.TargetPositions,
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (h searchHandlers) headerInventory(w http.ResponseWriter, r *http.Request) {

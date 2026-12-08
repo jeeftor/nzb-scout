@@ -37,7 +37,16 @@
   let preference = $state<Theme | undefined>(savedTheme());
   let systemTheme = $state<Theme>(system.matches ? 'light' : 'dark');
   let version = $state<Version | null>();
-  let archiveRunning = $state(false);
+  let archiveActivity = $state<ArchiveActivity>();
+  const archiveRunning = $derived(archiveActivity?.enabled && archiveActivity.running);
+  const archivePercent = $derived.by(() => {
+    const progress = archiveActivity?.progress;
+    if (!archiveRunning || !progress || progress.targetPositions <= 0) return;
+    return Math.min(100, Math.floor(100 * (progress.processedPositions / progress.targetPositions)));
+  });
+  const archiveDescription = $derived(archivePercent === undefined
+    ? 'Archiving headers'
+    : `Archiving headers, ${archivePercent}% of positions processed`);
   const theme = $derived(preference ?? systemTheme);
 
   $effect(() => {
@@ -55,10 +64,10 @@
       try {
         const activity = await request<ArchiveActivity>('/api/v1/header-archive/activity', { signal });
         if (signal.aborted) return;
-        archiveRunning = activity.running;
+        archiveActivity = activity;
         archiveEnabled = activity.enabled;
       } catch {
-        if (!signal.aborted) archiveRunning = false;
+        if (!signal.aborted) archiveActivity = undefined;
       } finally {
         if (!signal.aborted && archiveEnabled) archiveTimer = setTimeout(readArchiveActivity, 5000);
       }
@@ -101,16 +110,22 @@
     </a>
     <nav class="app-nav" aria-label="Main navigation">
       {#each tabs as { path, label } (path)}
+        {@const archiving = path === '/headers' && !!archiveRunning}
         <a href={path} aria-current={page === path ? 'page' : undefined}
-          aria-describedby={path === '/headers' && archiveRunning ? 'archive-active' : undefined}>
+          class:archiving aria-describedby={archiving ? 'archive-active' : undefined}>
           {label}
-          {#if path === '/headers' && archiveRunning}
-            <span class="archive-dot" title="Archiving headers" aria-hidden="true"></span>
+          {#if archiving}
+            <span class="archive-ring" class:indeterminate={archivePercent === undefined}
+              style:--header-archive-progress={archivePercent === undefined ? '28%' : archivePercent + '%'}
+              title={archiveDescription} aria-hidden="true">
+              {#if archivePercent !== undefined}{archivePercent}%{/if}
+            </span>
           {/if}
         </a>
       {/each}
     </nav>
-    <span id="archive-active" class="archive-announcement" role="status">{archiveRunning ? 'Archiving headers' : ''}</span>
+    <span id="archive-active" class="archive-announcement">{archiveRunning ? archiveDescription : ''}</span>
+    <span class="archive-announcement" role="status">{archiveRunning ? 'Archiving headers' : ''}</span>
     <button class="theme-toggle" type="button" onclick={toggleTheme}>
       {theme === 'dark' ? 'Light theme' : 'Dark theme'}
     </button>
@@ -133,16 +148,41 @@
 
 <style>
   .app-brand { min-inline-size: 0; }
-  .app-nav a { position: relative; }
-  .archive-dot {
-    position: absolute;
-    inset-block-start: .25rem;
-    inset-inline-end: .25rem;
-    inline-size: .375rem;
-    block-size: .375rem;
-    border-radius: 50%;
-    background: var(--sodium-text);
+  @property --header-archive-progress {
+    syntax: '<percentage>';
+    inherits: true;
+    initial-value: 0%;
   }
+  .app-nav a.archiving { gap: .375rem; }
+  .archive-ring {
+    position: relative;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    color: var(--bone);
+    font-size: .5625rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .archive-ring::before {
+    position: absolute;
+    inset: 0;
+    content: '';
+    border-radius: 50%;
+    background: conic-gradient(var(--sodium-text) var(--header-archive-progress), var(--line) 0);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black 0);
+  }
+  @media (max-width: 47rem) {
+    .app-nav a.archiving { flex-direction: column; gap: .0625rem; padding-block: .125rem; }
+  }
+
+  @media (max-width: 639px) {
+    .app-nav a.archiving { padding-inline: 0; font-size: .875rem; }
+  }
+
   .archive-announcement {
     position: absolute;
     inline-size: 1px;
@@ -156,10 +196,16 @@
   .brand-version { color: var(--bone); font-size: .75rem; font-weight: 650; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }
 
   @media (prefers-reduced-motion: no-preference) {
+    .archive-ring { transition: --header-archive-progress .4s ease-out; }
+    .archive-ring.indeterminate::before { animation: archive-turn 1.1s linear infinite; }
     .app-brand:is(:hover, :focus-visible) .app-brand-icon :global(.radar-sweep) {
       transform-origin: 50% 50%;
       animation: radar-turn 1s ease-in-out;
     }
+  }
+
+  @keyframes archive-turn {
+    to { transform: rotate(360deg); }
   }
 
   @keyframes radar-turn {

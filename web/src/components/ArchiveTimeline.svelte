@@ -4,9 +4,10 @@
 
   type Timeline = components['schemas']['GroupArchiveTimeline']
 
-  let { provider, group, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
+  let { provider, group, hasSavedBatches, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
     provider: string
     group: string
+    hasSavedBatches: boolean
     oldestObservedAt?: string
     newestObservedAt?: string
     refreshToken?: number
@@ -45,14 +46,22 @@
   })
 
   $effect(() => {
-    if (!opened) return
+    if (!hasSavedBatches) {
+      timeline = undefined
+      pending = false
+      error = ''
+      return
+    }
     const { path } = archiveRequest
+    const loadAll = opened
     const controller = new AbortController()
-    void load(path, controller.signal)
+    queueMicrotask(() => {
+      if (!controller.signal.aborted) void load(path, loadAll, controller.signal)
+    })
     return () => controller.abort()
   })
 
-  async function load(path: string, signal: AbortSignal) {
+  async function load(path: string, loadAll: boolean, signal: AbortSignal) {
     if (activePath !== path) {
       activePath = path
       timeline = undefined
@@ -65,7 +74,7 @@
         const result = await request<Timeline>(path, { signal })
         if (signal.aborted) return
         timeline = result
-        if (result.indexedChunks >= result.totalChunks) return
+        if (!loadAll || result.indexedChunks >= result.totalChunks) return
         if (result.indexedChunks <= previousIndexed) {
           error = 'The timeline stopped updating. Refresh saved dates to continue.'
           return
@@ -94,13 +103,7 @@
 </script>
 
 <section class="archive-timeline" aria-label="Saved header dates">
-  <div class="timeline-heading">
-    <strong>Saved dates</strong>
-    <button type="button" class="button-ghost" disabled={pending} onclick={() => {
-      if (opened) attempt++
-      else opened = true
-    }}>{opened ? 'Refresh saved dates' : 'Load saved dates'}</button>
-  </div>
+  <strong>Saved dates</strong>
 
   {#if pending || error}
     <p class="muted timeline-note" role="status">
@@ -110,47 +113,60 @@
     </p>
   {/if}
 
-  {#if timeline}
+  {#if !hasSavedBatches}
+    <p class="muted timeline-note">No saved batches yet.</p>
+  {:else if timeline}
+    {#if !pending && timeline.indexedChunks < timeline.totalChunks}
+      <p class="muted timeline-note">Dates from {number.format(timeline.indexedChunks)} of {number.format(timeline.totalChunks)} batches.</p>
+    {/if}
     {#if timeline.earliestObservedAt && timeline.newestObservedAt}
       <dl class="saved-bounds">
-        <div><dt>Earliest saved</dt><dd><time datetime={timeline.earliestObservedAt}>{timeline.earliestObservedAt.slice(0, 10)}</time></dd></div>
-        <div><dt>Latest saved</dt><dd><time datetime={timeline.newestObservedAt}>{timeline.newestObservedAt.slice(0, 10)}</time></dd></div>
+        <div><dt>{timeline.indexedChunks < timeline.totalChunks ? 'Earliest read' : 'Earliest saved'}</dt><dd><time datetime={timeline.earliestObservedAt}>{timeline.earliestObservedAt.slice(0, 10)}</time></dd></div>
+        <div><dt>{timeline.indexedChunks < timeline.totalChunks ? 'Latest read' : 'Latest saved'}</dt><dd><time datetime={timeline.newestObservedAt}>{timeline.newestObservedAt.slice(0, 10)}</time></dd></div>
       </dl>
     {:else if !pending && !error}
       <p class="muted timeline-note">No saved headers with dates yet.</p>
     {/if}
-    {#if years.length && timeline.months.length}
-      <p class="muted timeline-note">Months show saved headers in UTC. A month can be partially archived.</p>
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
-      <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
-        <table aria-label="Saved headers by month">
-          <thead>
-            <tr>
-              <th scope="col">Year</th>
-              {#each monthLabels as month}
-                <th scope="col">{month}</th>
-              {/each}
-            </tr>
-          </thead>
-          <tbody>
-            {#each years as year (year)}
+  {/if}
+  {#if hasSavedBatches}
+    <details bind:open={opened}>
+      <summary>Monthly counts</summary>
+      <div class="timeline-heading">
+        <p class="muted timeline-note">Months count saved headers in UTC. A month can be partially archived.</p>
+        <button type="button" class="button-ghost" disabled={pending} onclick={() => { attempt++ }}>Refresh saved dates</button>
+      </div>
+      {#if opened && years.length && timeline?.months.length}
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
+        <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
+          <table aria-label="Saved headers by month">
+            <thead>
               <tr>
-                <th scope="row">{year}</th>
-                {#each monthLabels as _, index}
-                  {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
-                  {@const label = monthDescription(year, index, count)}
-                  <td aria-label={label} title={label}>
-                    <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
-                      {count > 0 ? number.format(count) : '—'}
-                    </span>
-                  </td>
+                <th scope="col">Year</th>
+                {#each monthLabels as month}
+                  <th scope="col">{month}</th>
                 {/each}
               </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
+            </thead>
+            <tbody>
+              {#each years as year (year)}
+                <tr>
+                  <th scope="row">{year}</th>
+                  {#each monthLabels as _, index}
+                    {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
+                    {@const label = monthDescription(year, index, count)}
+                    <td aria-label={label} title={label}>
+                      <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
+                        {count > 0 ? number.format(count) : '—'}
+                      </span>
+                    </td>
+                  {/each}
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+    </details>
   {/if}
 </section>
 
@@ -164,7 +180,10 @@
     border-block-start: 1px solid var(--line);
   }
 
+  details { min-inline-size: 0; }
+  summary { cursor: pointer; font-size: var(--t-small); font-weight: 650; }
   .timeline-heading {
+    margin-block: .375rem;
     display: flex;
     align-items: center;
     justify-content: space-between;

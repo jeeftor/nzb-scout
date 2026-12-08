@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.11
+
+- See saved positions and gaps on a retention timeline, with monthly header counts available on demand.
+- See the numeric percentage of article positions processed during archive runs and in the Headers navigation ring.
+- Open Headers to load group coverage, archive status, and saved date information automatically.
+
 ## 0.9.10
 
 - Opt in to importing saved batches into the local SQLite header index automatically. Imports catch up after restart and continue during long archive runs.

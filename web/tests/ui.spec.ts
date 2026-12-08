@@ -686,22 +686,43 @@ test('Settings probes read-only groups with the pending provider', async ({ page
 test('Headers shows archive storage and starts and cancels the opt-in archive for a configured group', async ({ page }) => {
   await mockAPI(page);
   let cancelled = false;
+  const firstArticle = 9007199254741000n;
+  const lastArticle = firstArticle + 19999n;
+  const savedRanges = [
+    { first: String(firstArticle - 1000n), last: String(firstArticle + 3999n) },
+    { first: String(firstArticle + 10000n), last: String(lastArticle + 4999n) },
+  ];
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
     state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
-    datasets: cancelled ? [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 96000 }] : [],
+    datasets: cancelled ? [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 96000, savedRanges }] : [],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
   ] }));
   const group = 'alt.binaries.mp3.abooks';
+  let coverageRequests = 0;
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ group });
+    coverageRequests++;
+    return route.fulfill({ json: {
+      estimatedArticles: 15000, firstArticle: String(firstArticle), lastArticle: String(lastArticle),
+      oldestObservedAt: '2026-02-01T00:00:00Z', newestObservedAt: '2026-04-12T00:00:00Z',
+    } });
+  });
   let timelineRequests = 0;
-  await page.route('**/api/v1/providers/primary/groups/archive/dates?*', (route) => route.fulfill({ json: {
-    earliestObservedAt: '2026-03-01T00:00:00Z', newestObservedAt: '2026-03-12T00:00:00Z',
-    months: [{ month: '2026-03', headerCount: 1234 }], indexedChunks: Math.min(2, ++timelineRequests), totalChunks: 2,
-  } }));
+  let monthlyCountsRequested = false;
+  await page.route('**/api/v1/providers/primary/groups/archive/dates?*', (route) => {
+    timelineRequests++;
+    return route.fulfill({ json: {
+      earliestObservedAt: '2026-03-01T00:00:00Z', newestObservedAt: '2026-03-12T00:00:00Z',
+      months: [{ month: '2026-03', headerCount: monthlyCountsRequested ? 1234 : 750 }],
+      indexedChunks: monthlyCountsRequested ? 2 : 1, totalChunks: 2,
+    } });
+  });
   const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false };
   let status = { ...base, state: 'idle' };
   const starts: unknown[] = [];
+  let statusReads = 0;
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
     const request = route.request();
     expect(new URL(request.url()).searchParams.get('group')).toBe(group);
@@ -717,6 +738,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
       cancelled = true;
       status = { ...status, state: 'cancelled', elapsedMs: 62000 };
     }
+    if (request.method() === 'GET') statusReads++;
     return route.fulfill({ json: status });
   });
   await page.setViewportSize({ width: 320, height: 844 });
@@ -727,6 +749,14 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
   await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
   await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
+  const retention = page.getByRole('region', { name: 'Retention timeline' });
+  await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
+  await expect(retention.getByText('Oldest position')).toContainText('2026-02-01');
+  await expect(retention.getByText('Newest position')).toContainText('2026-04-12');
+  await expect.poll(() => statusReads).toBeGreaterThan(0);
+  expect(coverageRequests).toBe(1);
+  expect(timelineRequests).toBe(0);
+  expect(starts).toEqual([]);
   await checkAccessibility(page);
   await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
   const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
@@ -737,16 +767,28 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await positions.selectOption('1000000');
   await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
+  await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   expect(starts).toEqual([{ positions: 1000000 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
   await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
   await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
-  await page.getByRole('button', { name: 'Load saved dates', exact: true }).press('Enter');
+  await expect(retention.getByText('14,000 of 20,000 positions saved')).toBeVisible();
+  await expect(retention.getByText('(70%)', { exact: true })).toBeVisible();
+  await expect(retention.getByText('6,000 unsaved across 1 gap')).toBeVisible();
+  expect(await retention.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')!;
+    return [0.1, 0.35, 0.75].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
+  })).toEqual([255, 0, 255]);
+  await expect(page.getByText('Dates from 1 of 2 batches.')).toBeVisible();
+  expect(timelineRequests).toBeGreaterThan(0);
+  const previews = timelineRequests;
+  monthlyCountsRequested = true;
+  await page.getByText('Monthly counts', { exact: true }).press('Enter');
   const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
   await expect(month).toBeVisible();
-  await expect.poll(() => timelineRequests).toBe(2);
+  expect(timelineRequests).toBeGreaterThan(previews);
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
@@ -809,13 +851,38 @@ test('Headers imports saved batches and searches individual indexed articles wit
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-test('Headers navigation announces an active archive from another page', async ({ page }) => {
+test('Headers navigation shows accessible progress for an active archive', async ({ page }) => {
   await mockAPI(page);
-  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({ json: { enabled: true, running: true } }));
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  let progress: { processedPositions: number; targetPositions: number } | undefined;
+  let running = true;
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({
+    json: { enabled: true, running, progress },
+  }));
   await page.goto('/history');
   const tab = page.getByRole('link', { name: 'Headers', exact: true });
   await expect(tab).toHaveAccessibleDescription('Archiving headers');
-  await expect(tab.getByTitle('Archiving headers')).toBeVisible();
+  const spinner = tab.getByTitle('Archiving headers');
+  await expect(spinner).toBeVisible();
+  const spinnerAnimation = () => spinner.evaluate((element) => getComputedStyle(element, '::before').animationName);
+  expect(await spinnerAnimation()).not.toBe('none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinnerAnimation()).toBe('none');
+
+  progress = { processedPositions: 23, targetPositions: 50 };
+  await page.clock.runFor(5000);
+  await expect(tab).toHaveAccessibleDescription('Archiving headers, 46% of positions processed');
+  await expect(tab.getByText('46%', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await tab.evaluate((link) => link.scrollWidth)).toBe(await tab.evaluate((link) => link.clientWidth));
+
+  running = false;
+  progress = undefined;
+  await page.clock.runFor(5000);
+  await expect(tab.getByText('46%', { exact: true })).toHaveCount(0);
+  await expect(tab).not.toHaveAttribute('aria-describedby');
 });
 
 test('Search uses a single configured Direct search group without exposing an editor', async ({ page }, testInfo) => {

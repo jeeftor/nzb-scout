@@ -50,4 +50,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M41 | **Automatic SQLite header import** (header-index-pilot.md). Opt in to background indexing of completed archive batches. | Verify restart recovery, imports during an active archive, batch deduplication, bounded retry and manual recovery, missing mounts, safe failures and cancellation. |
 
+| M42 | **Retention timeline on Headers** (header-archive-pilot.md). Show saved positions and gaps within provider retention, and load diagnostics on arrival. | Verify retained coverage, sparse ranges, optional monthly counts, automatic reads, and phone-width layout. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
