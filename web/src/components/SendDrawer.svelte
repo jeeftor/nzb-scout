@@ -50,7 +50,7 @@
   })
 
   function close() {
-    if (!sending) dialog.close()
+    if (!sending) onClose()
   }
 
   async function submit(event: SubmitEvent) {
@@ -67,7 +67,7 @@
         paused,
       })
       onSent(sent)
-      dialog.close()
+      onClose()
     } catch (failure) {
       error = failure instanceof Error ? failure.message : 'The NZB could not be sent.'
     } finally {
@@ -92,8 +92,7 @@
   class="send-drawer"
   bind:this={dialog}
   aria-labelledby="send-drawer-title"
-  onclose={onClose}
-  oncancel={(event) => { if (sending) event.preventDefault() }}
+  oncancel={(event) => { event.preventDefault(); close() }}
 >
   <div class="drawer-header">
     <div class="drawer-heading">
@@ -141,7 +140,7 @@
         <button type="submit" class="button-primary" disabled={sending}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
         <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>
       </div>
-      <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include password in filename</label>
+      <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include archive password in downloaded filename</label>
     </div>
   </form>
 </dialog>

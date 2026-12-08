@@ -95,54 +95,42 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Search, running and results (lg)
-The wordmark collapses, and the header slip shrinks to one line, with the header in mono at `--t-lead`.
+### Search results (lg)
+The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. When Direct search is available and a date is missing, **Prepare Direct search** opens the editable search with the date field focused and Direct search selected. It waits for the user to submit.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
-│ nzb-scout        Search   History   Settings   User Script               │
-├──────────────────────────────────────────────────────────────────────────┤
-│ ┌ b7Kq2LmZx9Pw4T   Some.Show.S01E01   pw ●●●●●   [Edit] [Search again] ┐ │
+│ nzb-scout       Search   History   Settings   User Script                │
 │                                                                          │
-│  NZBIndex      ████████████████████▌  Found 3 in 1.4 s     (sodium lane) │
-│  BinSearch     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, NZBIndex found it  │
-│  NZBKing       ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Turned off in settings      │
-│  Easynews      ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Skipped, NZBIndex found it  │
-│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a post date            │
-│                0s        1s        2s        3s                          │
+│ Some Show S01E01                               [Edit] [Search again]     │
+│ Usenet header b7Kq2LmZx9Pw4T                                             │
 │                                                                          │
-│  3 posts                                                 Sort: Newest ▾  │
-│ ─────────────────────────────────────────────────────────────────────────│
-│  Subject                              Size     Files  Age   Complete     │
-│  [Some.Show.S01E01.1080p…b7Kq2LmZx9]  4.21 GB  63     3 d   99.8%  [Send to SABnzbd] │
-│     poster@example  alt.binaries.x    NZBIndex  [Check] [NZB]  │
-│  [Some.Show.S01E01.720p…]             1.98 GB  31     3 d   Check        │
+│ ▸ Search engines                                                         │
+│                                                                          │
+│ 3 posts found                                           Sort: Newest ▾   │
+│ Subject                  Size     Files   Age   Availability   Actions   │
+│ Some.Show.S01E01…         4.21 GB  63      3 d   [Check availability]    │
+│ [Send to SABnzbd] [Download NZB]                                         │
 └──────────────────────────────────────────────────────────────────────────┘
 ```
 
-### Search, phone (sm)
+### Search results, phone (sm)
 ```
-┌────────────────────────────┐
-│ nzb-scout                  │
-│ ┌────────────────────────┐ │
-│ │ b7Kq2LmZx9Pw4T         │ │
-│ │ Some.Show.S01E01  ●●●● │ │
-│ └────────────────────────┘ │
-│ NZBIndex   ███████▌ 3, 1.4s│
-│ BinSearch  ━━━━━━  stopped │
-│ Easynews   ┄┄┄┄┄┄  skipped │
-│ Direct     ┄┄┄┄┄┄  skipped │
-│                            │
-│ Some.Show.S01E01.1080p…    │
-│ 4.21 GB, 63 files, 3 d old │
-│ 99.8% on primary           │
-│ [   Send to SABnzbd     ]  │
-│ ───────────────────────────│
-│ Some.Show.S01E01.720p…     │
-│ 1.98 GB, 31 files, 3 d old │
-├────────────────────────────┤
-│ Search History Settings User │
-│                        Script│
-└────────────────────────────┘
+┌────────────────────────────────────┐
+│ nzb-scout                          │
+│ Some Show S01E01                   │
+│ Usenet header b7Kq2…               │
+│ [Edit] [Search again]              │
+│                                    │
+│ ▸ Search engines                   │
+│                                    │
+│ 3 posts found                      │
+│ Some.Show.S01E01…                  │
+│ 4.21 GB, 63 files, 3 d old         │
+│ [ Send to SABnzbd ]                │
+│ [Download NZB]   [Check …]         │
+│                                    │
+│ Search  History  Settings  Script  │
+└────────────────────────────────────┘
 ```
 
 ## Sweep (engine board)
@@ -174,8 +162,8 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
-| **CheckBadge** | `Check` (a ghost button) → `Checking 34%` → `99.8%` (verdigris), `94.1%` (sodium with dashed outline), or `61.0%` (signal). Hovering or focusing shows a per-provider breakdown. |
-| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), optional visible NZB password, Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**, with an **Include password in filename** option for sharing or manual upload. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
+| **CheckBadge** | `Check availability` (a ghost button) → `Checking 34%` → `99.8%` (verdigris), `94.1%` (sodium with dashed outline), or `61.0%` (signal). Open a report to see the per-provider breakdown. |
+| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), optional visible NZB password, Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**, with an **Include archive password in downloaded filename** option. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
 | **SabStatusPill** | Sits on the row after a send. It shows Queued, Downloading 34%, Paused, Completed (verdigris) or Failed (signal), polling every 3 s and stopping at a final state. Clicking it opens SABnzbd in a new tab, if `sabnzbd.url` is browser-reachable (a config flag). |
 | **Toasts** | Bottom-left on desktop, top on phones. They auto-dismiss after 5 s, but errors stay until dismissed. At most three are shown. |
 | **EmptyState** | Text and one action, with no illustrations. |
@@ -193,7 +181,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
   - **Shortcuts:** the bookmarklet as a draggable link, a **Register nzblnk handler** button, and copyable example URLs for `/search?…` and `/api/v1/search?…` built from `server.base_url`.
 - **User Script** (`/user-script`). Show the nzb-scout destination and provide a ready-to-install abook.link userscript. Use the configured public origin when present and the current request origin otherwise. After you manually thank a post, the script adds an amber **Search in nzb-scout** button with the radar icon beside **Unlocked**. Allow the button to wrap on narrow screens. If an unlocked release has a recognized Search or Code field and no status row, place the button under that field. Clicking the link starts a search in a new tab. Sending a result to SABnzbd requires a separate action. Pass the optional NZB password when present. Read labeled title and author lines in the release's General Information first and use the existing discussion heading and author metadata for missing fields. Detect release blocks that render after navigation or unlock.
 
-Search results use **Download NZB** as the primary action until SABnzbd is configured. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
+Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABnzbd** is the primary action. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
 
 Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 

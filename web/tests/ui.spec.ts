@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.5.2';
+const fixtureVersion = '0.5.3';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -113,6 +113,11 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
             await checkAccessibility(page);
             await page.goto(`/jobs/${jobId}`);
             await expect(page.getByText('Example Audiobook EXAMPLE123', { exact: true })).toBeVisible();
+            await expect(page.getByRole('heading', { name: 'Example Audiobook', level: 1 })).toBeVisible();
+            await expect(page.getByRole('button', { name: /NZBIndex.*found/i })).toBeHidden();
+            const results = page.getByRole('region', { name: 'Search results' });
+            await expect(results.getByRole('button', { name: 'Download NZB', exact: true })).toBeVisible();
+            await expect(results.getByRole('button', { name: 'Check availability', exact: true })).toBeVisible();
           } else {
             await navigation.getByRole('link', { name: screen }).click();
             await expect(page.getByRole('heading', { name: screen, exact: true })).toBeVisible();
@@ -238,13 +243,18 @@ test('keyboard search queues a paused result and restores focus after closing th
 });
 
 test('reduced motion keeps the sweep and send drawer static', async ({ page }) => {
+  await page.setViewportSize({ width: 768, height: 900 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mockAPI(page);
   await page.goto(`/jobs/${jobId}`);
+  await page.getByText('Search engines', { exact: true }).click();
   const lane = page.getByRole('button', { name: /NZBIndex.*found/i });
   await expect(lane).toBeVisible();
   await expect(lane).toHaveCSS('animation-duration', '0s');
   await expect(lane).toHaveCSS('transition-duration', '0s');
+  await lane.click();
+  await expect(page.getByRole('button', { name: 'Clear NZBIndex filter' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(768);
   await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
   const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
   await expect(drawer).toBeVisible();
@@ -448,6 +458,38 @@ test('direct search displays the fraction of headers scanned', async ({ page }) 
   const lane = page.getByRole('button', { name: /Direct search.*Scanning 41% of/ });
   await expect(lane).toBeVisible();
   await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
+});
+
+test('a search with no matches can prepare a Direct search without submitting it', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const emptyJob: Job = {
+    ...job, hit: undefined, results: [],
+    engines: {
+      easynews: { status: 'none', count: 0, durationMs: 2100 },
+      directsearch: { status: 'skipped', count: 0, durationMs: 0, error: 'direct search needs a post date' },
+    },
+  };
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'easynews', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: emptyJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(emptyJob)}\n\n`,
+  }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/jobs/${jobId}`);
+  await expect(page.getByRole('heading', { name: 'No matching posts' })).toBeVisible();
+  await page.getByText('Search engines', { exact: true }).click();
+  const lane = page.getByRole('button', { name: /Direct search.*Add a post date/ });
+  await lane.click();
+  const date = page.getByLabel('Post date', { exact: true });
+  await expect(date).toBeFocused();
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  expect(searches).toEqual([]);
+  await date.fill('2026-12-07');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  expect(searches).toEqual([expect.objectContaining({ date: '2026-12-07', engines: ['directsearch'] })]);
 });
 
 test('sample and full checks show saved per-provider completeness', async ({ page }) => {
