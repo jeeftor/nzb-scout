@@ -11,7 +11,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -52,7 +51,7 @@ func (i *ArchiveIndex) Import(ctx context.Context, provider, group string, onPro
 		return err
 	}
 
-	dataset, err := archive.OpenRoot(filepath.Join("pilot-v1", provider, group))
+	dataset, err := archive.OpenRoot(archiveDatasetPath(provider, group))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("open archive group: %w", err)
 	}

@@ -56,7 +56,26 @@ func TestArchiveIndexImportAndLiteralSearch(t *testing.T) {
 		t.Fatalf("index permissions = %s, want 0600", info.Mode())
 	}
 
-	// Use a new store to verify the import ledger survives service restarts.
+	// Model the documented move of pre-existing batches and their index ledger.
+	if err := dataset.Close(); err != nil {
+		t.Fatal(err)
+	}
+	current := filepath.Join(pilot.root, group, provider)
+	previous := filepath.Join(pilot.root, "pilot-v1", provider, group)
+	if err := os.MkdirAll(filepath.Dir(previous), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(current, previous); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(current); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("migration destination should be absent: %v", err)
+	}
+	if err := os.Rename(previous, current); err != nil {
+		t.Fatal(err)
+	}
+
+	// Reopen the index as after restarting the application.
 	index = NewArchiveIndex(pilot.root, dir)
 	progress = nil
 	if err := index.Import(ctx, provider, group, func(stats IndexStats) {

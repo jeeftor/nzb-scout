@@ -12,6 +12,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -90,7 +91,7 @@ func Run(ctx context.Context, root, providerName, group string, positions int, o
 	if err := validateMarker(archive); err != nil {
 		return err
 	}
-	datasetPath := filepath.Join("pilot-v1", providerName, group)
+	datasetPath := archiveDatasetPath(providerName, group)
 	key := filepath.Join(root, datasetPath)
 	if _, loaded := active.LoadOrStore(key, struct{}{}); loaded {
 		return errors.New("a header archive run is already active for this provider and group")
@@ -169,6 +170,10 @@ func Run(ctx context.Context, root, providerName, group string, positions int, o
 		update(progress)
 	}
 	return nil
+}
+
+func archiveDatasetPath(provider, group string) string {
+	return path.Join(group, provider)
 }
 
 func validateMarker(archive *os.Root) error {

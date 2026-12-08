@@ -92,13 +92,22 @@ At the default log level, `docker compose logs --since 10m nzb-scout` shows the 
 
 Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
 
-For the archive pilot, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a run size. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. Choose **Import saved headers** to build a local SQLite index using those files. **Search saved subjects** shows matching articles without a date. Keep `data_dir` on local storage. [Pilot setup and storage layout](../spec/header-archive-pilot.md)
+To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a run size. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. Choose **Import saved headers** to build a local SQLite index using those files. **Search saved subjects** shows matching articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
 On the Search page, open **Direct search options** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. The empty **Search groups** input shows the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
 Open **History** to filter past searches by title or header, see the outcome and SABnzbd status, or repeat a search. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
+
+### Move an existing header archive
+
+Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to the archive mount. Fresh archives use this layout automatically. To keep batches saved by an earlier release:
+
+1. Stop every nzb-scout instance that has the archive mounted.
+2. On the archive filesystem, create the top-level group directory. Verify that the destination provider directory does not exist.
+3. Move each whole `pilot-v1/<provider>/<group>` directory to `<group>/<provider>` on that same filesystem. For example, move `pilot-v1/primary/alt.binaries.mp3.abooks` to `alt.binaries.mp3.abooks/primary`. Keep the provider and group names, batch filenames, and file modification times. A same-filesystem move preserves the timestamps used by the SQLite import ledger.
+4. Leave `.nzb-scout-header-archive` at the root and keep your existing local data directory. Restart nzb-scout and check the group’s saved batch count on **Headers** before starting another run.
 
 ## Install the abook.link userscript
 

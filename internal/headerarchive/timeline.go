@@ -10,7 +10,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
@@ -73,7 +72,7 @@ func (p *Pilot) Timeline(ctx context.Context, provider, group string) (Timeline,
 	}
 
 	result.Months = []TimelineMonth{}
-	datasetPath := filepath.Join("pilot-v1", provider, group)
+	datasetPath := archiveDatasetPath(provider, group)
 	dataset, err := archive.OpenRoot(datasetPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		delete(p.timeline.datasets, datasetPath)

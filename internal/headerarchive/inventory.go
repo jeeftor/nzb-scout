@@ -3,11 +3,9 @@ package headerarchive
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"io/fs"
 	"os"
-	"path"
 	"slices"
 )
 
@@ -45,31 +43,27 @@ func (p *Pilot) Inventory(ctx context.Context) (Inventory, error) {
 	inventory := Inventory{State: "ready", Datasets: []DatasetInventory{}}
 	inventory.TotalBytes, inventory.AvailableBytes = inventoryDiskBytes(archive)
 	filesystem := archive.FS()
-	providers, err := fs.ReadDir(filesystem, "pilot-v1")
-	if errors.Is(err, fs.ErrNotExist) {
-		return inventory, nil
-	}
+	groups, err := fs.ReadDir(filesystem, ".")
 	if err != nil {
-		return Inventory{}, fmt.Errorf("list archive providers: %w", err)
+		return Inventory{}, fmt.Errorf("list archive groups: %w", err)
 	}
-	for _, provider := range providers {
+	for _, group := range groups {
 		if err := ctx.Err(); err != nil {
 			return Inventory{}, err
 		}
-		if !provider.IsDir() || !providerPath.MatchString(provider.Name()) {
+		if !group.IsDir() || len(group.Name()) > 255 || !groupPath.MatchString(group.Name()) {
 			continue
 		}
-		providerDir := path.Join("pilot-v1", provider.Name())
-		groups, err := fs.ReadDir(filesystem, providerDir)
+		providers, err := fs.ReadDir(filesystem, group.Name())
 		if err != nil {
-			return Inventory{}, fmt.Errorf("list archive groups: %w", err)
+			return Inventory{}, fmt.Errorf("list archive providers: %w", err)
 		}
-		for _, group := range groups {
-			if !group.IsDir() || len(group.Name()) > 255 || !groupPath.MatchString(group.Name()) {
+		for _, provider := range providers {
+			if !provider.IsDir() || !providerPath.MatchString(provider.Name()) {
 				continue
 			}
 			dataset := DatasetInventory{Provider: provider.Name(), Group: group.Name()}
-			if err := inventoryDataset(ctx, filesystem, path.Join(providerDir, group.Name()), &dataset); err != nil {
+			if err := inventoryDataset(ctx, filesystem, archiveDatasetPath(dataset.Provider, dataset.Group), &dataset); err != nil {
 				return Inventory{}, err
 			}
 			if dataset.ChunkCount > 0 {

@@ -12,13 +12,15 @@ import (
 func TestInventoryReportsSavedRangesAndFileBytes(t *testing.T) {
 	root := t.TempDir()
 	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1\n")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/1-3.jsonl.gz", "marker")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/3-5.jsonl.gz", "second")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/10-12.jsonl.gz", "third")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/.pending-write", "temporary")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/1-10001.jsonl.gz", "oversized range")
-	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.empty/.pending-write", "temporary")
-	writeArchiveFixture(t, root, "pilot-v1/secondary/alt.binaries.example/9-9.jsonl.gz", "other provider")
+	writeArchiveFixture(t, root, "alt.binaries.example/primary/1-3.jsonl.gz", "marker")
+	writeArchiveFixture(t, root, "alt.binaries.example/primary/3-5.jsonl.gz", "second")
+	writeArchiveFixture(t, root, "alt.binaries.example/primary/10-12.jsonl.gz", "third")
+	writeArchiveFixture(t, root, "alt.binaries.example/primary/.pending-write", "temporary")
+	writeArchiveFixture(t, root, "alt.binaries.example/primary/1-10001.jsonl.gz", "oversized range")
+	writeArchiveFixture(t, root, "alt.binaries.empty/primary/.pending-write", "temporary")
+	writeArchiveFixture(t, root, "alt.binaries.example/secondary/9-9.jsonl.gz", "other provider")
+
+	writeArchiveFixture(t, root, "pilot-v1/primary/alt.binaries.example/15-16.jsonl.gz", "old layout")
 
 	inventory, err := (&Pilot{root: root}).Inventory(t.Context())
 	if err != nil {

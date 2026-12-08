@@ -48,7 +48,7 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	if measured.TargetPositions != 15000 || measured.ScannedPositions != 10000 || measured.FetchedHeaders != 1 || measured.StoredBytes <= 0 {
 		t.Fatalf("incorrect partial progress: %+v", measured)
 	}
-	groupDir := filepath.Join(root, "pilot-v1", "fixture", "alt.binaries.fixture")
+	groupDir := filepath.Join(root, "alt.binaries.fixture", "fixture")
 	files, err := os.ReadDir(groupDir)
 	if err != nil || len(files) != 1 || files[0].Name() != "5001-15000.jsonl.gz" {
 		t.Fatalf("published files = %v (%v)", files, err)
@@ -120,7 +120,7 @@ func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 	if err := Run(t.Context(), root, "fixture", group, 10000, false, provider, nil); err != nil {
 		t.Fatal(err)
 	}
-	dataset, err := os.OpenRoot(filepath.Join(root, "pilot-v1", "fixture", group))
+	dataset, err := os.OpenRoot(filepath.Join(root, group, "fixture"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestArchiveRejectsInvalidMarkerBeforeWriting(t *testing.T) {
 		if !errors.Is(err, ErrArchiveUnavailable) {
 			t.Fatalf("unexpected error for %q: %v", marker, err)
 		}
-		if _, err := os.Stat(filepath.Join(root, "pilot-v1")); !errors.Is(err, os.ErrNotExist) {
+		if _, err := os.Stat(filepath.Join(root, "alt.binaries.fixture")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatalf("unverified archive root was written to: %v", err)
 		}
 	}

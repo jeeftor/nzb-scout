@@ -37,6 +37,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M33 | **Direct search settings** (ui.md). Expose the configured provider list and archive directory, and move the live scan date window to Advanced tuning. | Verify saved and unset providers, deployment-managed storage, image-neutral defaults, and per-search group overrides on desktop and mobile. |
 | M34 | **Local SQLite header index** (header-index-pilot.md). Import saved NAS batches and preview matches without a date. | Verify two matches, transactional retries, corrupt or changed files, empty index, SQLite metrics, and browser import and lookup. |
 
-| M35 | **Continue older header archiving** (header-archive-pilot.md). Extend the saved archive by a bounded range toward the provider’s retention limit. | Verify continuation after cancellation and restart, reuse across gaps, empty and exhausted groups, and the archive controls. |
+| M35 | **Continue older header archiving** (header-archive-pilot.md). Extend the saved archive by a bounded range toward the provider’s retention limit and organize storage by group and provider. | Verify continuation after cancellation and restart, reuse across gaps, empty and exhausted groups, archive controls, and SQLite import after a same-filesystem archive move. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
