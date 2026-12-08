@@ -11,7 +11,7 @@
 | SAB client | addfile multipart shape, optional password and its precedence, title without password, error passthrough, status mapping | `httptest` |
 | API | Handlers match `api/openapi.yaml`; one-shot search accepts URL-encoded input without credentials; cross-origin sends are refused | kin-openapi request/response validation and HTTP handler tests |
 | Store | Migrations from an empty DB, interrupted-job recovery, resend and export with a saved archive password after restart | temp-dir SQLite and NZB cache |
-| Web | Types check, URL ⇄ form sync, NzblnkPaste, SendDrawer focus trap, lane state rendering | `svelte-check`, Vitest + Testing Library |
+| Web | Types check, URL ⇄ form sync, NZBLNK paste, send drawer focus, engine progress, and userscript fixtures | `svelte-check` and Playwright |
 | Visual / a11y | Contrast of every token pair, axe scan of each page in both themes | Playwright + axe against `make dev` in CI |
 | Container | The image boots read-only as an arbitrary UID, the healthcheck passes, and the image is under 25 MB | CI runs with `--read-only --user 12345:12345` and provisions `/config` and `/data` writable by that UID |
 | Config mounts | A writable file bind keeps its inode and activates the saved setting after restart. A read-only bind refuses the edit. | Linux Docker fixture smoke in CI |
@@ -20,3 +20,38 @@
 `make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.
 
 The UI fixture suite captures Search before and after a job, its send drawer, History, and Settings at desktop and phone sizes in both themes. It checks focus restoration, reduced motion, 320px layout, and axe accessibility. GitHub CI attaches these screenshots for review.
+
+## Deployed checks
+
+Run these on the deployed test host with its existing secret configuration.
+
+### Search and send to SABnzbd
+
+Set `NZBSCOUT_SABNZBD_URL` and supply the full SABnzbd API key through `NZBSCOUT_SABNZBD_API_KEY_FILE` or the host's secret configuration. Search with a known test header and queue the result paused in the SABnzbd test category.
+
+```sh
+curl -i --get 'http://127.0.0.1:8080/api/v1/search' \
+  --data-urlencode 'header=KNOWN_TEST_HEADER' \
+  --data-urlencode 'title=Fixture Audiobook' \
+  --data-urlencode 'send=1' --data-urlencode 'paused=1' --data-urlencode 'cat=test'
+```
+
+If the archive needs a password, include the `password` parameter. If the response is `202`, poll its `Location` URL. Verify `send.record.nzoId` in the SABnzbd queue and check the title, category, paused state, and unpacking password. If the outcome is `unknown`, inspect the SABnzbd queue before submitting again.
+
+### Easynews, NZBLNK, and job events
+
+Configure `NZBSCOUT_EASYNEWS_USERNAME` and `NZBSCOUT_EASYNEWS_PASSWORD_FILE` from the deployment secrets. Add `--data-urlencode 'engines=easynews'` to the paused-send request and use a header known to Easynews. Confirm the hit identifies the engine and SABnzbd accepts the paused upload.
+
+To check NZBLNK parsing, create a job from a link and poll its `Location` URL.
+
+```sh
+curl -i 'http://127.0.0.1:8080/api/v1/jobs' \
+  -H 'Content-Type: application/json' \
+  -d '{"nzblnk":"nzblnk:?h=KNOWN_TEST_HEADER&t=Example"}'
+```
+
+Append `/events` to the job's `Location` URL and use `curl -N` to confirm the stream starts with a snapshot and stays open for later sends. Verify the job and its sends are visible in `/api/v1/history`, including when following a returned `nextCursor` with the `limit` and `q` filters.
+
+### Direct search and availability
+
+Configure an NNTP provider and use **Test connection** in Settings. Enter a known header, newsgroup, and post date in Search and choose **Direct search** under More options. Verify progress, download the generated NZB, and check the reported availability for sample and full checks. If enabled, verify NZBKing separately using a known header.
