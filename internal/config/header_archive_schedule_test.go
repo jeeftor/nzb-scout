@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestHeaderArchiveScheduleSettings(t *testing.T) {
@@ -29,8 +30,9 @@ func TestHeaderArchiveScheduleSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if restarted.HeaderArchiveSchedule != "nightly" {
-		t.Fatalf("expected saved schedule after restart, got %q", restarted.HeaderArchiveSchedule)
+	schedule, err := restarted.ArchiveSchedule()
+	if err != nil || schedule.Cadence != "nightly" || schedule.Hour != 0 || schedule.Minute != 0 || schedule.Location != time.UTC {
+		t.Fatalf("nightly without new settings should retain midnight UTC: %+v, %v", schedule, err)
 	}
 
 	t.Setenv("NZBSCOUT_HEADER_ARCHIVE_SCHEDULE", "30m")
@@ -44,5 +46,42 @@ func TestHeaderArchiveScheduleSettings(t *testing.T) {
 	}
 	if _, err := locked.Patch(map[string]any{field: "off"}); !errors.Is(err, ErrLocked) {
 		t.Fatalf("expected environment override to stay locked, got %v", err)
+	}
+}
+
+func TestHeaderArchiveCalendarSettings(t *testing.T) {
+	editor := newTestEditor(t, "{}\n", Options{})
+	for key, value := range map[string]string{
+		"header_archive_schedule_time":     "25:00",
+		"header_archive_schedule_weekday":  "tues",
+		"header_archive_schedule_timezone": "Local",
+	} {
+		if _, err := editor.Patch(map[string]any{key: value}); err == nil {
+			t.Errorf("%s accepted invalid value %q", key, value)
+		}
+	}
+	values := map[string]any{
+		"header_archive_schedule":          "weekly",
+		"header_archive_schedule_time":     "01:45",
+		"header_archive_schedule_timezone": "America/Denver",
+		"header_archive_schedule_weekday":  "tuesday",
+	}
+	view, err := editor.Patch(values)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range values {
+		if field := view.Fields[key]; field.Pending != want || field.Value == want || !view.RestartRequired {
+			t.Errorf("pending %s = %+v, want %v", key, field, want)
+		}
+	}
+	restarted, err := Load(editor.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	schedule, err := restarted.ArchiveSchedule()
+	if err != nil || schedule.Cadence != "weekly" || schedule.Hour != 1 || schedule.Minute != 45 ||
+		schedule.Weekday != time.Tuesday || schedule.Location.String() != "America/Denver" {
+		t.Fatalf("weekly schedule = %+v, %v", schedule, err)
 	}
 }

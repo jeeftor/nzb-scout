@@ -37,6 +37,9 @@
       : undefined
   })
   const schedule = $derived(config?.fields.header_archive_schedule?.value)
+  const scheduleTime = $derived(config?.fields.header_archive_schedule_time?.value ?? '00:00')
+  const scheduleTimezone = $derived(config?.fields.header_archive_schedule_timezone?.value ?? 'UTC')
+  const scheduleWeekday = $derived(config?.fields.header_archive_schedule_weekday?.value ?? 'sunday')
   const autoIndex = $derived(config?.fields.header_index_auto_import?.value === true)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
   const archiveDatasets = $derived(inventory?.datasets
@@ -155,8 +158,10 @@
       <p class="error" role="status">{groupsError}</p>
     {:else if config && providers}
       {#if groups.length}
-        {#if schedule === '30m' || schedule === 'nightly'}
-          <p class="muted">Scheduled catch-up {schedule === 'nightly' ? 'runs nightly at midnight UTC' : 'runs every 30 minutes'} for groups with a saved batch and an available archive.</p>
+        {#if schedule === '30m'}
+          <p class="muted">Scheduled catch-up runs every 30 minutes for groups with a saved batch and an available archive.</p>
+        {:else if schedule === 'nightly' || schedule === 'weekly'}
+          <p class="muted">Scheduled catch-up runs {schedule === 'nightly' ? 'nightly' : `every ${String(scheduleWeekday).replace(/^./, (letter) => letter.toUpperCase())}`} at {scheduleTime} ({scheduleTimezone}) for groups with a saved batch and an available archive.</p>
         {/if}
         <DirectGroups
           id="header-groups"

@@ -66,6 +66,9 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             header_archive_schedule: { value: 'off', source: 'default', editable: true },
+            header_archive_schedule_time: { value: '00:00', source: 'default', editable: true },
+            header_archive_schedule_timezone: { value: 'UTC', source: 'default', editable: true },
+            header_archive_schedule_weekday: { value: 'sunday', source: 'default', editable: true },
             header_index_auto_import: { value: false, source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
@@ -620,17 +623,43 @@ test('Settings opts into automatic SQLite header imports after restart', async (
   expect(changes).toEqual([{ header_index_auto_import: true }]);
 });
 
-test('Settings saves the header archive schedule for restart', async ({ page }) => {
+test('Settings shows local time and saves the weekly header archive schedule for restart', async ({ page }) => {
   const { changes } = await mockAPI(page);
+  const now = new Date('2026-12-08T20:45:00Z');
+  await page.clock.setFixedTime(now);
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   const schedule = page.getByLabel('Header archive schedule', { exact: true });
+  const day = page.getByLabel('Run day', { exact: true });
+  const clock = page.getByLabel('Run time', { exact: true });
+  const zone = page.getByLabel('Time zone', { exact: true });
   await expect(schedule).toHaveValue('off');
-  await expect(schedule.getByRole('option', { name: 'Every 30 minutes' })).toBeAttached();
-  await schedule.selectOption({ label: 'Nightly at midnight UTC' });
+  await schedule.selectOption({ label: 'Every 30 minutes' });
+  await expect(clock).toHaveCount(0);
+  await schedule.selectOption({ label: 'Nightly' });
+  await expect(clock).toHaveValue('00:00');
+  await expect(zone).toHaveValue('UTC');
+  await expect(day).toHaveCount(0);
+  await schedule.selectOption({ label: 'Weekly' });
+  await day.selectOption({ label: 'Tuesday' });
+  await clock.fill('01:45');
+  const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await zone.fill(browserZone === 'UTC' ? 'America/Denver' : 'UTC');
+  await page.getByRole('button', { name: 'Use browser time zone' }).click();
+  await expect(zone).toHaveValue(browserZone);
+  await zone.fill('America/Denver');
+  const current = await page.evaluate((value) => new Intl.DateTimeFormat(undefined, {
+    timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).format(new Date(value)), now.toISOString());
+  await expect(page.getByText('Current time in this zone')).toContainText(current);
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
-  expect(changes).toEqual([{ header_archive_schedule: 'nightly' }]);
+  expect(changes).toEqual([{
+    header_archive_schedule: 'weekly',
+    header_archive_schedule_weekday: 'tuesday',
+    header_archive_schedule_time: '01:45',
+    header_archive_schedule_timezone: 'America/Denver',
+  }]);
 });
 
 test('Settings shows default groups under Direct search and preserves edits across sections and filters', async ({ page }, testInfo) => {
