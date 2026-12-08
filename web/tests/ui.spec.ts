@@ -257,6 +257,24 @@ test('a shared search link runs on open and requires confirmation before sending
   expect(sent).toEqual([]);
 });
 
+test('Search shows URL examples that can prefill the form on a phone', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/search');
+  await page.getByText('Search from a URL', { exact: true }).press('Enter');
+  const shortcuts = page.getByRole('complementary', { name: 'Search shortcuts' });
+  await expect(shortcuts.getByText('/search?header=EXAMPLE123', { exact: true })).toBeVisible();
+  const example = shortcuts.getByText(/^\/search\?header=.*&title=.*&password=/);
+  await expect(example).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const url = await example.textContent();
+  await page.goto(`${url}&auto=0`);
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Example Book');
+  await expect(page.getByLabel('Password', { exact: true })).toHaveValue('sample');
+  expect(searches).toEqual([]);
+});
+
 test('the server marker enables one-shot send from a same-origin search link', async ({ page }) => {
   const { sent, searches, oneShots } = await mockAPI(page);
   await page.route((url) => url.pathname === '/search', async (route) => {
