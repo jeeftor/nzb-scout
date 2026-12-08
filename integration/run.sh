@@ -49,6 +49,7 @@ check_new_rel = 0
 download_dir = /config/incomplete
 complete_dir = /config/complete
 enable_https = 0
+deobfuscate_final_filenames = 0
 [servers]
 [[primary]]
 host = 127.0.0.1
@@ -68,7 +69,7 @@ python3 integration/fixtures/nntp.py seed "$SCOUT_INTEGRATION_DIR/expected"
 python3 integration/fixtures/nntp.py serve --host 127.0.0.1 --port 11119 &
 nntp_pid=$!
 
-image=lscr.io/linuxserver/sabnzbd@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
+image=lscr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
 docker run --detach --name "$container" --network host \
   -e "PUID=$(id -u)" -e "PGID=$(id -g)" \
   -v "$SCOUT_INTEGRATION_DIR/sab:/config" "$image" >/dev/null

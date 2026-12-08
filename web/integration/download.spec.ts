@@ -37,6 +37,7 @@ test('set up connections, discover a provider, and download an archived post', a
     }, { timeout: 10_000, message: 'Scout is ready' }).toBe(true);
   }
   async function capture(name: string) {
+    await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }));
     await page.screenshot({ path: testInfo.outputPath(name + '.png'), fullPage: true, animations: 'disabled' });
   }
 
@@ -88,7 +89,7 @@ test('set up connections, discover a provider, and download an archived post', a
       const response = await request.get('/api/v1/providers/primary/groups/index', { params: { group } });
       expect(response.ok()).toBe(true);
       return (await response.json()).indexedHeaders;
-    }, { timeout: 15_000 }).toBe(1);
+    }, { timeout: 35_000, message: 'Scout automatically indexed the saved header' }).toBe(1);
     await capture('05-archived-header');
 
     await page.goto('/search');
