@@ -108,6 +108,7 @@
   let engines = $state<Engine[] | null>(null)
   let providers = $state<Provider[] | null>(null)
   let sabConfigured = $state<boolean>()
+  let headerArchiveAvailable = $state(false)
   let categories = $state<string[] | null>(null)
   let engineError = $state('')
   let providerError = $state('')
@@ -191,6 +192,7 @@
       const capabilities = await request<Capabilities>('/api/v1/capabilities', { signal })
       if (signal.aborted) return
       sabConfigured = capabilities.sabConfigured
+      headerArchiveAvailable = capabilities.headerArchiveAvailable === true
       if (sabConfigured) categories = await request<string[]>('/api/v1/sab/categories', { signal })
     } catch (error) {
       if (signal.aborted) return
@@ -397,6 +399,7 @@
           bind:entry={groupInput}
           provider={directProvider}
           providerProblem={groupProviderProblem}
+          archiveAvailable={headerArchiveAvailable}
           onChange={(groups) => edit(path, field, groups)}
         />
       {:else if field.set !== undefined}

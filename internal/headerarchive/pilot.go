@@ -1,0 +1,100 @@
+package headerarchive
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/nntp"
+)
+
+// Status describes the latest pilot run for a provider and group.
+type Status struct {
+	State string `json:"state"`
+	Progress
+	Error string `json:"error,omitempty"`
+}
+
+// Pilot manages one operator-initiated archive run at a time.
+type Pilot struct {
+	ctx    context.Context
+	root   string
+	logger *slog.Logger
+
+	mu              sync.Mutex
+	provider, group string
+	status          Status
+	cancel          context.CancelFunc
+}
+
+// NewPilot creates an idle pilot using the server lifetime for cancellation.
+func NewPilot(ctx context.Context, root string, logger *slog.Logger) *Pilot {
+	return &Pilot{ctx: ctx, root: root, logger: logger}
+}
+
+// Status returns the latest status for the selected dataset.
+func (p *Pilot) Status(provider, group string) Status {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.provider != provider || p.group != group {
+		return Status{State: "idle"}
+	}
+	return p.status
+}
+
+// Start begins a bounded run unless another archive run is active.
+func (p *Pilot) Start(name, group string, positions int, provider *nntp.Provider) (Status, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.cancel != nil {
+		return Status{}, false
+	}
+	ctx, cancel := context.WithTimeout(p.ctx, time.Hour)
+	p.provider, p.group = name, group
+	p.status = Status{State: "running"}
+	p.cancel = cancel
+	go p.run(ctx, name, group, positions, provider)
+	return p.status, true
+}
+
+func (p *Pilot) run(ctx context.Context, name, group string, positions int, provider *nntp.Provider) {
+	err := Run(ctx, p.root, name, group, positions, provider, func(progress Progress) {
+		p.mu.Lock()
+		p.status.Progress = progress
+		p.mu.Unlock()
+	})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	defer p.cancel()
+	p.cancel = nil
+	switch {
+	case err == nil:
+		p.status.State = "complete"
+	case errors.Is(ctx.Err(), context.Canceled):
+		p.status.State = "cancelled"
+	case errors.Is(err, ErrArchiveUnavailable):
+		p.status.State = "failed"
+		p.status.Error = "Check the archive mount, its marker file, and write permissions."
+	default:
+		p.status.State = "failed"
+		p.status.Error = "The header archive stopped. Check the provider connection and server logs. Run again to reuse completed ranges."
+	}
+	if err != nil && p.status.State == "failed" {
+		p.logger.Warn("Header archive pilot stopped", "provider", name, "group", group, "error", err)
+	}
+}
+
+// Cancel requests cancellation for the active run on the selected dataset.
+func (p *Pilot) Cancel(provider, group string) Status {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.provider != provider || p.group != group {
+		return Status{State: "idle"}
+	}
+	if p.cancel != nil {
+		p.cancel()
+	}
+	return p.status
+}

@@ -304,7 +304,7 @@ func lockReason(item field, source string, forSetup bool) string {
 		return "Manage credentials through the deployment environment or YAML."
 	case strings.HasSuffix(item.path, ".name"):
 		return "This name identifies the configuration entry."
-	case item.path == "data_dir" || item.path == "sabnzbd.url" || strings.HasPrefix(item.path, "server."):
+	case item.path == "data_dir" || item.path == "header_archive_dir" || item.path == "sabnzbd.url" || strings.HasPrefix(item.path, "server."):
 		return "Manage this setting through the deployment environment or YAML."
 	case strings.HasPrefix(item.path, "providers."):
 		_, key, _ := strings.Cut(strings.TrimPrefix(item.path, "providers."), ".")

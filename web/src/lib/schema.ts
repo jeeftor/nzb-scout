@@ -296,6 +296,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/archive": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Read the archive pilot status */
+        get: operations["groupArchiveStatus"];
+        put?: never;
+        /** Start a bounded archive pilot run */
+        post: operations["startGroupArchive"];
+        /** Request cancellation of the active archive pilot */
+        delete: operations["cancelGroupArchive"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -592,6 +615,7 @@ export interface components {
         Capabilities: {
             sabConfigured: boolean;
             checksAvailable: boolean;
+            headerArchiveAvailable?: boolean;
         };
         EngineInfo: {
             name: string;
@@ -638,6 +662,17 @@ export interface components {
             /** Format: date-time */
             newestObservedAt?: string;
             sampleIncomplete?: boolean;
+        };
+        GroupArchiveStatus: {
+            /** @enum {string} */
+            state: "idle" | "running" | "complete" | "cancelled" | "failed";
+            scannedPositions: number;
+            targetPositions: number;
+            fetchedHeaders: number;
+            reusedPositions: number;
+            /** Format: int64 */
+            storedBytes: number;
+            error?: string;
         };
         GroupHeaderSample: {
             /** Format: int64 */
@@ -775,6 +810,24 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["ErrorReply"];
+            };
+        };
+        /** @description Status of the bounded header archive pilot. */
+        GroupArchiveStatus: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GroupArchiveStatus"];
+            };
+        };
+        /** @description An archive pilot run is already active. */
+        ArchiveConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
             };
         };
         /** @description Invalid request body or parameters. */
@@ -1461,6 +1514,72 @@ export interface operations {
             502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
+        };
+    };
+    groupArchiveStatus: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startGroupArchive: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    positions: number;
+                };
+            };
+        };
+        responses: {
+            202: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ArchiveConflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    cancelGroupArchive: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getResult: {

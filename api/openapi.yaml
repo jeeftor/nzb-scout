@@ -500,6 +500,47 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers/{name}/groups/archive:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveStatus
+      summary: Read the archive pilot status
+      responses:
+        '200': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: startGroupArchive
+      summary: Start a bounded archive pilot run
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [positions]
+              properties:
+                positions: {type: integer, minimum: 1, maximum: 1000000}
+      responses:
+        '202': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ArchiveConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: cancelGroupArchive
+      summary: Request cancellation of the active archive pilot
+      responses:
+        '200': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -766,6 +807,16 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
+    GroupArchiveStatus:
+      description: Status of the bounded header archive pilot.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GroupArchiveStatus'}
+    ArchiveConflict:
+      description: An archive pilot run is already active.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
     InvalidRequest:
       description: Invalid request body or parameters.
       content:
@@ -902,6 +953,7 @@ components:
       properties:
         sabConfigured: {type: boolean}
         checksAvailable: {type: boolean}
+        headerArchiveAvailable: {type: boolean}
     EngineInfo:
       type: object
       required: [name, enabled, order]
@@ -946,6 +998,17 @@ components:
         oldestObservedAt: {type: string, format: date-time}
         newestObservedAt: {type: string, format: date-time}
         sampleIncomplete: {type: boolean}
+    GroupArchiveStatus:
+      type: object
+      required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes]
+      properties:
+        state: {type: string, enum: [idle, running, complete, cancelled, failed]}
+        scannedPositions: {type: integer, minimum: 0}
+        targetPositions: {type: integer, minimum: 0}
+        fetchedHeaders: {type: integer, minimum: 0}
+        reusedPositions: {type: integer, minimum: 0}
+        storedBytes: {type: integer, format: int64, minimum: 0}
+        error: {type: string}
     GroupHeaderSample:
       type: object
       additionalProperties: false

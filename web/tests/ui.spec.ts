@@ -570,6 +570,44 @@ test('Settings probes read-only groups with the pending provider', async ({ page
   await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
+test('Settings starts and cancels the opt-in archive for a configured group', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: {
+    sabConfigured: false, checksAvailable: false, headerArchiveAvailable: true,
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  const group = 'alt.binaries.mp3.abooks';
+  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0 };
+  let status = { ...base, state: 'idle' };
+  const starts: unknown[] = [];
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
+    const request = route.request();
+    expect(new URL(request.url()).searchParams.get('group')).toBe(group);
+    if (request.method() === 'POST') {
+      starts.push(request.postDataJSON());
+      status = { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000 };
+      return route.fulfill({ status: 202, json: status });
+    }
+    if (request.method() === 'DELETE') status = { ...status, state: 'cancelled' };
+    return route.fulfill({ json: status });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
+  const positions = page.getByRole('combobox', { name: 'Recent article positions to archive' });
+  await expect(positions).toHaveValue('10000');
+  await positions.selectOption('1000000');
+  await page.getByRole('button', { name: `Start archive for ${group}`, exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
+  expect(starts).toEqual([{ positions: 1000000 }]);
+  await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
+  await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
 test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [

@@ -11,11 +11,14 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
@@ -61,9 +64,17 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 			t.Error(err)
 		}
 	}()
+	archiveDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(archiveDir, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	handler := NewHandler(database, Options{
 		Logger: logger, Search: service, FirstHit: true, Providers: providers,
-		Config: &config.Config{Providers: []config.Provider{provider}},
+		Config: &config.Config{
+			Providers: []config.Provider{provider},
+			Engines:   []config.Engine{{Name: "directsearch", Groups: []string{"alt.binaries.fixture"}}},
+		},
+		HeaderArchive: headerarchive.NewPilot(t.Context(), archiveDir, logger),
 	})
 
 	providerPath := "/api/v1/providers/fixture/test"
@@ -145,6 +156,34 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("header sample returned %d: %s (%v)", sampling.Code, sampling.Body, err)
 	}
 	checkContract(t, http.MethodPost, samplePath, sampling)
+
+	archivePath := "/api/v1/providers/fixture/groups/archive?group=alt.binaries.fixture"
+	for iteration := range 2 {
+		response := requestAPI(handler, http.MethodPost, archivePath, `{"positions":10000}`)
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("archive start returned %d: %s", response.Code, response.Body)
+		}
+		checkContract(t, http.MethodPost, archivePath, response)
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			response := requestAPI(handler, http.MethodGet, archivePath, "")
+			var status headerarchive.Status
+			if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil || response.Code != http.StatusOK {
+				t.Fatalf("archive status returned %d: %s (%v)", response.Code, response.Body, err)
+			}
+			if status.State == "complete" {
+				if status.TargetPositions != 1 || status.FetchedHeaders != int64(1-iteration) || status.ReusedPositions != int64(iteration) {
+					t.Fatalf("archive run %d = %+v", iteration, status)
+				}
+				checkContract(t, http.MethodGet, archivePath, response)
+				break
+			}
+			if status.State != "running" || time.Now().After(deadline) {
+				t.Fatalf("archive did not complete: %+v", status)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
 
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)

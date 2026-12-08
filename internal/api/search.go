@@ -254,11 +254,13 @@ func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 
 func (h searchHandlers) capabilities(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, struct {
-		SABConfigured   bool `json:"sabConfigured"`
-		ChecksAvailable bool `json:"checksAvailable"`
+		SABConfigured          bool `json:"sabConfigured"`
+		ChecksAvailable        bool `json:"checksAvailable"`
+		HeaderArchiveAvailable bool `json:"headerArchiveAvailable,omitempty"`
 	}{
-		SABConfigured:   h.service.SABConfigured(),
-		ChecksAvailable: h.service.ValidateCheckProviders(nil) == nil,
+		SABConfigured:          h.service.SABConfigured(),
+		ChecksAvailable:        h.service.ValidateCheckProviders(nil) == nil,
+		HeaderArchiveAvailable: h.options.HeaderArchive != nil,
 	})
 }
 
