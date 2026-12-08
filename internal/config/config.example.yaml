@@ -36,7 +36,7 @@ engines:                        # list order within each search stage
   - { name: nzbking,      enabled: false, timeout: 30s }
   - { name: easynews,     enabled: true,  timeout: 30s }
   - { name: directsearch, enabled: true,  timeout: 10m,
-      provider: primary, hours_back: 12, hours_forward: 12,
+      provider: primary, groups: [alt.binaries.mp3.abooks], hours_back: 12, hours_forward: 12,
       step: 20000, connections: 20, first_group_only: false }
 
 search:

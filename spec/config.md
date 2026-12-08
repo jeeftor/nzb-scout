@@ -73,7 +73,7 @@ engines:                        # list order within each search stage
   - { name: nzbking,      enabled: false, timeout: 30s }
   - { name: easynews,     enabled: true,  timeout: 30s }
   - { name: directsearch, enabled: true,  timeout: 10m,
-      provider: primary, hours_back: 12, hours_forward: 12,
+      provider: primary, groups: [alt.binaries.mp3.abooks], hours_back: 12, hours_forward: 12,
       step: 20000, connections: 20, first_group_only: false }
 
 search:
@@ -96,6 +96,7 @@ history:
   - engines: `NZBSCOUT_ENGINES_<NAME>_<FIELD>`, e.g. `NZBSCOUT_ENGINES_NZBKING_ENABLED=true`.
   - Setting `NZBSCOUT_PROVIDERS_<NAME>_HOST` for a name not in the file creates that provider. Unset fields take the provider defaults (port 563, TLS on, 20 connections).
 - **String lists:** comma-separated, e.g. `NZBSCOUT_CHECK_PROVIDERS=primary,backup`.
+- **Direct search groups:** edit the Direct search engine's `groups` list or set `NZBSCOUT_ENGINES_DIRECTSEARCH_GROUPS` to a comma-separated list. Use up to 32 group names in priority order. The sole default is `alt.binaries.mp3.abooks`. An empty list means each direct search must specify its own groups.
 - **Secret files:** any variable plus `_FILE`, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`.
 - **Unknown variables:** an `NZBSCOUT_*` variable that matches no field is a validation error, which catches typos.
 

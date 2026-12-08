@@ -24,7 +24,7 @@ The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20a
 
 Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
 
-By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a group and post date. See [search orchestration](engines.md#orchestration).
+By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a post date and uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
 

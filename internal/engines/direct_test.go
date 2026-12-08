@@ -115,6 +115,51 @@ func TestDirectFirstGroupOnlyStopsAfterSupportedGroup(t *testing.T) {
 	}
 }
 
+func TestDirectSearchResolvesDefaultAndExplicitGroups(t *testing.T) {
+	const first, second, explicit = "alt.binaries.first", "alt.binaries.second", "alt.binaries.explicit"
+	for _, test := range []struct {
+		name     string
+		explicit []string
+		want     []string
+	}{
+		{name: "configured group order", want: []string{"GROUP " + first, "GROUP " + second}},
+		{name: "explicit groups replace defaults", explicit: []string{explicit}, want: []string{"GROUP " + explicit}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			provider, fixture := newDirectFixture(t, map[string][]nntp.Overview{first: {}, second: {}, explicit: {}})
+			settings := config.Engine{Groups: []string{first, second}, Step: 5, Connections: 1}
+			adapter := NewDirect(provider, settings, nzb.OpenCache(t.TempDir()))
+			query := domain.Query{Header: "target", Date: "2026-12-07", Groups: test.explicit}
+			if results, err := adapter.Search(t.Context(), query, nil); err != nil || len(results) != 0 {
+				t.Fatalf("search = %+v, %v", results, err)
+			}
+			var requests []string
+			for _, command := range fixture.commands() {
+				if strings.HasPrefix(command, "GROUP ") {
+					requests = append(requests, command)
+				}
+			}
+			if !slices.Equal(requests, test.want) {
+				t.Fatalf("group requests = %v, want %v", requests, test.want)
+			}
+		})
+	}
+}
+
+func TestDirectSearchRequiresDateAndAtLeastOneGroup(t *testing.T) {
+	settings := config.Engine{Groups: []string{"alt.binaries.fixture"}}
+	adapter := NewDirect(nil, settings, nzb.Cache{})
+	for _, date := range []string{"", "not-a-date"} {
+		if err := adapter.Validate(domain.Query{Header: "target", Date: date}); err == nil || !strings.Contains(err.Error(), "post date") {
+			t.Fatalf("validation with date %q = %v, want post date error", date, err)
+		}
+	}
+	adapter = NewDirect(nil, config.Engine{}, nzb.Cache{})
+	if err := adapter.Validate(domain.Query{Header: "target", Date: "2026-12-07"}); err == nil || !strings.Contains(err.Error(), "newsgroup") {
+		t.Fatalf("validation without explicit or default groups = %v, want newsgroup error", err)
+	}
+}
+
 func TestDirectSparseProbesAreBounded(t *testing.T) {
 	const group = "alt.binaries.sparse"
 	date := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)

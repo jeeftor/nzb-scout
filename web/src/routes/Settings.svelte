@@ -14,6 +14,7 @@
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
   type TestTarget = 'engines' | 'providers'
+  type Section = 'connections' | 'search' | 'advanced' | 'shortcuts'
 
   const { version }: { version: Version | null | undefined } = $props()
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
@@ -25,14 +26,33 @@
   const engineLabels: Record<string, string> = {
     easynews: 'Easynews', nzbindex: 'NZBIndex', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
   }
-  const groupLabels: Record<string, string> = {
-    search: 'Search', engines: 'Engines', providers: 'Providers', sabnzbd: 'SABnzbd', easynews: 'Easynews credentials',
-    log: 'Logging', check: 'Completeness checks', history: 'History', server: 'Server', data_dir: 'Storage',
-  }
+  const sections: { key: Section; label: string }[] = [
+    { key: 'connections', label: 'Connections' },
+    { key: 'search', label: 'Search & engines' },
+    { key: 'advanced', label: 'Advanced' },
+    { key: 'shortcuts', label: 'Shortcuts' },
+  ]
+  const configGroups: { key: string; label: string; section: Section }[] = [
+    { key: 'sabnzbd', label: 'SABnzbd', section: 'connections' },
+    { key: 'providers', label: 'Providers', section: 'connections' },
+    { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
+    { key: 'search', label: 'Search', section: 'search' },
+    { key: 'engines', label: 'Engines', section: 'search' },
+    { key: 'check', label: 'Completeness checks', section: 'search' },
+    { key: 'log', label: 'Logging', section: 'advanced' },
+    { key: 'history', label: 'History', section: 'advanced' },
+    { key: 'server', label: 'Server', section: 'advanced' },
+    { key: 'data_dir', label: 'Storage', section: 'advanced' },
+  ]
+  const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
+  const directGroupsPath = 'engines.directsearch.groups'
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
   let view = $state<ConfigView | null>(null)
+  let section = $state<Section>('connections')
+  let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
+  let groupInput = $state<string>()
   let configError = $state('')
   let saveStatus = $state('')
   let saving = $state(false)
@@ -50,14 +70,27 @@
   const groups = $derived.by(() => {
     const grouped = new Map<string, Array<[string, Field]>>()
     for (const [path, field] of Object.entries(view?.fields ?? {})) {
-      const name = path.split('.')[0]
+      const [name, item, key] = path.split('.')
+      if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
       const fields = grouped.get(name) ?? []
       fields.push([path, field])
       grouped.set(name, fields)
     }
-    return Object.entries(groupLabels).flatMap(([key, label]) => {
-      const fields = grouped.get(key)
-      return fields ? [{ key, label, fields }] : []
+    return configGroups.flatMap((group) => {
+      const fields = grouped.get(group.key)
+      return fields ? [{ ...group, fields }] : []
+    })
+  })
+  const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
+  const filtering = $derived(searchWords.length > 0)
+  const visibleGroups = $derived.by(() => {
+    if (!filtering) return groups.filter((group) => group.section === section)
+    return groups.flatMap((group) => {
+      const fields = group.fields.filter(([path, field]) => {
+        const terms = settingTerms(`${path} ${displayName(path)} ${group.label} ${field.envVar ?? ''} ${field.envFileVar ?? ''}`)
+        return searchWords.every((word) => terms.includes(word))
+      })
+      return fields.length ? [{ ...group, fields }] : []
     })
   })
   const appBase = $derived(shareBase(view?.fields['server.base_url']?.value, origin))
@@ -110,11 +143,16 @@
   }
 
   function displayName(path: string) {
+    if (path === directGroupsPath) return 'Search groups'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
     if (parts.length === 3) return `${engineLabels[parts[1]] ?? parts[1]} ${label}`
     return label.charAt(0).toUpperCase() + label.slice(1)
+  }
+
+  function settingTerms(value: string) {
+    return value.toLowerCase().replace(/[._-]/g, ' ')
   }
 
   function savedValue(field: Field) {
@@ -129,6 +167,16 @@
     saveStatus = ''
     if (JSON.stringify(value) === JSON.stringify(savedValue(field))) delete drafts[path]
     else drafts[path] = value
+  }
+
+  function splitList(value: string) {
+    return value.split(',').map((item) => item.trim()).filter(Boolean)
+  }
+
+  function discard() {
+    drafts = {}
+    groupInput = undefined
+    configError = ''
   }
 
   function buildPatch(values: Record<string, Value>) {
@@ -164,6 +212,7 @@
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildPatch(drafts)),
       })
       drafts = {}
+      groupInput = undefined
       saveStatus = view.restartRequired ? 'Changes saved. Restart nzb-scout to apply them.' : 'Changes saved.'
     } catch (error) {
       configError = error instanceof Error ? error.message : 'Could not save the configuration.'
@@ -234,15 +283,70 @@
   </div>
 {/snippet}
 
+{#snippet configurationField(path: string, field: Field)}
+  {@const fieldId = `config-${path}`}
+  {@const value = editValue(path, field)}
+  <div class="config-row">
+    <div class="field-label">
+      {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
+      {:else}<strong>{displayName(path)}</strong>{/if}
+      <div id={`${fieldId}-source`} class="field-source muted">
+        <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
+        {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
+        {#if field.reason}<p>{field.reason}</p>{/if}
+        {#if !field.editable || field.set === false}{@render settingLocation(path, field)}{/if}
+        {#if path === directGroupsPath && field.editable}<p>Separate groups with commas in priority order. Leave blank to choose groups for each direct search.</p>{/if}
+      </div>
+    </div>
+    <div class="field-control">
+      {#if field.set !== undefined}
+        <span>{field.set ? 'Set' : 'Empty'}</span>
+      {:else if field.editable}
+        {#if typeof field.value === 'boolean'}
+          <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
+        {:else if path === 'sabnzbd.priority'}
+          <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
+            {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
+          </select>
+        {:else if path === 'log.level' || path === 'log.format'}
+          <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each path === 'log.level' ? ['debug', 'info', 'warn', 'error'] : ['json', 'text'] as option (option)}<option value={option}>{option}</option>{/each}
+          </select>
+        {:else if typeof field.value === 'number'}
+          <input id={fieldId} type="number" step="any" required value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value === '' ? null : event.currentTarget.valueAsNumber)} />
+        {:else if path === directGroupsPath}
+          <input class="mono" id={fieldId} type="text" value={groupInput ?? (Array.isArray(value) ? value.join(', ') : '')} aria-describedby={`${fieldId}-source`} oninput={(event) => {
+            groupInput = event.currentTarget.value
+            edit(path, field, splitList(groupInput))
+          }} />
+        {:else if Array.isArray(field.value) || path === 'check.providers'}
+          <input id={fieldId} type="text" value={Array.isArray(value) ? value.join(', ') : ''} aria-describedby={`${fieldId}-source`} onblur={(event) => edit(path, field, splitList(event.currentTarget.value))} />
+        {:else}
+          <input id={fieldId} type="text" value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
+        {/if}
+      {:else}
+        <span class="mono field-readonly">{formatValue(field.value)}</span>
+      {/if}
+      {#if field.set === undefined && Object.hasOwn(field, 'pending')}
+        <p class="field-note">Active {formatValue(field.value)}. After restart {formatValue(field.pending)}.</p>
+      {/if}
+    </div>
+  </div>
+{/snippet}
+
 <svelte:head><title>Settings · nzb-scout</title></svelte:head>
 
-<header class="settings-heading"><h1>Settings</h1></header>
+<header class="settings-heading">
+  <h1>Settings</h1>
+  <label class="setting-search">Find a setting <input type="search" bind:value={settingSearch} /></label>
+</header>
+<nav class="settings-sections" aria-label="Settings sections">
+  {#each sections as item (item.key)}
+    <button type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
+  {/each}
+</nav>
 
-{#if view}
-  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
-{/if}
-
-<div class="service-grid">
+{#if !filtering && section === 'search'}
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
   <h2 id="settings-engines">Search engines</h2>
   {#if engines?.length}
@@ -275,7 +379,10 @@
     <p class="muted">{engineError || (engines ? 'No search engines are available.' : 'Loading search engines…')}</p>
   {/if}
 </section>
+{/if}
 
+<div hidden={filtering || section !== 'connections'}>
+<div class="service-grid">
 <section class="settings-panel" aria-labelledby="settings-providers">
   <h2 id="settings-providers">Providers</h2>
   {#if providers?.length}
@@ -322,7 +429,17 @@
       {/if}
     </dd>
     {#if categories}
-      <dt>Categories</dt><dd>{categories.length ? categories.join(', ') : 'No categories configured'}</dd>
+      <dt>Categories</dt>
+      <dd>
+        {#if categories.length}
+          <details class="categories">
+            <summary>{categories.length} {categories.length === 1 ? 'category' : 'categories'}</summary>
+            <p>{categories.join(', ')}</p>
+          </details>
+        {:else}
+          No categories configured
+        {/if}
+      </dd>
     {/if}
   </dl>
   {#if sabConfigured === false}
@@ -330,9 +447,14 @@
   {/if}
 </section>
 </div>
+{#if view}
+  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
+{/if}
+</div>
 
+{#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
-  <h2 id="settings-configuration">Configuration</h2>
+  <h2 id="settings-configuration">{filtering ? 'Matching settings' : 'Configuration'}</h2>
   {#if configError}<p role="alert" class="failed">{configError}</p>{/if}
   {#if view}
     {#if view.restartRequired}
@@ -340,59 +462,32 @@
     {/if}
     <form onsubmit={save}>
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
-        {#each groups as group (group.key)}
-          <details open={group.key === 'search'}>
-            <summary>{group.label}</summary>
-            {#each group.fields as [path, field] (path)}
-              {@const fieldId = `config-${path}`}
-              {@const value = editValue(path, field)}
-              <div class="config-row">
-                <div class="field-label">
-                  {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
-                  {:else}<strong>{displayName(path)}</strong>{/if}
-                  <div id={`${fieldId}-source`} class="field-source muted">
-                    <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
-                    {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
-                    {#if field.reason}<p>{field.reason}</p>{/if}
-                    {#if !field.editable || field.set === false}{@render settingLocation(path, field)}{/if}
-                  </div>
-                </div>
-                <div class="field-control">
-                  {#if field.set !== undefined}
-                    <span>{field.set ? 'Set' : 'Empty'}</span>
-                  {:else if field.editable}
-                    {#if typeof field.value === 'boolean'}
-                      <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
-                    {:else if path === 'sabnzbd.priority'}
-                      <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
-                        {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
-                      </select>
-                    {:else if path === 'log.level' || path === 'log.format'}
-                      <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
-                        {#each path === 'log.level' ? ['debug', 'info', 'warn', 'error'] : ['json', 'text'] as option (option)}<option value={option}>{option}</option>{/each}
-                      </select>
-                    {:else if typeof field.value === 'number'}
-                      <input id={fieldId} type="number" step="any" required value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value === '' ? null : event.currentTarget.valueAsNumber)} />
-                    {:else if Array.isArray(field.value) || path === 'check.providers'}
-                      <input id={fieldId} type="text" value={Array.isArray(value) ? value.join(', ') : ''} aria-describedby={`${fieldId}-source`} onblur={(event) => edit(path, field, event.currentTarget.value.split(',').map((item) => item.trim()).filter(Boolean))} />
-                    {:else}
-                      <input id={fieldId} type="text" value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
-                    {/if}
-                  {:else}
-                    <span class="mono field-readonly">{formatValue(field.value)}</span>
-                  {/if}
-                  {#if field.set === undefined && Object.hasOwn(field, 'pending')}
-                    <p class="field-note">Active {formatValue(field.value)}. After restart {formatValue(field.pending)}.</p>
-                  {/if}
-                </div>
-              </div>
-            {/each}
-          </details>
+        {#if filtering && !visibleGroups.length}
+          <p class="muted" role="status">No settings match your search.</p>
+        {/if}
+        {#each visibleGroups as group (group.key)}
+          {#if filtering}
+            <div class="matching-group">
+              <h3>{group.label}</h3>
+              {#each group.fields as [path, field] (path)}
+                {@render configurationField(path, field)}
+              {/each}
+            </div>
+          {:else}
+            <details open={group.key === 'search'}>
+              <summary>{group.label}</summary>
+              {#each group.fields as [path, field] (path)}
+                {@render configurationField(path, field)}
+              {/each}
+            </details>
+          {/if}
         {/each}
-        <div class="form-actions config-actions">
-          {#if Object.keys(drafts).length}<button type="button" class="button-ghost" onclick={() => { drafts = {}; configError = '' }}>Discard edits</button>{/if}
-          <button type="submit" class="button-action" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
-        </div>
+        {#if visibleGroups.length || Object.keys(drafts).length}
+          <div class="form-actions config-actions">
+            {#if Object.keys(drafts).length}<button type="button" class="button-ghost" onclick={discard}>Discard edits</button>{/if}
+            <button type="submit" class="button-action" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
+          </div>
+        {/if}
       </fieldset>
       {#if saveStatus}<p role="status" class="save-status">{saveStatus}</p>{/if}
     </form>
@@ -402,8 +497,9 @@
     <p class="muted" role="status">Loading configuration…</p>
   {/if}
 </section>
+{/if}
 
-{#if appBase}
+{#if !filtering && section === 'shortcuts' && appBase}
   <section class="settings-panel" aria-labelledby="settings-shortcuts">
     <h2 id="settings-shortcuts">Shortcuts</h2>
     <div class="shortcut-actions">
@@ -431,10 +527,15 @@
 {/if}
 
 <style>
-  .settings-heading h1 { margin: 0 0 20px; }
+  .settings-heading { display: grid; gap: .75rem 1.5rem; margin-block-end: 1rem; }
+  .settings-heading h1 { margin: 0; }
+  .setting-search { display: grid; gap: .375rem; }
+  .settings-sections { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-block-end: 1rem; }
+  .settings-sections button { min-block-size: 2.75rem; padding-inline: .5rem; }
+  .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); }
   .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .engine-panel, .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
   .settings-panel > h2 { margin-block-end: 14px; }
   .settings-panel > p:last-child { margin-block-end: 0; }
   .summary-list { list-style: none; margin: 0; padding: 0; }
@@ -447,12 +548,15 @@
   .connection-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 0; }
   .connection-info dd { margin: 0; overflow-wrap: anywhere; }
   .connection-info dt { color: var(--lichen); padding-block-start: 1px; }
+  .categories p { margin: .375rem .5rem; }
   fieldset { padding: 0; border: 0; min-inline-size: 0; margin: 0; }
   details { border-block-start: 1px solid var(--line); }
   details:last-of-type { border-block-end: 1px solid var(--line); }
   summary { min-block-size: 44px; padding: 10px 8px; align-content: center; border-radius: 8px; font-weight: 600; cursor: pointer; }
   summary:hover, details[open] summary { background: var(--surface-subtle); }
   summary::marker { color: var(--lichen); }
+  .matching-group + .matching-group { margin-block-start: 1.5rem; }
+  .matching-group h3 { margin-block: 0 .5rem; }
   .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
   .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
   .setting-location { line-height: 1.55; }
@@ -475,12 +579,12 @@
   .url-example input { min-width: 0; flex: 1; }
   .build-info { border-block-start: 1px solid var(--line); gap: 4px 12px; padding-block: 12px; font-size: var(--t-small); }
   @media (min-width: 820px) {
-    .settings-heading h1 { margin-block-end: 24px; }
-    .service-grid { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 20px; }
-    .engine-panel { grid-row: 1 / 3; }
+    .settings-heading { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); align-items: end; }
+    .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
     .config-row { grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
   }
   @media (max-width: 639px) {
+    .settings-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .provider-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .provider-row button { justify-self: start; }
     .connection-info .mono { font-size: var(--t-small); }

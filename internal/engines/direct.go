@@ -33,16 +33,26 @@ func NewDirect(provider *nntp.Provider, settings config.Engine, cache nzb.Cache)
 // Name returns the engine name exposed through the API.
 func (*Direct) Name() string { return "directsearch" }
 
-// Validate reports whether a query supplies a header, newsgroup, and post date.
+// Validate reports whether a query supplies a header and date and has a newsgroup to scan.
 func (d *Direct) Validate(query domain.Query) error {
-	if len(query.Groups) == 0 || query.Date == "" {
-		return errors.New("direct search needs a newsgroup and post date")
+	if query.Date == "" {
+		return errors.New("direct search needs a post date")
+	}
+	if len(d.groups(query.Groups)) == 0 {
+		return errors.New("direct search needs a newsgroup")
 	}
 	if strings.TrimSpace(query.Header) == "" {
 		return errors.New("direct search needs a header")
 	}
 	_, _, err := d.window(query.Date)
 	return err
+}
+
+func (d *Direct) groups(requested []string) []string {
+	if len(requested) != 0 {
+		return requested
+	}
+	return d.settings.Groups
 }
 
 // Test verifies that the configured provider accepts a connection.
@@ -57,7 +67,7 @@ func (d *Direct) Search(ctx context.Context, query domain.Query, progress func(i
 		return nil, errors.New("direct search requires positive batch and connection limits")
 	}
 	windowStart, windowEnd, _ := d.window(query.Date)
-	ranges, total, err := d.plan(ctx, query.Groups, windowStart, windowEnd)
+	ranges, total, err := d.plan(ctx, d.groups(query.Groups), windowStart, windowEnd)
 	if err != nil {
 		return nil, err
 	}

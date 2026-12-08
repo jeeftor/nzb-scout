@@ -484,7 +484,9 @@ export interface components {
             title?: string;
             /** @description Optional archive password. */
             password?: string;
+            /** @description Explicit groups override the configured defaults for Direct search. */
             groups?: string[];
+            /** @description A post date is required for Direct search. */
             date?: string;
             engines?: string[];
             firstHit?: boolean;

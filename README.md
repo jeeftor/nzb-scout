@@ -8,7 +8,7 @@ A self-hosted app for finding Usenet posts by **header**, checking article avail
 
 ## Features
 
-- **Search engines.** Search NZBIndex and BinSearch, then Easynews or a direct NNTP scan with a newsgroup and post date. NZBKing is configurable and starts disabled. [Search engines](spec/engines.md)
+- **Search engines.** Search NZBIndex and BinSearch, then Easynews or a direct NNTP scan with a post date and your configured search groups. NZBKing is configurable and starts disabled. [Search engines](spec/engines.md)
 - **Live results and history.** See which engines ran, reopen past jobs, and run sample or full article checks against your NNTP providers. Clear finished searches from History when you no longer need their records.
 - **NZB export and SABnzbd.** Download an NZB with an optional password in the filename, or send it to SABnzbd with a category and priority. Follow its download status from nzb-scout. [SABnzbd integration](spec/sabnzbd.md)
 - **Browser links and userscript.** Open `/search?header=XYZ`, paste an NZBLNK, or start a search from a release you thanked on abook.link. Add `&auto=0` to a browser search URL to review the form before searching.
@@ -22,7 +22,7 @@ A self-hosted app for finding Usenet posts by **header**, checking article avail
 | Web UI and public indexer search | Docker on Linux amd64 or arm64, or Docker Desktop with Linux containers |
 | Send to SABnzbd | A SABnzbd instance reachable from the container and its full API key |
 | Search with Easynews | An Easynews account |
-| Direct search and article checks | An NNTP provider and credentials. Direct search also needs a newsgroup and post date. |
+| Direct search and article checks | An NNTP provider and credentials. Direct search also needs a post date. The default group is `alt.binaries.mp3.abooks`. |
 | Search from abook.link | An abook.link account with access to the release, a userscript manager, and a browser that can reach nzb-scout |
 
 The web UI and API have no built-in sign-in. Keep nzb-scout on loopback or a trusted LAN. For access beyond that network, use an authenticating HTTPS reverse proxy for both the UI and API, and keep the container port private. [Security model](spec/security.md)
@@ -73,11 +73,11 @@ Install a userscript manager and choose **Install abook.link script** on the **U
 
 ## Search from a URL
 
-Open `/search?header=XYZ` on your nzb-scout server. Add `&title=Example%20Book` for a title and `&auto=0` to review the fields before searching. For JSON results, use the API. [URL parameters and API reference](spec/api.md)
+Open `/search?header=EXAMPLE%20POST&title=Example%20Book` on your nzb-scout server. Use `%20` for a space and `%2B` for a literal plus sign. Add `&auto=0` to review the fields before searching. For JSON results, use the API. [URL parameters and API reference](spec/api.md)
 
 ```sh
 curl --get 'http://127.0.0.1:8080/api/v1/search' \
-  --data-urlencode 'header=XYZ' \
+  --data-urlencode 'header=EXAMPLE POST' \
   --data-urlencode 'title=Example Book'
 ```
 

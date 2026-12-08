@@ -108,6 +108,7 @@ type Engine struct {
 	Enabled        bool          `yaml:"enabled"`
 	Timeout        time.Duration `yaml:"timeout"`
 	Provider       string        `yaml:"provider,omitempty"`
+	Groups         []string      `yaml:"groups"`
 	HoursBack      int           `yaml:"hours_back,omitempty"`
 	HoursForward   int           `yaml:"hours_forward,omitempty"`
 	Step           int           `yaml:"step,omitempty"`

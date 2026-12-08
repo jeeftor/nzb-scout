@@ -31,6 +31,7 @@
   let password = $state('')
   let groups = $state<string[]>([])
   let groupDraft = $state('')
+  let defaultGroups = $state<string[]>()
   let date = $state('')
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
@@ -84,6 +85,8 @@
     request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
+      const configured = config.fields['engines.directsearch.groups']?.value
+      if (Array.isArray(configured)) defaultGroups = configured.filter((group): group is string => typeof group === 'string')
     }).catch(() => {})
     const activeServices = request<Capabilities>('/api/v1/capabilities', { signal: lifetime.signal })
       .then((available) => { capabilities = available; return available })
@@ -611,7 +614,14 @@
         <summary>More options</summary>
         <div class="query-fields">
           <div>
-            <label>Newsgroups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" /></label>
+            <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
+            {#if defaultGroups}
+              <p id="search-group-defaults" class="muted query-note">
+                {#if defaultGroups.length}Direct search uses {defaultGroups.join(', ')} by default.
+                {:else}Choose groups for each direct search.
+                {/if}
+              </p>
+            {/if}
             {#if groups.length}
               <ul class="group-list">
                 {#each groups as group}
@@ -620,7 +630,10 @@
               </ul>
             {/if}
           </div>
-          <label>Post date <input type="date" value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} /></label>
+          <div>
+            <label>Post date <input type="date" value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
+            <p id="direct-search-date" class="muted query-note">Required for direct search.</p>
+          </div>
         </div>
         {#if engines.length}
           <fieldset>
@@ -660,8 +673,9 @@
         <p>Open a URL on this server to start a search. Only the header is required.</p>
         <div class="url-examples">
           <code>/search?header=EXAMPLE123</code>
-          <code>/search?header=EXAMPLE123&amp;title=Example%20Book&amp;password=sample</code>
+          <code>/search?header=EXAMPLE%20POST&amp;title=Example%20Book&amp;password=sample</code>
         </div>
+        <p>Use <code>%20</code> for a space and <code>%2B</code> for a literal plus sign.</p>
         <p>Add <code>&amp;auto=0</code> to prefill the form and review it before searching.</p>
       </details>
     </aside>
@@ -844,6 +858,7 @@
   .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
   .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
+  .query-note { margin: .375rem 0 0; font-size: var(--t-small); overflow-wrap: anywhere; }
   .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .query-options[open] { padding-block-end: .5rem; }
   .query-options[open] .query-fields { margin-block: .25rem .75rem; }

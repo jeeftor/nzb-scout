@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.4.0/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.0/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.4.0
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.5.0
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.4.0/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.0/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -49,7 +49,7 @@ chmod 0444 secrets/setup_key
 docker compose -f compose.yaml -f compose.setup.yaml up -d
 ```
 
-Open **Settings → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#how-do-i-connect-from-a-container-to-a-service-on-the-host)
+Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#how-do-i-connect-from-a-container-to-a-service-on-the-host)
 
 Use the same `-f` arguments when updating or restarting this deployment. For a deployment that already uses the [environment-managed Compose example](../compose.example.yaml), keep your current Compose file and mounted credentials when updating.
 
@@ -70,13 +70,15 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 ## Search and send
 
-1. Open **Search**, enter a known header, and optionally add a title and archive password. You can also paste an NZBLNK or open `/search?header=EXAMPLE&auto=0` to review the inputs before searching.
+1. Open **Search**, enter a known header, and optionally add a title and archive password. You can also paste an NZBLNK or open `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching. In a URL, use `%20` for a space and `%2B` for a literal plus sign.
 2. Select **Search**. The engine table shows which indexers ran and which found results. To compare all enabled engines, clear **Stop at first hit** under **More options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
 **Download NZB** saves the descriptor for manual import. **Include password in filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
-**Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Configuration**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
+**Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
+
+**Direct search** scans the groups you enter under **More options → Search groups** around the supplied post date. Leave the field blank to use the configured list, which starts with `alt.binaries.mp3.abooks`. To change the list, enter `Search groups` in **Settings → Find a setting**. Add groups separated by commas in the order you want them searched. Save the changes and restart.
 
 ## Install the abook.link userscript
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -109,6 +110,8 @@ func applyMapping(node *yaml.Node, value reflect.Value, path string, sources map
 			applyNamedList(child, target, fieldPath, sources, problems)
 		case child.Tag == "!!null":
 			*problems = append(*problems, fmt.Errorf("line %d, column %d: %q cannot be null", child.Line, child.Column, fieldPath))
+		case fieldPath == "engines.directsearch.groups" && !isStringSequence(child):
+			*problems = append(*problems, fmt.Errorf("line %d, column %d: expected a list of strings for %q", child.Line, child.Column, fieldPath))
 		default:
 			if err := child.Decode(target.Addr().Interface()); err != nil {
 				// YAML's type errors can include the supplied scalar.
@@ -118,6 +121,15 @@ func applyMapping(node *yaml.Node, value reflect.Value, path string, sources map
 			sources[fieldPath] = "file"
 		}
 	}
+}
+
+func isStringSequence(node *yaml.Node) bool {
+	if node.Kind == yaml.AliasNode && node.Alias != nil {
+		node = node.Alias
+	}
+	return node.Kind == yaml.SequenceNode && !slices.ContainsFunc(node.Content, func(item *yaml.Node) bool {
+		return item.ShortTag() != "!!str"
+	})
 }
 
 func applyNamedList(node *yaml.Node, value reflect.Value, path string, sources map[string]string, problems *[]error) {
