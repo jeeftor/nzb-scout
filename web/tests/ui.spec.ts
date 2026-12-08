@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.5.0-fixture';
+const fixtureVersion = '0.5.0';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -94,8 +94,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
       test('navigation and accessibility across the job flow', async ({ page }, testInfo) => {
         await mockAPI(page);
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
-        const buildVersion = page.getByText(fixtureVersion, { exact: true });
-        const headerVersion = page.getByRole('banner').getByText(fixtureVersion, { exact: true });
+        const buildVersion = page.getByText(`Version ${fixtureVersion}`, { exact: true });
+        const headerVersion = page.getByRole('banner').getByText(`Version ${fixtureVersion}`, { exact: true });
         for (const screen of ['Search', 'History', 'Settings', 'User Script']) {
           if (screen === 'Search') {
             await page.goto('/search');
@@ -140,6 +140,15 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
             await expect(send).toBeFocused();
           }
         }
+      });
+
+      test('the development build shows its short commit in the app bar', async ({ page }) => {
+        await page.route('**/version', (route) => route.fulfill({
+          json: { version: 'dev', commit: 'abc123456789abcd', buildDate: createdAt },
+        }));
+        await page.goto('/user-script');
+        await expect(page.getByRole('banner').getByText('Dev build abc123456789', { exact: true })).toBeVisible();
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
       });
     });
   }
