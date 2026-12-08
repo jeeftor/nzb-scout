@@ -1,13 +1,24 @@
 package api
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 )
+
+func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
+	pilot := h.options.HeaderArchive
+	writeJSON(w, http.StatusOK, struct {
+		Enabled bool `json:"enabled"`
+		Running bool `json:"running"`
+	}{Enabled: pilot != nil, Running: pilot != nil && pilot.Running()})
+}
 
 func (h searchHandlers) headerInventory(w http.ResponseWriter, r *http.Request) {
 	result := headerarchive.Inventory{State: "disabled", Datasets: []headerarchive.DatasetInventory{}}
@@ -23,6 +34,42 @@ func (h searchHandlers) headerInventory(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, result)
 }
 
+func (h searchHandlers) savedArchiveGroup(group string) bool {
+	return group != "" && slices.ContainsFunc(h.options.Config.Engines, func(engine config.Engine) bool {
+		return engine.Name == "directsearch" && slices.Contains(engine.Groups, group)
+	})
+}
+
+func (h searchHandlers) groupArchiveTimeline(w http.ResponseWriter, r *http.Request) {
+	pilot := h.options.HeaderArchive
+	if pilot == nil {
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "archive_disabled", Message: "Set NZBSCOUT_HEADER_ARCHIVE_DIR to enable the header archive pilot."})
+		return
+	}
+	name, group := r.PathValue("name"), r.URL.Query().Get("group")
+	if !h.savedArchiveGroup(group) {
+		h.failure(w, invalidQuery("Choose a saved Direct search group."))
+		return
+	}
+	if _, exists := h.options.Providers[name]; !exists {
+		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "not_found", Message: "The NNTP provider was not found."})
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	timeline, err := pilot.Timeline(ctx, name, group)
+	if err != nil {
+		h.logger.DebugContext(ctx, "Archive timeline unavailable", "provider", name, "group", group, "error", err)
+		message := "Could not read the dates from the saved header batches. Check the archive and server logs."
+		if errors.Is(err, headerarchive.ErrArchiveUnavailable) {
+			message = "Check the archive mount and marker file."
+		}
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "archive_dates_unavailable", Message: message})
+		return
+	}
+	writeJSON(w, http.StatusOK, timeline)
+}
+
 func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 	pilot := h.options.HeaderArchive
 	if pilot == nil {
@@ -30,10 +77,7 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name, group := r.PathValue("name"), r.URL.Query().Get("group")
-	configured := slices.ContainsFunc(h.options.Config.Engines, func(engine config.Engine) bool {
-		return engine.Name == "directsearch" && slices.Contains(engine.Groups, group)
-	})
-	if !configured || group == "" {
+	if !h.savedArchiveGroup(group) {
 		h.failure(w, invalidQuery("Choose a saved Direct search group."))
 		return
 	}

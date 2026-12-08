@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
   import SearchSweep from '../components/SearchSweep.svelte'
@@ -739,7 +740,7 @@
 
   {#if error || job?.error || job?.send?.error}
     <div class="search-error" role="alert">
-      {error || job?.error?.message || job?.send?.error?.message}
+      <EnvironmentText text={error || job?.error?.message || job?.send?.error?.message || ''} />
       {#if error}<button type="button" class="button-ghost" onclick={() => { error = '' }}>Dismiss</button>{/if}
     </div>
   {/if}
@@ -845,7 +846,7 @@
                             {/each}
                           </ul>
                         {/if}
-                        {#if checkErrors[result.id]}<p class="check-failed" role="alert">{checkErrors[result.id]}</p>{/if}
+                        {#if checkErrors[result.id]}<p class="check-failed" role="alert"><EnvironmentText text={checkErrors[result.id]} /></p>{/if}
                         {#if checksAvailable}
                           <div>
                             <button type="button" class="button-ghost" onclick={() => runCheck(result.id, false)} disabled={running}>Check sample</button>

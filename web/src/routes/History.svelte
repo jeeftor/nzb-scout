@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -193,7 +194,7 @@
   <h2 id="clear-history-heading">Clear history</h2>
   <p id="clear-history-description">This permanently deletes all finished searches across all filters. Old job links will stop working. Downloads already queued in SABnzbd will stay there.</p>
   <form onsubmit={clearHistory}>
-    {#if clearError}<p class="clear-history-error" role="alert">{clearError}</p>{/if}
+    {#if clearError}<p class="clear-history-error" role="alert"><EnvironmentText text={clearError} /></p>{/if}
     <div class="clear-history-actions">
       <button type="button" class="button-ghost" onclick={() => clearDialog.close()} disabled={clearing}>Cancel</button>
       <button type="submit" class="clear-history-confirm" disabled={clearing}>{clearing ? 'Clearing…' : 'Clear history'}</button>
@@ -203,7 +204,7 @@
 
 {#if failure}
   <div class="history-error" role="alert">
-    <p>{failure}</p>
+    <p><EnvironmentText text={failure} /></p>
     <button type="button" class="button-ghost" onclick={() => loadPage(retryCursor)}>Try again</button>
   </div>
 {/if}

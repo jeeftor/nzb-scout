@@ -296,6 +296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/header-archive/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report whether the archive pilot is enabled and running */
+        get: operations["headerArchiveActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/header-archive": {
         parameters: {
             query?: never;
@@ -305,6 +322,27 @@ export interface paths {
         };
         /** Read mount health, disk space and saved range counts */
         get: operations["headerArchiveInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/archive/dates": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Read the UTC dates from saved chunks for this group */
+        get: operations["groupArchiveTimeline"];
         put?: never;
         post?: never;
         delete?: never;
@@ -695,9 +733,24 @@ export interface components {
                 storedBytes: number;
             }[];
         };
+        GroupArchiveTimeline: {
+            /** Format: date-time */
+            earliestObservedAt?: string;
+            /** Format: date-time */
+            newestObservedAt?: string;
+            indexedChunks: number;
+            totalChunks: number;
+            months: {
+                month: string;
+                /** Format: int64 */
+                headerCount: number;
+            }[];
+        };
         GroupArchiveStatus: {
             /** @enum {string} */
             state: "idle" | "running" | "complete" | "cancelled" | "failed";
+            /** Format: int64 */
+            elapsedMs: number;
             scannedPositions: number;
             targetPositions: number;
             fetchedHeaders: number;
@@ -1548,6 +1601,29 @@ export interface operations {
             default: components["responses"]["UnexpectedError"];
         };
     };
+    headerArchiveActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In-memory archive activity for the main navigation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                        running: boolean;
+                    };
+                };
+            };
+        };
+    };
     headerArchiveInventory: {
         parameters: {
             query?: never;
@@ -1566,6 +1642,33 @@ export interface operations {
                     "application/json": components["schemas"]["HeaderArchiveInventory"];
                 };
             };
+        };
+    };
+    groupArchiveTimeline: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved-date timeline and scan progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupArchiveTimeline"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
         };
     };
     groupArchiveStatus: {

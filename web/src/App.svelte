@@ -11,6 +11,7 @@
 
   type Theme = 'light' | 'dark';
   type Version = paths['/version']['get']['responses'][200]['content']['application/json'];
+  type ArchiveActivity = paths['/api/v1/header-archive/activity']['get']['responses'][200]['content']['application/json'];
   const url = new URL(window.location.href);
   const tabs = [
     { path: '/search', label: 'Search' },
@@ -36,6 +37,7 @@
   let preference = $state<Theme | undefined>(savedTheme());
   let systemTheme = $state<Theme>(system.matches ? 'light' : 'dark');
   let version = $state<Version | null>();
+  let archiveRunning = $state(false);
   const theme = $derived(preference ?? systemTheme);
 
   $effect(() => {
@@ -47,10 +49,26 @@
     const signal = pending.signal;
     void request<Version>('/version', { signal }).then((info) => { version = info; })
       .catch(() => { if (!signal.aborted) version = null; });
+    let archiveTimer: ReturnType<typeof setTimeout>;
+    let archiveEnabled = false;
+    async function readArchiveActivity() {
+      try {
+        const activity = await request<ArchiveActivity>('/api/v1/header-archive/activity', { signal });
+        if (signal.aborted) return;
+        archiveRunning = activity.running;
+        archiveEnabled = activity.enabled;
+      } catch {
+        if (!signal.aborted) archiveRunning = false;
+      } finally {
+        if (!signal.aborted && archiveEnabled) archiveTimer = setTimeout(readArchiveActivity, 5000);
+      }
+    }
+    void readArchiveActivity();
     const update = (event: MediaQueryListEvent) => { systemTheme = event.matches ? 'light' : 'dark'; };
     system.addEventListener('change', update);
     return () => {
       pending.abort();
+      clearTimeout(archiveTimer);
       system.removeEventListener('change', update);
     };
   });
@@ -83,9 +101,16 @@
     </a>
     <nav class="app-nav" aria-label="Main navigation">
       {#each tabs as { path, label } (path)}
-        <a href={path} aria-current={page === path ? 'page' : undefined}>{label}</a>
+        <a href={path} aria-current={page === path ? 'page' : undefined}
+          aria-describedby={path === '/headers' && archiveRunning ? 'archive-active' : undefined}>
+          {label}
+          {#if path === '/headers' && archiveRunning}
+            <span class="archive-dot" title="Archiving headers" aria-hidden="true"></span>
+          {/if}
+        </a>
       {/each}
     </nav>
+    <span id="archive-active" class="archive-announcement" role="status">{archiveRunning ? 'Archiving headers' : ''}</span>
     <button class="theme-toggle" type="button" onclick={toggleTheme}>
       {theme === 'dark' ? 'Light theme' : 'Dark theme'}
     </button>
@@ -108,6 +133,24 @@
 
 <style>
   .app-brand { min-inline-size: 0; }
+  .app-nav a { position: relative; }
+  .archive-dot {
+    position: absolute;
+    inset-block-start: .25rem;
+    inset-inline-end: .25rem;
+    inline-size: .375rem;
+    block-size: .375rem;
+    border-radius: 50%;
+    background: var(--sodium-text);
+  }
+  .archive-announcement {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
   .app-brand-icon :global(svg) { display: block; }
   .brand-copy { display: grid; min-inline-size: 0; gap: .1875rem; line-height: 1.1; }
   .brand-version { color: var(--bone); font-size: .75rem; font-weight: 650; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }

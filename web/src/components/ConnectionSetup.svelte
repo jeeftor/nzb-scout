@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EnvironmentText from './EnvironmentText.svelte'
   import { onDestroy, tick } from 'svelte'
   import { request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -224,7 +225,7 @@
 </script>
 
 {#snippet outcome(section: Notice['section'])}
-  {#if notice?.section === section}<p class="setup-notice" class:failed={notice.error} role={notice.error ? 'alert' : 'status'}>{notice.text}</p>{/if}
+  {#if notice?.section === section}<p class="setup-notice" class:failed={notice.error} role={notice.error ? 'alert' : 'status'}><EnvironmentText text={notice.text} /></p>{/if}
 {/snippet}
 
 {#snippet setupField(prefix: string, input: Input, draft: Draft)}
@@ -257,8 +258,8 @@
       {#if field && (!field.editable || field.set === false)}
         <div class="setup-location">
           <div>YAML {#if prefix.startsWith('providers.')}<code>providers</code> entry named <code>{prefix.slice(10)}</code>, key <code>{input.key}</code>{:else}<code>{prefix}.{input.key}</code>{/if}</div>
-          {#if field.envVar}<div>Environment <code>{field.envVar}</code></div>{/if}
-          {#if field.envFileVar}<div>Secret file <code>{field.envFileVar}</code></div>{/if}
+          {#if field.envVar}<div>Environment <code class="env-var">{field.envVar}</code></div>{/if}
+          {#if field.envFileVar}<div>Secret file <code class="env-var">{field.envFileVar}</code></div>{/if}
         </div>
       {/if}
     </div>
@@ -276,8 +277,8 @@
       <summary>Configure a setup key</summary>
       <p>Set a setup key in your deployment, then restart nzb-scout.</p>
       <ul>
-        <li><code>NZBSCOUT_SERVER_SETUP_KEY</code> holds the key.</li>
-        <li><code>NZBSCOUT_SERVER_SETUP_KEY_FILE</code> points to a mounted secret file.</li>
+        <li><code class="env-var">NZBSCOUT_SERVER_SETUP_KEY</code> holds the key.</li>
+        <li><code class="env-var">NZBSCOUT_SERVER_SETUP_KEY_FILE</code> points to a mounted secret file.</li>
       </ul>
       <p><a href="https://github.com/jeeftor/nzb-scout/blob/master/docs/user-guide.md#connect-optional-services" target="_blank" rel="noreferrer">Open the connection setup guide</a></p>
     </details>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EnvironmentText from './EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { post, request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -135,7 +136,7 @@
     </div>
 
     <div class="drawer-footer">
-      {#if error}<p class="search-error" role="alert">{error}</p>{/if}
+      {#if error}<p class="search-error" role="alert"><EnvironmentText text={error} /></p>{/if}
       <div class="drawer-actions">
         <button type="submit" class="button-primary" disabled={sending}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
         <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>

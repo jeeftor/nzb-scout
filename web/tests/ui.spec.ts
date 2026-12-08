@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.9.0';
+const fixtureVersion = '0.9.1';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -39,6 +39,8 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
     const path = new URL(request.url()).pathname;
     switch (path) {
       case '/api/v1/capabilities': return route.fulfill({ json: capabilities });
+      case '/api/v1/header-archive/activity': return route.fulfill({ json: { enabled: false, running: false } });
+      case '/api/v1/header-archive': return route.fulfill({ json: { state: 'disabled', datasets: [] } });
       case '/api/v1/engines': return route.fulfill({ json: [
         { name: 'nzbindex', enabled: true, order: 1, healthy: true, p50Ms: 810 },
         { name: 'easynews', enabled: false, order: 2, disabledReason: 'Missing account credentials' },
@@ -105,7 +107,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         const buildVersion = page.getByText(`Version ${fixtureVersion}`, { exact: true });
         const headerVersion = page.getByRole('banner').getByText(`Version ${fixtureVersion}`, { exact: true });
-        for (const screen of ['Search', 'History', 'Settings', 'User Script']) {
+        for (const screen of ['Search', 'History', 'Headers', 'Settings', 'User Script']) {
           if (screen === 'Search') {
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
@@ -130,6 +132,12 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(history.getByRole('link', { name: 'Example Audiobook', exact: true })).toHaveAttribute('href', `/jobs/${jobId}`);
               await expect(history.getByText('EXAMPLE123', { exact: true })).toBeVisible();
             }
+            if (screen === 'Headers') {
+              const envVar = page.getByText('NZBSCOUT_HEADER_ARCHIVE_DIR', { exact: true });
+              const tab = navigation.getByRole('link', { name: 'Headers', exact: true });
+              await expect(envVar).toHaveClass(/\benv-var\b/);
+              await expect(envVar).toHaveCSS('color', await tab.evaluate((element) => getComputedStyle(element).color));
+            }
             if (screen === 'Settings') {
               const buildInfo = page.locator('footer');
               await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
@@ -141,6 +149,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(deploymentKey).toBeHidden();
               await instructions.press('Enter');
               await expect(deploymentKey).toBeVisible();
+              await expect(deploymentKey).toHaveClass(/\benv-var\b/);
               await instructions.press('Enter');
               await expect(deploymentKey).toBeHidden();
               const config = page.getByRole('region', { name: 'Configuration', exact: true });
@@ -572,15 +581,21 @@ test('Settings probes read-only groups with the pending provider', async ({ page
 
 test('Headers shows archive storage and starts and cancels the opt-in archive for a configured group', async ({ page }) => {
   await mockAPI(page);
+  let cancelled = false;
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
     state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
-    datasets: [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 64000 }],
+    datasets: [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: cancelled ? 96000 : 64000 }],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
   ] }));
   const group = 'alt.binaries.mp3.abooks';
-  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0 };
+  let timelineRequests = 0;
+  await page.route('**/api/v1/providers/primary/groups/archive/dates?*', (route) => route.fulfill({ json: {
+    earliestObservedAt: '2026-03-01T00:00:00Z', newestObservedAt: '2026-03-12T00:00:00Z',
+    months: [{ month: '2026-03', headerCount: 1234 }], indexedChunks: Math.min(2, ++timelineRequests), totalChunks: 2,
+  } }));
+  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0 };
   let status = { ...base, state: 'idle' };
   const starts: unknown[] = [];
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
@@ -588,10 +603,13 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
     expect(new URL(request.url()).searchParams.get('group')).toBe(group);
     if (request.method() === 'POST') {
       starts.push(request.postDataJSON());
-      status = { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000 };
+      status = { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, reusedPositions: 10000, elapsedMs: 22500 };
       return route.fulfill({ status: 202, json: status });
     }
-    if (request.method() === 'DELETE') status = { ...status, state: 'cancelled' };
+    if (request.method() === 'DELETE') {
+      cancelled = true;
+      status = { ...status, state: 'cancelled', elapsedMs: 62000 };
+    }
     return route.fulfill({ json: status });
   });
   await page.setViewportSize({ width: 320, height: 844 });
@@ -610,9 +628,25 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await page.getByRole('button', { name: `Start archive for ${group}`, exact: true }).click();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   expect(starts).toEqual([{ positions: 1000000 }]);
+  await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
+  await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
+  await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Load saved dates', exact: true }).press('Enter');
+  const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
+  await expect(month).toBeVisible();
+  await expect.poll(() => timelineRequests).toBe(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('Headers navigation announces an active archive from another page', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({ json: { enabled: true, running: true } }));
+  await page.goto('/history');
+  const tab = page.getByRole('link', { name: 'Headers', exact: true });
+  await expect(tab).toHaveAccessibleDescription('Archiving headers');
+  await expect(tab.getByTitle('Archiving headers')).toBeVisible();
 });
 
 test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {

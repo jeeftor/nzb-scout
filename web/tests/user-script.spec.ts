@@ -38,6 +38,9 @@ test('userscript waits for manual thanks and starts one search on click', async 
     engines: {},
   };
   const writes: { path: string; body: unknown }[] = [];
+  await context.route(`${origin}/api/v1/header-archive/activity`, (route) => route.fulfill({
+    json: { enabled: false, running: false },
+  }));
   await context.route(`${origin}/version`, (route) => route.fulfill({
     json: { version: '0.5.0-fixture', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
   }));
