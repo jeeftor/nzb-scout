@@ -55,6 +55,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
+            'engines.directsearch.hours_back': { value: 12, source: 'default', editable: true },
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
@@ -359,7 +360,19 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   await expect(groups).toHaveValue('alt.binaries.mp3.abooks');
   await expect(page.getByLabel('Direct search provider', { exact: true })).toHaveValue('primary');
+  const windowInfo = page.getByRole('button', { name: 'About Direct search hours back', exact: true });
+  const groupInfo = page.getByRole('button', { name: 'About Search groups', exact: true });
+  await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
+  await groupInfo.press('Enter');
+  await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByText('Default newsgroups for Direct search. You can override them on the Search page.')).toBeVisible();
+  await windowInfo.click();
+  await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByText('How many hours to scan before the post date or time you enter.')).toBeVisible();
+  await checkAccessibility(page);
   await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
+  await windowInfo.press('Space');
+  await expect(windowInfo).toHaveAttribute('aria-expanded', 'false');
   await groups.fill('alt.binaries.mp3.abooks, alt.binaries.fixture');
   await finder.fill('search groups');
   await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');

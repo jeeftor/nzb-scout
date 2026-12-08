@@ -48,6 +48,36 @@
   ]
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
+  const settingHelp: Record<string, string | undefined> = {
+    'search.concurrency': 'Maximum number of engines that can run at once in the same search stage.',
+    'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
+    'engines.enabled': 'Make this engine available for new searches.',
+    'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
+    [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
+    'engines.directsearch.provider': 'Name of the NNTP provider to scan. Use a provider listed under Connections.',
+    'engines.directsearch.hours_back': 'How many hours to scan before the post date or time you enter.',
+    'engines.directsearch.hours_forward': 'How many hours to scan after the post time. With a date alone, count forward from the end of that day.',
+    'engines.directsearch.step': 'Maximum number of article headers requested in one scan batch.',
+    'engines.directsearch.connections': 'Maximum parallel connections for one Direct search, within the provider’s connection limit.',
+    'engines.directsearch.first_group_only': 'Search only the first group your provider carries, even if it contains no match.',
+    'check.sample_pct': 'Percentage of articles to sample in addition to the PAR2 index articles.',
+    'check.sample_min': 'Minimum number of articles to sample in addition to the PAR2 index articles, when available.',
+    'check.providers': 'Provider names to check article availability against. Separate names with commas.',
+    'providers.port': 'NNTP port supplied by your provider. Encrypted NNTP commonly uses port 563.',
+    'providers.tls': 'Encrypt and verify the connection to this NNTP server.',
+    'providers.connections': 'The connection limit shared by searches, article checks, and connection tests for this provider.',
+    'sabnzbd.category': 'Category used when you choose Default in Send to SABnzbd. Leave this setting blank to use SABnzbd’s default.',
+    'sabnzbd.priority': 'Queue priority used when you choose Default in Send to SABnzbd.',
+    'sabnzbd.timeout': 'Time allowed for a SABnzbd request. Use a duration such as 15s.',
+    'history.retention': 'How long to keep finished searches and their cached NZBs. For example, 2160h is 90 days.',
+    'log.level': 'Minimum severity to log. Debug includes more detail than Info.',
+    'log.format': 'Write structured JSON logs or plain text for reading in a terminal.',
+    'server.listen': 'Address and port the nzb-scout server listens on.',
+    'server.base_url': 'The address you open in the browser. Used for share links, the userscript, and origin checks.',
+    'server.setup_key': 'Key that authorizes changing connections through Settings.',
+    'server.trusted_user_headers': 'Reverse proxy headers checked to identify who started a search.',
+    'data_dir': 'Location of the search history database and NZB cache.',
+  }
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
   let view = $state<ConfigView | null>(null)
@@ -55,6 +85,7 @@
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
   let groupInput = $state<string>()
+  let expandedHelp = $state('')
   let configError = $state('')
   let saveStatus = $state('')
   let saving = $state(false)
@@ -290,10 +321,24 @@
 {#snippet configurationField(path: string, field: Field)}
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
+  {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
   <div class="config-row">
     <div class="field-label">
-      {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
-      {:else}<strong>{displayName(path)}</strong>{/if}
+      <div class="field-title">
+        {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
+        {:else}<strong>{displayName(path)}</strong>{/if}
+        {#if help}
+          <button
+            type="button"
+            class="setting-help"
+            aria-label={`About ${displayName(path)}`}
+            aria-expanded={expandedHelp === path}
+            aria-controls={`${fieldId}-help`}
+            onclick={() => { expandedHelp = expandedHelp === path ? '' : path }}
+          >ⓘ</button>
+        {/if}
+      </div>
+      {#if help}<p id={`${fieldId}-help`} class="setting-help-copy muted" hidden={expandedHelp !== path}>{help}</p>{/if}
       <div id={`${fieldId}-source`} class="field-source muted">
         <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
         {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
@@ -565,6 +610,10 @@
   .matching-group h3 { margin-block: 0 .5rem; }
   .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
   .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
+  .field-title { display: flex; align-items: center; gap: .375rem; }
+  .setting-help { flex: none; inline-size: 2rem; min-block-size: 2rem; padding: 0; font-size: 1.15rem; color: var(--lichen); }
+  .setting-help[aria-expanded='true'] { border-color: var(--action); background: var(--surface-subtle); }
+  .setting-help-copy { margin: .375rem 0 0; font-size: var(--t-small); }
   .setting-location { line-height: 1.55; }
   .setting-location code { overflow-wrap: anywhere; }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }

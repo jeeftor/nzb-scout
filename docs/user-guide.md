@@ -80,6 +80,8 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. Add groups separated by commas in the order you want them searched. Save the changes and restart nzb-scout.
 
+Select the **ⓘ** beside a setting to see what it controls and how to enter its value.
+
 On the Search page, open **Direct search groups and post date** and enter the post date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
 ## Install the abook.link userscript

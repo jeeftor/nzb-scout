@@ -198,6 +198,8 @@ Search results use **Download NZB** as the primary action until SABnzbd is confi
 Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
 Under **Settings → Direct search**, show **Search groups** first as a comma-separated list. In the search form, show the active defaults beside the per-search **Search groups** input and post date.
+
+Settings puts a labeled information button beside options that need explanation. It opens help below the label on click, tap or keyboard activation. Help describes the setting's effect and includes units or an example where useful. Open one explanation at a time and keep the configuration inputs and their edit state in place.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy
