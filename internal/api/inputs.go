@@ -16,13 +16,14 @@ import (
 )
 
 type queryInput struct {
-	Header   string   `json:"header"`
-	Title    string   `json:"title"`
-	Password string   `json:"password"`
-	Groups   []string `json:"groups"`
-	Date     string   `json:"date"`
-	Engines  []string `json:"engines"`
-	FirstHit *bool    `json:"firstHit"`
+	Header      string   `json:"header"`
+	Title       string   `json:"title"`
+	Password    string   `json:"password"`
+	Groups      []string `json:"groups"`
+	Date        string   `json:"date"`
+	Engines     []string `json:"engines"`
+	FirstHit    *bool    `json:"firstHit"`
+	LimitGroups bool     `json:"limitGroups"`
 }
 
 type sendInput struct {
@@ -87,6 +88,10 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 			return domain.Query{}, nil, false, 0, invalidQuery("Set first_hit to true or false.")
 		}
 		input.FirstHit = &value
+	}
+	input.LimitGroups, err = flag(values, "limit_groups")
+	if err != nil {
+		return domain.Query{}, nil, false, 0, err
 	}
 	query, err := input.query(defaultFirstHit)
 	if err != nil {
@@ -194,7 +199,7 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	}
 	return domain.Query{
 		Header: input.Header, Title: input.Title, Password: input.Password, Groups: groups,
-		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit,
+		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups,
 	}, nil
 }
 

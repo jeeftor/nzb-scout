@@ -65,6 +65,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		return err
 	}
 	var adapters []search.Registration
+	var directGroups []string
 	userAgent := "nzb-scout/" + version
 	providers := make(map[string]*nntp.Provider, len(cfg.Providers))
 	directProviders := make(map[string]*nntp.Provider, len(cfg.Providers))
@@ -77,6 +78,9 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		directProviders[strings.ToLower(provider.Name)] = connection
 	}
 	for _, item := range cfg.Engines {
+		if item.Name == "directsearch" {
+			directGroups = item.Groups
+		}
 		if !item.Enabled || item.DisabledReason != "" {
 			continue
 		}
@@ -98,7 +102,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	jobs := search.New(database, adapters, downloader, search.Options{
 		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
 		Limit: cfg.Search.Concurrency, Logger: logger,
-		Check: cfg.Check, CheckProviders: providers,
+		Check: cfg.Check, CheckProviders: providers, DefaultGroups: directGroups,
 	})
 
 	listener, err := net.Listen("tcp", cfg.Server.Listen)

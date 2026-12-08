@@ -872,6 +872,7 @@ test('Search points to Settings when no Direct search group is configured', asyn
   const groups = page.getByRole('group', { name: 'Search groups', exact: true });
   await expect(groups.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   await expect(groups.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Limit indexers to search groups' })).toBeDisabled();
   await expect(groups.getByRole('textbox')).toHaveCount(0);
 });
 
@@ -898,6 +899,47 @@ test('Search preserves linked and saved group overrides until you return to Sett
   await expect(groups.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
   await expect(imported).toHaveCount(0);
   await expect(page).not.toHaveURL(/group=/);
+});
+
+test('Search keeps a strict group limit in edited and repeated searches', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const group = 'alt.binaries.mp3.abooks';
+  const limitedJob: Job = { ...job, query: { ...job.query, groups: [group], limitGroups: true } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: limitedJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(limitedJob)}\n\n`,
+  }));
+  await page.route(/\/api\/v1\/history(?:\?|$)/, (route) => route.fulfill({
+    json: { items: [{ job: limitedJob, sends: [] }] },
+  }));
+
+  await page.goto('/search');
+  await page.getByText('Direct search options', { exact: true }).click();
+  const limit = page.getByRole('checkbox', { name: 'Limit indexers to search groups' });
+  await expect(limit).not.toBeChecked();
+  await expect(limit).toHaveAccessibleDescription(/NZBIndex and BinSearch.*Easynews and NZBKing are skipped/);
+  await limit.check();
+  await expect(page).toHaveURL(/limit_groups=1/);
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText(`Limited to ${group}`)).toBeVisible();
+  expect(searches).toEqual([expect.objectContaining({ limitGroups: true, groups: [] })]);
+
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Direct search options', { exact: true }).click();
+  await expect(limit).toBeChecked();
+  await expect(page).toHaveURL(/limit_groups=1/);
+
+  await page.goto('/history');
+  const repeat = page.getByRole('link', { name: 'Search again', exact: true });
+  await expect(repeat).toHaveAttribute('href', /limit_groups=1/);
+  await repeat.click();
+  await expect.poll(() => searches.length).toBe(2);
+  expect(searches[1]).toMatchObject({ limitGroups: true, groups: [group] });
+  await page.goto('/search?header=EXAMPLE123&limit_groups=0&limit_groups=1');
+  await expect(page.getByText('Set limit_groups to 0 or 1.')).toBeVisible();
+  expect(searches).toHaveLength(2);
 });
 
 test('direct search displays the fraction of headers scanned', async ({ page }) => {

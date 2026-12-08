@@ -640,12 +640,14 @@ export interface components {
             title?: string;
             /** @description Optional archive password. */
             password?: string;
-            /** @description Explicit groups override the configured defaults for Direct search. */
+            /** @description Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch. */
             groups?: string[];
             /** @description A post date is required for Direct search. */
             date?: string;
             engines?: string[];
             firstHit?: boolean;
+            /** @description Limit supported engines to explicit groups or configured defaults. */
+            limitGroups?: boolean;
         };
         Query: {
             header: string;
@@ -654,6 +656,8 @@ export interface components {
             date?: string;
             engines?: string[];
             firstHit: boolean;
+            /** @description Limit supported engines to explicit groups or configured defaults. */
+            limitGroups?: boolean;
         };
         Result: {
             id: string;
@@ -1090,6 +1094,8 @@ export interface operations {
                 /** @description Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP. */
                 engines?: string[];
                 first_hit?: boolean;
+                /** @description Limit supported engines to explicit groups or configured defaults. */
+                limit_groups?: 0 | 1;
                 send?: 0 | 1;
                 /** @description SABnzbd category override. */
                 cat?: string;

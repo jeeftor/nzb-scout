@@ -27,6 +27,8 @@ func (e *EngineFailure) Error() string {
 		return "The search engine response exceeded the size limit."
 	case "nzb_invalid":
 		return "The downloaded data could not be read as a usable NZB."
+	case "nzb_wrong_group":
+		return "The NZB contains files outside the selected newsgroups."
 	case "nzb_storage":
 		return "The NZB could not be read or saved in local storage."
 	case "nzb_fetch_failed":

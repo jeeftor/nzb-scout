@@ -17,13 +17,15 @@ type Engine interface {
 ## Adapters
 | Engine | Search | NZB | Notes |
 |---|---|---|---|
-| `easynews` | `GET https://members.easynews.com/2.0/search/solr-search/?fly=2&pby=1000&pno=1&sS=0&st=adv&safeO=0&sb=1&s1=dtime&s1d=-&s2=nsubject&s2d=%2B&s3=nrfile&s3d=%2B&gps=<header>` with Basic auth | multipart `POST /2.0/api/dl-nzb`: `autoNZB=1`, plus per item a key `<i>&sig=<sig>` with value `<id>\|b64(name):b64(ext)` | Keep only items that share the first non-empty set ID (`data[].19`). Fields: `0` id, `7` poster, `10` name, `11` ext. Ported from nzb-monkey-go `easynews.go`. |
-| `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. |
-| `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | Result and empty-page layouts are covered by fixture tests. |
+| `easynews` | `GET https://members.easynews.com/2.0/search/solr-search/?fly=2&pby=1000&pno=1&sS=0&st=adv&safeO=0&sb=1&s1=dtime&s1d=-&s2=nsubject&s2d=%2B&s3=nrfile&s3d=%2B&gps=<header>` with Basic auth | multipart `POST /2.0/api/dl-nzb`: `autoNZB=1`, plus per item a key `<i>&sig=<sig>` with value `<id>\|b64(name):b64(ext)` | Keep only items that share the first non-empty set ID (`data[].19`). Fields: `0` id, `7` poster, `10` name, `11` ext, `ts` optional Unix posting seconds. A missing or invalid timestamp leaves the age unknown. Ported from nzb-monkey-go `easynews.go`. |
+| `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. Explicit groups use repeated `groups` parameters. |
+| `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | Strict group filtering uses repeated `group` parameters. |
 | `nzbking` | `GET https://www.nzbking.com/?q=<header>`, HTML parsed with goquery | `GET https://www.nzbking.com/nzb:<id>/` | Disabled by default. |
 | `directsearch` | Probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires a post date. Uses explicit groups when supplied or configured groups otherwise. Uses the provider named in config. Reports progress. |
 
 BinSearch may show an empty results table containing only its column headers. Treat that page as a successful search with no matches. Keep reporting an unrecognized page when the expected result structure is missing or candidate rows cannot be parsed.
+
+With strict group filtering, use explicitly requested groups or the configured Direct search defaults. Save the resolved groups with the job. Run NZBIndex, BinSearch, and eligible Direct search. Mark Easynews and NZBKing skipped because their group filters are unverified. Keep only candidates that report at least one selected group. Before export or SABnzbd handoff, require each file in the NZB to list at least one selected group. A crossposted file can list other groups as well.
 
 Engines with missing credentials report `disabled`, and the UI says why (see ui.md).
 

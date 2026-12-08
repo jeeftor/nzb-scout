@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -23,6 +24,9 @@ const (
 	namespace      = "http://www.newzbin.com/DTD/2003/nzb"
 	namespaceHTTPS = "https://www.newzbin.com/DTD/2003/nzb"
 )
+
+// ErrGroupMismatch means an NZB file declares none of the required groups.
+var ErrGroupMismatch = errors.New("NZB file is outside the selected newsgroups")
 
 var par2Volume = regexp.MustCompile(`\.vol[0-9]+[+-][0-9]+\.par2$`)
 
@@ -66,9 +70,10 @@ type Normalized struct {
 	Password   string
 }
 
-// Normalize produces a usable NZB and applies the job's title and optional archive password.
-func Normalize(raw []byte, title, password string) (Normalized, error) {
-	doc, err := parse(raw)
+// Normalize produces a usable NZB with the job's title and optional password.
+// If groups are supplied, each file must list at least one of those groups.
+func Normalize(raw []byte, title, password string, groups ...string) (Normalized, error) {
+	doc, err := parse(raw, groups...)
 	if err != nil {
 		return Normalized{}, err
 	}
@@ -142,16 +147,16 @@ func Normalize(raw []byte, title, password string) (Normalized, error) {
 	}, nil
 }
 
-// Password returns the first nonempty archive password in an NZB's metadata.
-func Password(data []byte) (string, error) {
-	doc, err := parse(data)
+// Password returns the first archive password and checks any required groups.
+func Password(data []byte, groups ...string) (string, error) {
+	doc, err := parse(data, groups...)
 	if err != nil {
 		return "", err
 	}
 	return doc.password(), nil
 }
 
-func parse(data []byte) (*document, error) {
+func parse(data []byte, groups ...string) (*document, error) {
 	if len(data) > MaxSize {
 		return nil, errors.New("NZB exceeds the size limit")
 	}
@@ -195,6 +200,9 @@ func parse(data []byte) (*document, error) {
 	for _, entry := range doc.Files {
 		if len(entry.Segments) == 0 {
 			return nil, errors.New("NZB file has no article segments")
+		}
+		if len(groups) > 0 && !slices.ContainsFunc(entry.Groups, func(group string) bool { return slices.Contains(groups, strings.TrimSpace(group)) }) {
+			return nil, ErrGroupMismatch
 		}
 	}
 	return &doc, nil
