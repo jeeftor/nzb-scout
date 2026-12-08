@@ -22,9 +22,10 @@ type Status struct {
 
 // Pilot manages one archive run at a time.
 type Pilot struct {
-	ctx    context.Context
-	root   string
-	logger *slog.Logger
+	ctx          context.Context
+	root         string
+	logger       *slog.Logger
+	onChunkSaved func(indexDataset, bounds)
 
 	mu              sync.Mutex
 	provider, group string
@@ -79,6 +80,9 @@ func (p *Pilot) start(name, group string, options RunOptions, provider *nntp.Pro
 }
 
 func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions, provider *nntp.Provider) {
+	if p.onChunkSaved != nil {
+		options.onChunkSaved = func(batch bounds) { p.onChunkSaved(indexDataset{name, group}, batch) }
+	}
 	err := Run(ctx, p.root, name, group, options, provider, func(progress Progress) {
 		p.mu.Lock()
 		p.status.Progress = progress

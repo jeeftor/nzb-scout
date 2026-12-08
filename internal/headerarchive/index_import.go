@@ -34,6 +34,12 @@ func indexChunkStamp(info fs.FileInfo) chunkStamp {
 
 // Import commits completed archive chunks independently and skips saved ranges.
 func (i *ArchiveIndex) Import(ctx context.Context, provider, group string, onProgress func(IndexStats)) error {
+	return i.importBatches(ctx, provider, group, nil, onProgress)
+}
+
+// A nil selection reconciles the entire ledger. Live selections are disjoint
+// ranges already checked by the archive writer, and inspect only those files.
+func (i *ArchiveIndex) importBatches(ctx context.Context, provider, group string, selection []bounds, onProgress func(IndexStats)) error {
 	if err := validateIndexDataset(provider, group); err != nil {
 		return err
 	}
@@ -58,10 +64,16 @@ func (i *ArchiveIndex) Import(ctx context.Context, provider, group string, onPro
 	var chunks []indexChunk
 	if dataset != nil {
 		defer dataset.Close()
-		chunks, err = listIndexChunks(ctx, dataset)
+		if selection == nil {
+			chunks, err = listIndexChunks(ctx, dataset)
+		} else {
+			chunks, err = readPublishedChunks(ctx, dataset, selection)
+		}
 		if err != nil {
 			return err
 		}
+	} else if selection != nil {
+		return fmt.Errorf("%w: published archive group disappeared", ErrIndexDiverged)
 	}
 	db, err := i.open(ctx, len(chunks) > 0)
 	if err != nil {
@@ -78,7 +90,7 @@ func (i *ArchiveIndex) Import(ctx context.Context, provider, group string, onPro
 	if err != nil {
 		return err
 	}
-	missing, err := pendingIndexChunks(chunks, indexed)
+	missing, err := pendingIndexChunks(chunks, indexed, selection == nil)
 	if err != nil {
 		return err
 	}
@@ -106,6 +118,28 @@ func (i *ArchiveIndex) Import(ctx context.Context, provider, group string, onPro
 		}
 	}
 	return nil
+}
+
+func readPublishedChunks(ctx context.Context, dataset *os.Root, selection []bounds) ([]indexChunk, error) {
+	chunks := make([]indexChunk, 0, len(selection))
+	for _, batch := range selection {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		name := chunkName(batch)
+		info, err := dataset.Lstat(name)
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil, fmt.Errorf("%w: published chunk %s disappeared", ErrIndexDiverged, name)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("inspect archive chunk %s: %w", name, err)
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("archive chunk %s is not a regular file", name)
+		}
+		chunks = append(chunks, indexChunk{name: name, bounds: batch, info: info})
+	}
+	return chunks, nil
 }
 
 func listIndexChunks(ctx context.Context, dataset *os.Root) ([]indexChunk, error) {
@@ -165,7 +199,7 @@ SELECT filename, size, modified_ns FROM indexed_chunks WHERE provider = ? AND ne
 	return indexed, nil
 }
 
-func pendingIndexChunks(chunks []indexChunk, indexed map[string]chunkStamp) ([]indexChunk, error) {
+func pendingIndexChunks(chunks []indexChunk, indexed map[string]chunkStamp, reconcile bool) ([]indexChunk, error) {
 	var pending []indexChunk
 	for _, chunk := range chunks {
 		stamp, exists := indexed[chunk.name]
@@ -178,7 +212,7 @@ func pendingIndexChunks(chunks []indexChunk, indexed map[string]chunkStamp) ([]i
 		}
 		delete(indexed, chunk.name)
 	}
-	if len(indexed) > 0 {
+	if reconcile && len(indexed) > 0 {
 		return nil, fmt.Errorf("%w: %d indexed chunks are missing", ErrIndexDiverged, len(indexed))
 	}
 	return pending, nil

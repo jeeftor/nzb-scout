@@ -6,6 +6,7 @@ server:
 
 data_dir: /data
 header_archive_schedule: "off" # off|30m|nightly (midnight UTC)
+header_index_auto_import: false # opt in to local SQLite storage
 
 log:
   level: info                   # debug|info|warn|error

@@ -35,6 +35,7 @@
       : undefined
   })
   const schedule = $derived(config?.fields.header_archive_schedule?.value)
+  const autoIndex = $derived(config?.fields.header_index_auto_import?.value === true)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
   const archivedGroups = $derived(inventory?.datasets
     .filter((dataset) => dataset.provider === provider?.name && dataset.chunkCount > 0)
@@ -153,6 +154,7 @@
           archiveAvailable={!inventoryError && inventory?.state === 'ready'}
           {archivedGroups}
           indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
+          {autoIndex}
           onArchiveFinished={() => { void refresh() }}
           onChange={() => {}}
         />

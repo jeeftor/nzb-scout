@@ -48,6 +48,7 @@ type Config struct {
 	DataDir               string     `yaml:"data_dir"`
 	HeaderArchiveDir      string     `yaml:"header_archive_dir"`
 	HeaderArchiveSchedule string     `yaml:"header_archive_schedule"`
+	HeaderIndexAutoImport bool       `yaml:"header_index_auto_import"`
 	Log                   Log        `yaml:"log"`
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
 	Easynews              Easynews   `yaml:"easynews"`

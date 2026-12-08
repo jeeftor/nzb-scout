@@ -1138,6 +1138,7 @@ components:
         walBytes: {type: integer, format: int64, minimum: 0}
         elapsedMs: {type: integer, format: int64, minimum: 0}
         error: {type: string}
+        automaticPaused: {type: boolean, description: Automatic imports paused after a failure. Successful manual import resumes them.}
     GroupIndexMatches:
       type: object
       required: [matches, hasMore, durationMs]

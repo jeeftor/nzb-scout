@@ -115,6 +115,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
 		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 	}
+	startAutomaticHeaderIndex(cfg, archive, index, logger)
 	startArchiveSchedule(cfg, archive, providers, logger)
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
@@ -144,6 +145,27 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		serverErr = errors.Join(serverErr, fmt.Errorf("shut down HTTP server: %w", errors.Join(err, server.Close())))
 	}
 	return errors.Join(serverErr, <-jobShutdown)
+}
+
+func startAutomaticHeaderIndex(cfg *config.Config, archive *headerarchive.Pilot, index *headerarchive.IndexPilot, logger *slog.Logger) {
+	if !cfg.HeaderIndexAutoImport {
+		return
+	}
+	if index == nil {
+		logger.Warn("Automatic SQLite header import needs an archive directory")
+		return
+	}
+	for _, engine := range cfg.Engines {
+		if engine.Name == "directsearch" && len(engine.Groups) > 0 {
+			var providers []string
+			for _, provider := range cfg.Providers {
+				providers = append(providers, provider.Name)
+			}
+			index.EnableAutomaticImport(archive, providers, engine.Groups)
+			return
+		}
+	}
+	logger.Warn("Automatic SQLite header import needs saved Direct search groups")
 }
 
 func startArchiveSchedule(cfg *config.Config, archive *headerarchive.Pilot, providers map[string]*nntp.Provider, logger *slog.Logger) {

@@ -102,7 +102,11 @@ Open **History** to filter past searches by title or header, see which engines f
 
 ### Keep the archive current
 
-Save at least one batch for each group you want to keep current. In **Settings → Direct search → Header archive schedule**, choose **Every 30 minutes** or **Nightly at midnight UTC**, then restart nzb-scout. The first pass starts at the next scheduled time. It waits for an active archive run and then checks the groups in the order you saved them. Each run saves up to one million new positions from oldest to newest. If you cancel or restart, the next pass continues from the latest batch. Use **Import saved headers** when you want to update SQLite.
+Save at least one batch for each group you want to keep current. In **Settings → Direct search → Header archive schedule**, choose **Every 30 minutes** or **Nightly at midnight UTC**, then restart nzb-scout. The first pass starts at the next scheduled time. It waits for an active archive run and then checks the groups in the order you saved them. Each run saves up to one million new positions from oldest to newest. If you cancel or restart, the next pass continues from the latest batch. Use **Import saved headers** when you want to update SQLite, or enable automatic imports.
+
+### Import saved headers automatically
+
+Enable **Automatically import saved headers** in **Settings → Direct search**, then restart nzb-scout. You can also set `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=true`. The option is off by default because the local SQLite database can use tens of GB. On startup the app imports batches already on disk, then follows new batches during archive runs. **Import saved headers** is still available for an immediate full check or to resume an automatic import after you resolve an error.
 
 ### Move an existing header archive
 

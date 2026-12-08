@@ -65,6 +65,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             header_archive_schedule: { value: 'off', source: 'default', editable: true },
+            header_index_auto_import: { value: false, source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
@@ -477,6 +478,18 @@ test('settings lock environment fields and save file edits for restart', async (
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+});
+
+test('Settings opts into automatic SQLite header imports after restart', async ({ page }) => {
+  const { changes } = await mockAPI(page);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  const toggle = page.getByRole('checkbox', { name: 'Automatically import saved headers', exact: true });
+  await expect(toggle).not.toBeChecked();
+  await toggle.check();
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
+  expect(changes).toEqual([{ header_index_auto_import: true }]);
 });
 
 test('Settings saves the header archive schedule for restart', async ({ page }) => {

@@ -13,7 +13,7 @@
     reading?: boolean
   }
 
-  let { provider, group }: { provider: string; group: string } = $props()
+  let { provider, group, automatic = false }: { provider: string; group: string; automatic?: boolean } = $props()
 
   const number = new Intl.NumberFormat()
   const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
@@ -59,8 +59,9 @@
 
   function schedulePoll(current: Session) {
     clearTimeout(current.poll)
-    if (!current.signal.aborted && !document.hidden && status?.state === 'running') {
-      current.poll = setTimeout(() => { void readStatus(current) }, 1000)
+    const running = status?.state === 'running'
+    if (!current.signal.aborted && !document.hidden && (running || automatic)) {
+      current.poll = setTimeout(() => { void readStatus(current) }, running ? 1000 : 5000)
     }
   }
 
@@ -153,7 +154,13 @@
       {importing || status?.state === 'running' ? 'Importing saved headers…' : 'Import saved headers'}
     </button>
   </div>
-  <p class="muted index-note">Import archived batches into the local index to preview matching article subjects without a date.</p>
+  <p class="muted index-note">
+    {#if automatic}Completed batches are imported automatically. Use the button to import immediately or retry.
+    {:else}Import archived batches into the local index to preview matching article subjects without a date.{/if}
+  </p>
+  {#if status?.automaticPaused}
+    <p class="index-note error" role="status">Automatic import is paused. Fix the problem, then select Import saved headers to resume it.</p>
+  {/if}
 
   {#if statusError || status?.state === 'failed'}
     <p class="index-note error" role="alert">{statusError || status?.error || 'The import failed.'}</p>

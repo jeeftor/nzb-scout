@@ -48,4 +48,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M40 | **Strict indexer group filtering** (api.md, engines.md, ui.md). Opt in to group-limited NZBIndex and BinSearch queries. | Verify repeated group parameters, explicit skips, omitted or configured groups, strict result and NZB validation, and UI/History preservation. |
 
+| M41 | **Automatic SQLite header import** (header-index-pilot.md). Opt in to background indexing of completed archive batches. | Verify restart recovery, imports during an active archive, batch deduplication, bounded retry and manual recovery, missing mounts, safe failures and cancellation. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
