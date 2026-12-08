@@ -814,6 +814,7 @@ test('Settings probes read-only groups with the pending provider', async ({ page
 test('Headers shows archive storage and starts and cancels the opt-in archive for a configured group', async ({ page }) => {
   await mockAPI(page);
   let cancelled = false;
+  let backfillSaved = false;
   const firstArticle = 9007199254741000n;
   const lastArticle = firstArticle + 19999n;
   const savedRanges = [
@@ -822,7 +823,13 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   ];
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
     state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
-    datasets: cancelled ? [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 96000, savedRanges }] : [],
+    datasets: cancelled ? [{
+      provider: 'primary', group: 'alt.binaries.mp3.abooks',
+      chunkCount: backfillSaved ? 3 : 2, coveredPositions: backfillSaved ? 20001 : 20000, storedBytes: 96000,
+      savedRanges: backfillSaved
+        ? [savedRanges[0], { first: String(firstArticle + 4500n), last: String(firstArticle + 4500n) }, savedRanges[1]]
+        : savedRanges,
+    }] : [],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
@@ -935,6 +942,16 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(page.getByText('Checking saved batches…')).toBeVisible();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
   expect(starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }, { all: true }]);
+  await expect(positions).toHaveCount(0);
+  backfillSaved = true;
+  status = { ...status, scannedPositions: 1, checkingSaved: false };
+  // Advance the refresh throttle while keeping the archive running.
+  await page.clock.setSystemTime(Date.now() + 15000);
+  await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
+  await expect(page.getByText('Archiving headers…')).toBeVisible();
+  expect(await retention.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    return canvas.getContext('2d')!.getImageData(Math.floor(canvas.width * 0.775), 1, 1, 1).data[3];
+  })).toBeGreaterThan(200);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

@@ -18,7 +18,7 @@
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveFinished,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
   }: {
     id: string
     groups: string[]
@@ -30,7 +30,7 @@
     archiveDatasets?: ArchiveDataset[]
     indexAvailable?: boolean
     autoIndex?: boolean
-    onArchiveFinished?: () => void
+    onArchiveInventoryChange?: (finished: boolean) => void
     onChange: (groups: string[]) => void
   } = $props()
 
@@ -187,7 +187,9 @@
     archives[key] = result
     if (previous === 'running' && result.state !== 'running') {
       timelineRefreshes[key] = (timelineRefreshes[key] ?? 0) + 1
-      onArchiveFinished?.()
+      onArchiveInventoryChange?.(true)
+    } else if (result.state === 'running' && result.scannedPositions > 0) {
+      onArchiveInventoryChange?.(false)
     }
   }
 
@@ -436,18 +438,6 @@
               <summary aria-label={`Header archive for ${name}`}>Header archive</summary>
               <p class="muted">Save the latest headers or continue toward the oldest available positions. Completed batches are reused.</p>
               <div class="sample-controls">
-                <label>
-                  Article positions per run
-                  <select
-                    value={archivePositions}
-                    disabled={!provider || !!providerProblem || !!archiveAction || archive?.state === 'running'}
-                    onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
-                  >
-                    {#each archiveSizes as size (size)}
-                      <option value={size}>{articleCount.format(size)}</option>
-                    {/each}
-                  </select>
-                </label>
                 {#if archive?.state === 'running'}
                   <button
                     type="button"
@@ -457,6 +447,18 @@
                     onclick={() => { void changeArchive(name, 'cancel') }}
                   >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
                 {:else}
+                  <label>
+                    Article positions per run
+                    <select
+                      value={archivePositions}
+                      disabled={!provider || !!providerProblem || !!archiveAction}
+                      onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+                    >
+                      {#each archiveSizes as size (size)}
+                        <option value={size}>{articleCount.format(size)}</option>
+                      {/each}
+                    </select>
+                  </label>
                   <button
                     type="button"
                     class="button-ghost"
