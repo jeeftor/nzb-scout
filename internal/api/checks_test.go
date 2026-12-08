@@ -185,6 +185,20 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		}
 	}
 
+	inventoryPath := "/api/v1/header-archive"
+	inventoryResponse := requestAPI(handler, http.MethodGet, inventoryPath, "")
+	var inventory headerarchive.Inventory
+	if err := json.Unmarshal(inventoryResponse.Body.Bytes(), &inventory); err != nil ||
+		inventoryResponse.Code != http.StatusOK || inventory.State != "ready" || len(inventory.Datasets) != 1 {
+		t.Fatalf("archive inventory returned %d: %s (%v)", inventoryResponse.Code, inventoryResponse.Body, err)
+	}
+	dataset := inventory.Datasets[0]
+	if dataset.Provider != "fixture" || dataset.Group != "alt.binaries.fixture" ||
+		dataset.ChunkCount != 1 || dataset.CoveredPositions != 1 || dataset.StoredBytes == 0 {
+		t.Fatalf("archive dataset = %+v", dataset)
+	}
+	checkContract(t, http.MethodGet, inventoryPath, inventoryResponse)
+
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)
 	blockedRequest.Header.Set("Sec-Fetch-Site", "cross-site")

@@ -16,6 +16,7 @@ import (
 )
 
 func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
+	routes.HandleFunc("GET /api/v1/header-archive", handlers.headerInventory)
 	routes.HandleFunc("GET /api/v1/engines", handlers.listEngines)
 	routes.HandleFunc("POST /api/v1/engines/{name}/test", handlers.mutation(handlers.testEngine))
 	routes.HandleFunc("GET /api/v1/providers", handlers.listProviders)

@@ -296,6 +296,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/header-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read mount health, disk space and saved range counts */
+        get: operations["headerArchiveInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/{name}/groups/archive": {
         parameters: {
             query: {
@@ -615,7 +632,6 @@ export interface components {
         Capabilities: {
             sabConfigured: boolean;
             checksAvailable: boolean;
-            headerArchiveAvailable?: boolean;
         };
         EngineInfo: {
             name: string;
@@ -662,6 +678,22 @@ export interface components {
             /** Format: date-time */
             newestObservedAt?: string;
             sampleIncomplete?: boolean;
+        };
+        HeaderArchiveInventory: {
+            /** @enum {string} */
+            state: "disabled" | "unavailable" | "ready";
+            /** Format: int64 */
+            availableBytes?: number;
+            /** Format: int64 */
+            totalBytes?: number;
+            datasets: {
+                provider: string;
+                group: string;
+                chunkCount: number;
+                coveredPositions: number;
+                /** Format: int64 */
+                storedBytes: number;
+            }[];
         };
         GroupArchiveStatus: {
             /** @enum {string} */
@@ -1514,6 +1546,26 @@ export interface operations {
             502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
+        };
+    };
+    headerArchiveInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inventory of completed header archive chunks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeaderArchiveInventory"];
+                };
+            };
         };
     };
     groupArchiveStatus: {

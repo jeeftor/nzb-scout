@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.8.0';
+const fixtureVersion = '0.9.0';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -570,10 +570,11 @@ test('Settings probes read-only groups with the pending provider', async ({ page
   await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
-test('Settings starts and cancels the opt-in archive for a configured group', async ({ page }) => {
+test('Headers shows archive storage and starts and cancels the opt-in archive for a configured group', async ({ page }) => {
   await mockAPI(page);
-  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: {
-    sabConfigured: false, checksAvailable: false, headerArchiveAvailable: true,
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
+    state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
+    datasets: [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 64000 }],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
@@ -594,8 +595,14 @@ test('Settings starts and cancels the opt-in archive for a configured group', as
     return route.fulfill({ json: status });
   });
   await page.setViewportSize({ width: 320, height: 844 });
-  await page.goto('/settings');
-  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Headers' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Headers' })).toBeVisible();
+  const storage = page.getByRole('region', { name: 'Archive storage' });
+  await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
+  await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
+  await expect(storage.getByText('64 kB', { exact: true }).first()).toBeVisible();
+  await checkAccessibility(page);
   await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
   const positions = page.getByRole('combobox', { name: 'Recent article positions to archive' });
   await expect(positions).toHaveValue('10000');

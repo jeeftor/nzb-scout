@@ -5,6 +5,7 @@
   import type { paths } from './lib/schema';
   import Search from './routes/Search.svelte';
   import History from './routes/History.svelte';
+  import Headers from './routes/Headers.svelte';
   import Settings from './routes/Settings.svelte';
   import UserScript from './routes/UserScript.svelte';
 
@@ -14,6 +15,7 @@
   const tabs = [
     { path: '/search', label: 'Search' },
     { path: '/history', label: 'History' },
+    { path: '/headers', label: 'Headers' },
     { path: '/settings', label: 'Settings' },
     { path: '/user-script', label: 'User Script' },
   ];
@@ -93,6 +95,8 @@
 <main class="app-main" id="main-content" tabindex="-1">
   {#if page === '/history'}
     <History />
+  {:else if page === '/headers'}
+    <Headers />
   {:else if page === '/settings'}
     <Settings {version} />
   {:else if page === '/user-script'}

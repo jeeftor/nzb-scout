@@ -500,6 +500,16 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/header-archive:
+    get:
+      operationId: headerArchiveInventory
+      summary: Read mount health, disk space and saved range counts
+      responses:
+        '200':
+          description: Inventory of completed header archive chunks.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HeaderArchiveInventory'}
   /api/v1/providers/{name}/groups/archive:
     parameters:
       - {name: name, in: path, required: true, schema: {type: string}}
@@ -953,7 +963,6 @@ components:
       properties:
         sabConfigured: {type: boolean}
         checksAvailable: {type: boolean}
-        headerArchiveAvailable: {type: boolean}
     EngineInfo:
       type: object
       required: [name, enabled, order]
@@ -998,6 +1007,24 @@ components:
         oldestObservedAt: {type: string, format: date-time}
         newestObservedAt: {type: string, format: date-time}
         sampleIncomplete: {type: boolean}
+    HeaderArchiveInventory:
+      type: object
+      required: [state, datasets]
+      properties:
+        state: {type: string, enum: [disabled, unavailable, ready]}
+        availableBytes: {type: integer, format: int64, minimum: 0}
+        totalBytes: {type: integer, format: int64, minimum: 0}
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [provider, group, chunkCount, coveredPositions, storedBytes]
+            properties:
+              provider: {type: string}
+              group: {type: string}
+              chunkCount: {type: integer, minimum: 0}
+              coveredPositions: {type: integer, minimum: 0}
+              storedBytes: {type: integer, format: int64, minimum: 0}
     GroupArchiveStatus:
       type: object
       required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes]

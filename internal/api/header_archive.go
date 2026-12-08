@@ -9,6 +9,20 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 )
 
+func (h searchHandlers) headerInventory(w http.ResponseWriter, r *http.Request) {
+	result := headerarchive.Inventory{State: "disabled", Datasets: []headerarchive.DatasetInventory{}}
+	if pilot := h.options.HeaderArchive; pilot != nil {
+		inventory, err := pilot.Inventory(r.Context())
+		if err != nil {
+			h.logger.DebugContext(r.Context(), "Archive inventory unavailable", "error", err)
+			result.State = "unavailable"
+		} else {
+			result = inventory
+		}
+	}
+	writeJSON(w, http.StatusOK, result)
+}
+
 func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 	pilot := h.options.HeaderArchive
 	if pilot == nil {
