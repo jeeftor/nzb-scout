@@ -119,6 +119,7 @@
   let section = $state<Section>('connections')
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
+  const dirty = $derived(Object.keys(drafts).length > 0)
   let groupInput = $state('')
   let boardInput = $state('')
   let boardCategory = $state('')
@@ -364,7 +365,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    if (saving || !Object.keys(drafts).length) return
+    if (saving || !dirty) return
     saving = true
     configError = ''
     saveStatus = ''
@@ -612,6 +613,23 @@
   {/each}
 </nav>
 <div class="settings-content">
+{#if view && (dirty || saveStatus || configError)}
+  <div class="settings-save" role="group" aria-label="Settings changes">
+    {#if configError}
+      <p class="failed" role="alert"><EnvironmentText text={configError} /></p>
+    {:else if saveStatus}
+      <p role="status">{saveStatus}</p>
+    {:else}
+      <p class="muted">Unsaved changes</p>
+    {/if}
+    {#if dirty}
+      <div class="form-actions">
+        <button type="button" class="button-ghost" disabled={saving} onclick={discard}>Discard edits</button>
+        <button type="submit" form="settings-configuration-form" class="button-action" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 {#if !filtering && section === 'search'}
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
@@ -718,15 +736,15 @@
 </section>
 {/if}
 
-{#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
+{#if section !== 'shortcuts' || filtering || dirty || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
   <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
-  {#if configError}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
+  {#if configError && !view}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
     {#if view.restartRequired}
       <p class="pending-note">Saved changes will take effect after restart.</p>
     {/if}
-    <form onsubmit={save}>
+    <form id="settings-configuration-form" onsubmit={save}>
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
         {#if filtering && !visibleGroups.length}
           <p class="muted" role="status">No settings match your search.</p>
@@ -750,14 +768,7 @@
             </details>
           {/if}
         {/each}
-        {#if visibleGroups.length || Object.keys(drafts).length}
-          <div class="form-actions config-actions">
-            {#if Object.keys(drafts).length}<button type="button" class="button-ghost" onclick={discard}>Discard edits</button>{/if}
-            <button type="submit" class="button-action" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
-          </div>
-        {/if}
       </fieldset>
-      {#if saveStatus}<p role="status" class="save-status">{saveStatus}</p>{/if}
     </form>
   {:else if configError}
     <button type="button" class="button-ghost" onclick={() => loadConfig()}>Try again</button>
@@ -859,8 +870,23 @@
   .field-control input[type='checkbox'] { inline-size: 1.2rem; block-size: 1.2rem; }
   .field-readonly { overflow-wrap: anywhere; }
   .field-note { margin: 4px 0 0; color: var(--lichen); font-size: var(--t-small); }
-  .config-actions { margin-block-start: 14px; }
-  .save-status { margin: 12px 0 0; }
+  .settings-save {
+    position: sticky;
+    z-index: 3;
+    inset-block-start: calc(var(--app-bar-height) + .5rem);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    padding: .625rem .75rem;
+    margin-block-end: 1rem;
+    border: 1px solid var(--action);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    box-shadow: var(--shadow-panel);
+  }
+  .settings-save p { margin: 0; }
   .failed { color: var(--signal-text); }
   .pending-note { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); font-weight: 600; }
   .shortcut-actions, .build-info { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }

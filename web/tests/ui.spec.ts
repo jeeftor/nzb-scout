@@ -559,7 +559,17 @@ test('Downloads settings save only selected live SABnzbd categories', async ({ p
   await expect(page.getByRole('button', { name: 'Remove mapping for kids-children-12' })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
-  await page.getByRole('button', { name: 'Save changes' }).click();
+  const settingsChanges = page.getByRole('group', { name: 'Settings changes' });
+  const save = settingsChanges.getByRole('button', { name: 'Save changes' });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(save).toBeInViewport();
+  await expect(settingsChanges.getByRole('button', { name: 'Discard edits' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await expect(save).toBeInViewport();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove mapping for kids-children-12' })).toBeVisible();
+  await save.click();
   expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'], abook_category_mappings: ['kids-children-12=test'] } }]);
   await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
   await expect(page.getByRole('region', { name: 'Connection setup', exact: true })).toBeVisible();

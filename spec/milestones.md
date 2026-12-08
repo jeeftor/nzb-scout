@@ -76,4 +76,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M54 | **Archive throughput and ETA** (header-archive-pilot.md). Show newly saved headers per minute and estimated time remaining. | Verify estimates ignore saved batches, tolerate sparse ranges, and disappear when a run stops or has no work left. |
 
+| M55 | **Persistent Settings actions** (ui.md). Keep save, discard, and save feedback in view while Settings scrolls. | Verify the actions remain reachable at phone width when adding a download mapping and after navigating between settings sections. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

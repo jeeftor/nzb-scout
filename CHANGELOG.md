@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.4
+
+- Save or discard Settings edits from a bar that stays in view while scrolling.
+
 ## 0.11.3
 
 - See the archive download rate and estimated time remaining after new batches start saving.
