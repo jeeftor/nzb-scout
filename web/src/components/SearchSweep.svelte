@@ -10,14 +10,13 @@
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let {
-    job, engines, filter, onFilter, scan, onPrepareDirect,
+    job, engines, filter, onFilter, scan,
   }: {
     job: Job
     engines: Engine[]
     filter: string
     onFilter: (name: string) => void
     scan?: { scanned: number; total: number; group?: string }
-    onPrepareDirect?: () => void
   } = $props()
 
   const favicons = new Map([
@@ -101,22 +100,21 @@
     <div class="sweep-lanes">
       {#each lanes as lane (lane.name)}
         {@const favicon = favicons.get(lane.name)}
-        {@const prepare = lane.name === 'directsearch' ? onPrepareDirect : undefined}
         <button
           type="button"
           class="lane"
           data-status={lane.state?.status || 'disabled'}
           data-lock={firstFound === lane.name ? 'true' : undefined}
           data-stopped={lane.state?.status === 'skipped' && lane.state.durationMs ? 'true' : undefined}
-          aria-pressed={prepare ? undefined : filter === lane.name}
-          onclick={() => prepare ? prepare() : onFilter(filter === lane.name ? '' : lane.name)}
+          aria-pressed={filter === lane.name}
+          onclick={() => onFilter(filter === lane.name ? '' : lane.name)}
         >
           <span class="lane-name">
             {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
             {engineName(lane.name)}
           </span>
           <span class="lane-track" class:elapsed-track={lane.name !== 'directsearch' || !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
-          <span class="lane-status">{prepare ? 'Add a post date to run Direct search' : label(lane.name, lane.state, lane.reason)}</span>
+          <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
     </div>

@@ -881,6 +881,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('Oldest position')).toContainText('2026-02-01');
   await expect(retention.getByText('Newest position')).toContainText('2026-04-12');
+  await expect(retention.locator('.endpoints > span').first()).toContainText('Newest position');
   await expect.poll(() => statusReads).toBeGreaterThan(0);
   expect(coverageRequests).toBe(1);
   expect(timelineRequests).toBe(0);
@@ -907,8 +908,8 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(retention.getByText('6,000 unsaved across 1 gap')).toBeVisible();
   expect(await retention.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
     const context = canvas.getContext('2d')!;
-    return [0.1, 0.35, 0.75].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
-  })).toEqual([255, 0, 255]);
+    return [0.1, 0.35, 0.75, 0.9].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
+  })).toEqual([255, 255, 0, 255]);
   await expect(page.getByText('Dates from 1 of 2 batches.')).toBeVisible();
   expect(timelineRequests).toBeGreaterThan(0);
   const previews = timelineRequests;
@@ -1064,24 +1065,21 @@ test('Search uses a single configured Direct search group without exposing an ed
   ] }));
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('Direct search options', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
+  await page.getByText('Search engine options', { exact: false }).click();
   const groupField = page.getByRole('group', { name: 'Search groups', exact: true });
   await expect(groupField.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
   await expect(groupField.getByRole('textbox')).toHaveCount(0);
   await expect(groupField.getByRole('checkbox')).toHaveCount(0);
-  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/live header scan/);
-  await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath('search-engine-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
-  await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
-  await page.getByText('Search engine options', { exact: true }).click();
-  await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
-  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
-  expect(searches).toEqual([expect.objectContaining({ groups: [], date: '2026-12-07', engines: ['directsearch'] })]);
+  expect(searches).toEqual([expect.objectContaining({ groups: [] })]);
+  expect(searches[0]).not.toHaveProperty('date');
 });
 
 test('Search keeps at least one configured group and submits choices in priority order', async ({ page }) => {
@@ -1092,7 +1090,7 @@ test('Search keeps at least one configured group and submits choices in priority
   } }));
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   const groups = page.getByRole('group', { name: 'Search groups', exact: true });
   const choice = (name: string) => groups.getByRole('checkbox', { name, exact: true });
   for (const name of configured) await expect(choice(name)).toBeChecked();
@@ -1119,7 +1117,7 @@ test('Search points to Settings when no Direct search group is configured', asyn
     fields: { 'engines.directsearch.groups': { value: [] } },
   } }));
   await page.goto('/search');
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   const groups = page.getByRole('group', { name: 'Search groups', exact: true });
   await expect(groups.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
   await expect(groups.getByRole('checkbox')).toHaveCount(0);
@@ -1134,7 +1132,7 @@ test('Search preserves linked and saved group overrides until you return to Sett
   await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: savedJob }));
   const link = `nzblnk:?h=EXAMPLE123&g=${linked[0]}&g=${linked[1]}`;
   await page.goto(`/nzblnk?auto=0&link=${encodeURIComponent(link)}`);
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   const groups = page.getByRole('group', { name: 'Search groups', exact: true });
   const imported = groups.getByRole('list', { name: 'Groups from this search' });
   await expect(imported.getByRole('listitem')).toHaveText(linked);
@@ -1144,7 +1142,7 @@ test('Search preserves linked and saved group overrides until you return to Sett
 
   await page.goto(`/jobs/${jobId}`);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   await expect(imported.getByRole('listitem')).toHaveText(linked);
   await groups.getByRole('button', { name: 'Use configured groups' }).click();
   await expect(groups.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
@@ -1165,7 +1163,7 @@ test('Search keeps a strict group limit in edited and repeated searches', async 
   }));
 
   await page.goto('/search');
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   const limit = page.getByRole('checkbox', { name: 'Limit indexers to search groups' });
   await expect(limit).not.toBeChecked();
   await expect(limit).toHaveAccessibleDescription(/NZBIndex and BinSearch.*Easynews and NZBKing are skipped/);
@@ -1178,7 +1176,7 @@ test('Search keeps a strict group limit in edited and repeated searches', async 
 
   await page.goto(`/jobs/${jobId}`);
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  await page.getByText('Direct search options', { exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
   await expect(limit).toBeChecked();
   await expect(page).toHaveURL(/limit_groups=1/);
 
@@ -1212,7 +1210,7 @@ test('direct search displays the fraction of headers scanned', async ({ page }) 
   await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
 });
 
-test('a search with no matches can prepare a Direct search without submitting it', async ({ page }) => {
+test('a search with no matches offers diagnostics without prompting for a date', async ({ page }) => {
   const { searches } = await mockAPI(page);
   const emptyJob: Job = {
     ...job, hit: undefined, results: [],
@@ -1233,15 +1231,32 @@ test('a search with no matches can prepare a Direct search without submitting it
   await page.goto(`/jobs/${jobId}`);
   await expect(page.getByRole('heading', { name: 'No matching posts' })).toBeVisible();
   await page.getByText('Search engines', { exact: true }).click();
-  const lane = page.getByRole('button', { name: /Direct search.*Add a post date/ });
-  await lane.click();
-  const date = page.getByLabel('Post date', { exact: true });
-  await expect(date).toBeFocused();
-  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  await expect(page.getByRole('button', { name: /Direct search.*needs a post date/ })).toBeVisible();
+  await expect(page.getByText('Review the engine results or try another header.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare Direct search' })).toHaveCount(0);
   expect(searches).toEqual([]);
-  await date.fill('2026-12-07');
+});
+
+test('dated links still support a live Direct search', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+
+  await page.goto('/search?header=EXAMPLE123&engines=directsearch');
+  await expect(page.getByText('Select an indexer. Live Direct search needs a dated link or saved search.')).toBeVisible();
+  expect(searches).toEqual([]);
+
+  const group = 'alt.binaries.fixture';
+  await page.goto(`/search?header=EXAMPLE123&engines=directsearch&date=2026-12-07&group=${group}&auto=0`);
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(page.getByText('Live search date 2026-12-07')).toBeVisible();
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeEnabled();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  expect(searches).toEqual([expect.objectContaining({ date: '2026-12-07', engines: ['directsearch'] })]);
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ date: '2026-12-07', engines: ['directsearch'], groups: [group] })]);
 });
 
 test('sample and full checks show saved per-provider completeness', async ({ page }) => {

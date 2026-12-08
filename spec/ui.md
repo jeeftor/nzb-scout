@@ -88,7 +88,6 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 │ │ ▌b7Kq2LmZx9Pw4T                                     (mono, --t-hero) │ │
 │ │──────────────────────────────────────────────────────────────────────│ │
 │ │ Title [                    ]  Password [          ◉]                  │ │
-│ │ Direct search options                                               │ │
 │ │ Search engine options                                                │ │
 │ │                                                   [ Search ]         │ │
 │ └──────────────────────────────────────────────────────────────────────┘ │
@@ -97,7 +96,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 ```
 
 ### Search results (lg)
-Search result rows show one badge per contributing engine below the subject, including every source of a merged result. Explain that merged results share message IDs. Use the same names and accent colors as History and let badges wrap. The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. When Direct search is available and a date is missing, **Prepare Direct search** opens the editable search with the date field focused and Direct search selected. It waits for the user to submit.
+Search result rows show one badge per contributing engine below the subject, including every source of a merged result. Explain that merged results share message IDs. Use the same names and accent colors as History and let badges wrap. The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. After a miss, keep the engine diagnostics available and offer a short fallback to review the results or try another header.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ nzb-scout       Search   History   Settings   User Script                │
@@ -159,7 +158,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Components
 | Component | Notes and states |
 |---|---|
-| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Direct search options** holds the group chip input (Enter or comma adds) and post date. **Search engine options** holds engine checkboxes and **Stop at first hit**. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Search engine options** holds engine checkboxes, **Stop at first hit**, and the group controls. Only date inputs from the URL, NZBLNK, or an existing job can enable live Direct search, and a supplied date is shown read-only. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
@@ -190,7 +189,7 @@ Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABn
 
 Settings shows one section at a time. **Connections** covers NNTP, Easynews and connection setup. **Downloads** covers SABnzbd status, defaults and visible categories. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Direct search**, show **Search groups** first. In the search form, show a single configured group as read-only. For multiple configured groups, show ordered checkboxes with all groups selected by default. Keep at least one selected. If no groups are configured, link to Settings. A link or saved search with groups outside the configured selection can still use its original groups. Show those groups read-only with an action to return to the configured defaults. Explain that the optional post date is for a live NNTP scan. Offer **Limit indexers to search groups** as an opt-in in Direct search options. Describe that NZBIndex and BinSearch are restricted and Easynews and NZBKing are skipped. Guard enabling the limit when no group is available and show the saved group limit on the results page.
+Under **Settings → Direct search**, show **Search groups** first. In the search form, show a single configured group as read-only. For multiple configured groups, show ordered checkboxes with all groups selected by default. Keep at least one selected. If no groups are configured, link to Settings. A link or saved search with groups outside the configured selection can still use its original groups. Show those groups read-only with an action to return to the configured defaults. Make live Direct search selectable when a dated link or saved search supplies a date. Offer **Limit indexers to search groups** as an opt-in in Search engine options. Describe that NZBIndex and BinSearch are restricted and Easynews and NZBKing are skipped. Guard enabling the limit when no group is available and show the saved group limit on the results page.
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, a provider selector with server hostnames, and the enable control when Direct search opens. Put the date window for live scans and other scan tuning behind **Advanced tuning**. Show the deployment-managed header archive directory under **Advanced → Storage**. The settings finder can still surface each tuning field while the disclosure is closed.
 
@@ -214,7 +213,7 @@ Plain verbs, sentence case, and an action keeps its name throughout the flow.
 |---|---|
 | Primary search button | Search |
 | Send button / toast / pill | Send to SABnzbd / Sent to SABnzbd as "<name>" / Queued |
-| No results, direct search unused | Nothing found on the indexers. Add a post date to scan your search groups directly. |
+| No results, direct search unused | Review the engine results or try another header. |
 | No results, everything ran | Nothing found anywhere. Check the header for typos, or widen the post-date window in settings. |
 | SAB unreachable | Can't reach SABnzbd at <url>. Check that it's running and that this host is on its host whitelist. |
 | SAB rejected | SABnzbd refused the NZB: "<sab message>". |

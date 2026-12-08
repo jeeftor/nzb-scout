@@ -50,7 +50,7 @@
       context.fillStyle = getComputedStyle(target).color
       const scale = target.width / Number(data.total)
       for (const [start, end] of data.spans) {
-        context.fillRect(Number(start) * scale, 0, Number(end - start) * scale, target.height)
+        context.fillRect(Number(data.total - end) * scale, 0, Number(end - start) * scale, target.height)
       }
     }
     draw()
@@ -70,8 +70,8 @@
     </p>
     <canvas class="track" bind:this={bar} width="1200" height="24" aria-hidden="true"></canvas>
     <div class="endpoints">
-      <span>Oldest position{#if coverage?.oldestObservedAt}<time datetime={coverage.oldestObservedAt}>{coverage.oldestObservedAt.slice(0, 10)}</time>{/if}</span>
       <span>Newest position{#if coverage?.newestObservedAt}<time datetime={coverage.newestObservedAt}>{coverage.newestObservedAt.slice(0, 10)}</time>{/if}</span>
+      <span>Oldest position{#if coverage?.oldestObservedAt}<time datetime={coverage.oldestObservedAt}>{coverage.oldestObservedAt.slice(0, 10)}</time>{/if}</span>
     </div>
     <ul class="legend" aria-label="Timeline colors">
       <li><span class="key saved" aria-hidden="true"></span> Saved</li>
