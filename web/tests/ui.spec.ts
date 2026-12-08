@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.8.0';
+const fixtureVersion = '0.8.2';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -578,16 +578,18 @@ test('Search shows the active Direct search groups and accepts per-search overri
   ] }));
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('Direct search groups and post date', { exact: true }).click();
+  await page.getByText('Direct search options', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
-  await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
-  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/limit the header scan/);
+  const groupField = page.getByLabel('Search groups', { exact: true });
+  await expect(groupField).toHaveAttribute('placeholder', 'alt.binaries.mp3.abooks');
+  await expect(groupField).toHaveValue('');
+  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/live header scan/);
   await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
   await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
-  await page.getByLabel('Search groups', { exact: true }).fill('alt.binaries.fixture');
+  await groupField.fill('alt.binaries.fixture');
   await page.getByText('Search engine options', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
   await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();

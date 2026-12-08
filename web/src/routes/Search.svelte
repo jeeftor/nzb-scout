@@ -32,6 +32,9 @@
   let groups = $state<string[]>([])
   let groupDraft = $state('')
   let defaultGroups = $state<string[]>()
+  const groupPlaceholder = $derived(groups.length > 0
+    ? 'Add a newsgroup'
+    : defaultGroups?.join(', ') || 'alt.binaries.example')
   let date = $state('')
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
@@ -644,13 +647,14 @@
         <label><span>Archive password <small>Optional</small></span> <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
       <details class="query-options" bind:this={directOptions}>
-        <summary>Direct search groups and post date</summary>
+        <summary>Direct search options</summary>
         <div class="query-fields">
           <div>
-            <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
+            <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder={groupPlaceholder} aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
             {#if defaultGroups}
               <p id="search-group-defaults" class="muted query-note">
-                {#if defaultGroups.length}Direct search uses {defaultGroups.join(', ')} by default.
+                {#if defaultGroups.length > 1}Leave blank to search {defaultGroups.join(', ')}.
+                {:else if defaultGroups.length}Leave blank to use the configured group.
                 {:else}Choose groups for each direct search.
                 {/if}
               </p>
@@ -665,7 +669,7 @@
           </div>
           <div>
             <label>Post date <input type="date" bind:this={postDateInput} value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
-            <p id="direct-search-date" class="muted query-note">Direct search uses this date to limit the header scan. Indexers can search without a date.</p>
+            <p id="direct-search-date" class="muted query-note">Enter an approximate posting date for a live header scan. Indexers can search without a date.</p>
           </div>
         </div>
       </details>
