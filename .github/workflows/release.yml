@@ -4,24 +4,52 @@ on:
   push:
     branches:
       - master
-      - 'feature/m[0-9]*'
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
 
 permissions: {}
 
 jobs:
+  verify:
+    name: Look for a passing check on the same tree
+    if: '!github.event.deleted'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      checked: ${{ steps.proof.outputs.checked }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Verify pull request CI evidence
+        id: proof
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          tree=$(git rev-parse 'HEAD^{tree}')
+          if python3 scripts/reuse-ci.py "$GITHUB_REPOSITORY" "$commit" "$tree"; then
+            echo 'checked=true' >> "$GITHUB_OUTPUT"
+          else
+            echo 'No matching passing PR check found. Running the full suite.'
+          fi
+
   check:
     name: Check the commit
-    if: '!github.event.deleted'
+    if: ${{ !cancelled() && !github.event.deleted && needs.verify.outputs.checked != 'true' }}
+    needs: verify
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
 
   publish:
     name: Publish the image to GHCR
-    if: github.ref_type == 'branch'
-    needs: check
+    if: ${{ !cancelled() && github.ref_type == 'branch' && (needs.verify.outputs.checked == 'true' || needs.check.result == 'success') }}
+    needs: [verify, check]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -94,8 +122,8 @@ jobs:
 
   release:
     name: Publish the versioned release
-    if: github.ref_type == 'tag'
-    needs: check
+    if: ${{ !cancelled() && github.ref_type == 'tag' && (needs.verify.outputs.checked == 'true' || needs.check.result == 'success') }}
+    needs: [verify, check]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     concurrency:
@@ -241,5 +269,6 @@ jobs:
             fi
           else
             notes=$(printf "Container image \`%s:%s\`\n\nPinned image \`%s@%s\`\n" "$IMAGE" "$VERSION" "$IMAGE" "$DIGEST")
+            notes=$(printf '%s\n\n[Changelog](https://github.com/%s/blob/%s/CHANGELOG.md)\n' "$notes" "$GITHUB_REPOSITORY" "$GITHUB_REF_NAME")
             gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --notes "$notes" --latest="$LATEST"
           fi

@@ -1,0 +1,20 @@
+# Changelog
+
+## 0.9.2
+
+- Choose a Direct search provider from a dropdown that shows its server hostname.
+- See the configured archive directory under Settings → Advanced → Storage.
+- See your saved newsgroups in Search. The live post-date window controls are under Advanced tuning.
+- Publish Docker releases sooner when the same code passed pull request checks.
+
+## 0.9.1
+
+- See elapsed archive time and a running indicator on any tab. Storage totals refresh when a run stops.
+- Load a calendar of saved headers from your existing archive files.
+- Read a short explanation on Headers. Environment variable names use the same accent across the app.
+
+## 0.9.0
+
+- Use the Headers tab to check provider coverage and sample headers.
+- See available space and saved batches when a header archive is configured.
+- Save up to one million recent article positions in resumable batches on your archive mount.
