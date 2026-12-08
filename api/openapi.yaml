@@ -1171,6 +1171,8 @@ components:
       properties:
         state: {type: string, enum: [idle, running, complete, cancelled, failed]}
         elapsedMs: {type: integer, format: int64, minimum: 0}
+        scheduled: {type: boolean, description: This run is a scheduled catch-up.}
+        note: {type: string, description: User-facing information about the range or skipped work.}
         scannedPositions: {type: integer, minimum: 0}
         targetPositions: {type: integer, minimum: 0}
         fetchedHeaders: {type: integer, minimum: 0}

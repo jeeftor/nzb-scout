@@ -125,3 +125,7 @@ history:
 | `nzb-scout config print` | Effective config as YAML, redacted, with source comments | 0 / 2 |
 | `nzb-scout config example` | Print the embedded `config.example.yaml` | 0 |
 | `nzb-scout version` | Version, commit, build date (ldflags) | 0 |
+
+## Header archive schedule
+
+`header_archive_schedule` accepts `off` (default), `30m`, or `nightly` (midnight UTC). Set it in **Settings → Direct search**, in YAML, or with `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE`. The schedule uses the active Direct search groups and provider after restart. It needs the header archive mount and at least one saved batch per group. [Scheduling behavior](header-archive-pilot.md#scheduled-catch-up)

@@ -40,5 +40,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M35 | **Continue older header archiving** (header-archive-pilot.md). Extend the saved archive by a bounded range toward the provider’s retention limit and organize storage by group and provider. | Verify continuation after cancellation and restart, reuse across gaps, empty and exhausted groups, archive controls, and SQLite import after a same-filesystem archive move. |
 
 | M36 | **Archive all retained headers** (header-archive-pilot.md). Confirm and archive the provider’s full retained range at start. | Verify ranges larger than one million, cancellation and rerun without duplicate downloads, moving provider bounds, and the confirmation and progress UI. |
+| M37 | **Scheduled header catch-up** (header-archive-pilot.md). Offer an opt-in cadence for saving new positions after a group’s archive. | Verify the cadence, disabled defaults, sequential use of the archive writer, missing baselines, cancellation, retention gaps and continuation without duplicates. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

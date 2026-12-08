@@ -5,6 +5,7 @@ server:
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data
+header_archive_schedule: "off" # off|30m|nightly (midnight UTC)
 
 log:
   level: info                   # debug|info|warn|error

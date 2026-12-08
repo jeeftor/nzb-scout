@@ -53,7 +53,13 @@
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
-  const directPrimary = ['groups', 'provider', 'enabled']
+  const archiveSchedulePath = 'header_archive_schedule'
+  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath]
+  const archiveScheduleLabels: Record<string, string> = {
+    off: 'Off',
+    '30m': 'Every 30 minutes',
+    nightly: 'Nightly at midnight UTC',
+  }
   const directLabels: Record<string, string | undefined> = {
     groups: 'Search groups',
     provider: 'NNTP provider',
@@ -70,6 +76,7 @@
     'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
     'engines.enabled': 'Make this engine available for new searches.',
     'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
+    [archiveSchedulePath]: 'Save new article positions after the latest saved batch in each group. Archive a batch manually before enabling this schedule.',
     [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
     'engines.directsearch.provider': 'Choose an NNTP provider from Connections. The hostname identifies which server the name refers to.',
     'engines.directsearch.hours_back': 'How many hours to scan before the post date or time you enter.',
@@ -124,8 +131,9 @@
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
       let group = name === 'header_archive_dir' ? 'data_dir' : name
+      if (path === archiveSchedulePath) group = 'directsearch'
       if (name === 'engines' && item === 'directsearch') {
-        group = directPrimary.includes(key) ? 'directsearch' : 'direct-tuning'
+        group = directPrimary.includes(path) ? 'directsearch' : 'direct-tuning'
       }
       const fields = grouped.get(group) ?? []
       fields.push([path, field])
@@ -134,7 +142,7 @@
     return configGroups.flatMap((group) => {
       const fields = grouped.get(group.key)
       if (group.key === 'directsearch') {
-        fields?.sort(([left], [right]) => directPrimary.indexOf(left.split('.')[2]) - directPrimary.indexOf(right.split('.')[2]))
+        fields?.sort(([left], [right]) => directPrimary.indexOf(left) - directPrimary.indexOf(right))
       }
       return fields ? [{ ...group, fields }] : []
     })
@@ -408,6 +416,12 @@
       {:else if field.editable}
         {#if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
+        {:else if path === archiveSchedulePath}
+          <select id={fieldId} value={String(value ?? 'off')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each Object.entries(archiveScheduleLabels) as [option, label] (option)}
+              <option value={option}>{label}</option>
+            {/each}
+          </select>
         {:else if path === directProviderPath}
           <select id={fieldId} value={directProvider?.name ?? String(value ?? '')}
             disabled={!providers?.length}

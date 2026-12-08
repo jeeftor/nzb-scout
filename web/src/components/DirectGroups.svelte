@@ -450,14 +450,19 @@
                 {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
                 {#if archive && archive.state !== 'idle'}
                   {#if archive.state === 'running'}
-                    <p>{archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
+                    <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
                   {:else if archive.state === 'complete'}
-                    <p>{archive.targetPositions > 0 ? 'Archive run complete.' : 'No article positions to archive.'}</p>
+                    {#if archive.targetPositions > 0}
+                      <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                    {:else if !archive.note}
+                      <p>{archive.scheduled ? 'No new positions to archive.' : 'No article positions to archive.'}</p>
+                    {/if}
                   {:else if archive.state === 'cancelled'}
                     <p>Archive run cancelled. Completed batches remain available.</p>
                   {:else}
                     <p class="failed">{archive.error ?? 'The archive run failed.'}</p>
                   {/if}
+                  {#if archive.note}<p>{archive.note}</p>{/if}
                   {#if archive.targetPositions > 0}
                     {@const processed = archive.scannedPositions + archive.reusedPositions}
                     <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>

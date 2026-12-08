@@ -64,6 +64,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             header_archive_dir: { value: '/header-archive', source: 'env', editable: false, envVar: 'NZBSCOUT_HEADER_ARCHIVE_DIR' },
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
+            header_archive_schedule: { value: 'off', source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
@@ -415,6 +416,19 @@ test('settings lock environment fields and save file edits for restart', async (
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+});
+
+test('Settings saves the header archive schedule for restart', async ({ page }) => {
+  const { changes } = await mockAPI(page);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  const schedule = page.getByLabel('Header archive schedule', { exact: true });
+  await expect(schedule).toHaveValue('off');
+  await expect(schedule.getByRole('option', { name: 'Every 30 minutes' })).toBeAttached();
+  await schedule.selectOption({ label: 'Nightly at midnight UTC' });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
+  expect(changes).toEqual([{ header_archive_schedule: 'nightly' }]);
 });
 
 test('Settings shows default groups under Direct search and preserves edits across sections and filters', async ({ page }, testInfo) => {

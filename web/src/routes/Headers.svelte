@@ -34,6 +34,7 @@
       ? providers?.find(({ name }) => name.toLowerCase() === selected.trim().toLowerCase())
       : undefined
   })
+  const schedule = $derived(config?.fields.header_archive_schedule?.value)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
   const archivedGroups = $derived(inventory?.datasets
     .filter((dataset) => dataset.provider === provider?.name && dataset.chunkCount > 0)
@@ -139,6 +140,9 @@
       <p class="error" role="status">{groupsError}</p>
     {:else if config && providers}
       {#if groups.length}
+        {#if schedule === '30m' || schedule === 'nightly'}
+          <p class="muted">Scheduled catch-up {schedule === 'nightly' ? 'runs nightly at midnight UTC' : 'runs every 30 minutes'} for groups with a saved batch and an available archive.</p>
+        {/if}
         <DirectGroups
           id="header-groups"
           {groups}

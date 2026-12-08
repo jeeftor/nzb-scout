@@ -48,6 +48,7 @@ type Progress struct {
 	ReusedPositions  int64 `json:"reusedPositions"`
 	StoredBytes      int64 `json:"storedBytes"`
 	CheckingSaved    bool  `json:"checkingSaved,omitempty"`
+	retentionGap     bool
 }
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
@@ -55,10 +56,14 @@ type RunOptions struct {
 	Positions int
 	Older     bool
 	All       bool
+	catchup   bool
 }
 
 // Validate ensures the run selects one kind of archive range.
 func (o RunOptions) Validate() error {
+	if o.catchup {
+		return nil
+	}
 	if o.All {
 		if o.Older || o.Positions != 0 {
 			return errors.New("Choose either Archive all or a bounded archive run.")
@@ -133,13 +138,14 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		update(Progress{})
 		return nil
 	}
-	if !options.Older {
+	needsSaved := options.Older || options.catchup
+	if !needsSaved {
 		if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
 			return fmt.Errorf("prepare header archive group: %w", err)
 		}
 	}
 	dataset, err := archive.OpenRoot(datasetPath)
-	if options.Older && errors.Is(err, fs.ErrNotExist) {
+	if needsSaved && errors.Is(err, fs.ErrNotExist) {
 		return errNoSavedRange
 	}
 	if err != nil {
@@ -148,31 +154,40 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	defer dataset.Close()
 	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
 	target := bounds{First: first, Last: last}
-	if options.Older {
+	var retentionGap bool
+	switch {
+	case options.catchup:
+		target, retentionGap, err = catchupTarget(ctx, dataset, header, target)
+	case options.Older:
 		target, err = olderTarget(ctx, dataset, header, target, int64(options.Positions))
-		if err != nil {
-			return err
-		}
-		if target.First == 0 {
-			update(Progress{})
-			return nil
-		}
-	} else if !options.All {
+	case !options.All:
 		target.First = max(first, last-int64(options.Positions)+1)
 	}
-	progress := Progress{TargetPositions: target.Last - target.First + 1, CheckingSaved: true}
-	update(progress)
-	covered, err := coveredRanges(ctx, dataset, header, target, func(reused int64) {
-		progress.ReusedPositions += reused
+	if err != nil {
+		return err
+	}
+	if target.First == 0 {
+		update(Progress{})
+		return nil
+	}
+
+	progress := Progress{TargetPositions: target.Last - target.First + 1, retentionGap: retentionGap}
+	var covered []bounds
+	if !options.catchup {
+		progress.CheckingSaved = true
 		update(progress)
-	})
-	progress.CheckingSaved = false
+		covered, err = coveredRanges(ctx, dataset, header, target, func(reused int64) {
+			progress.ReusedPositions += reused
+			update(progress)
+		})
+		progress.CheckingSaved = false
+	}
 	update(progress)
 	if err != nil {
 		return err
 	}
 
-	ascending := options.All
+	ascending := options.All || options.catchup
 	gaps := uncoveredRanges(target, covered)
 	if !ascending {
 		slices.Reverse(gaps)

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.6
+
+- Schedule new header downloads every 30 minutes or nightly at midnight UTC. Scheduled runs start from your saved batches and reuse completed work after a restart.
+
 ## 0.9.5
 
 - Choose **Archive all** to save all retained header positions reported by your provider at the start. Cancel or rerun without downloading completed batches again.

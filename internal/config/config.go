@@ -44,17 +44,18 @@ func (e *ValidationError) Unwrap() error {
 
 // Config is the validated settings used by the application.
 type Config struct {
-	Server           Server     `yaml:"server"`
-	DataDir          string     `yaml:"data_dir"`
-	HeaderArchiveDir string     `yaml:"header_archive_dir"`
-	Log              Log        `yaml:"log"`
-	SABnzbd          SABnzbd    `yaml:"sabnzbd"`
-	Easynews         Easynews   `yaml:"easynews"`
-	Providers        []Provider `yaml:"providers"`
-	Engines          []Engine   `yaml:"engines"`
-	Search           Search     `yaml:"search"`
-	Check            Check      `yaml:"check"`
-	History          History    `yaml:"history"`
+	Server                Server     `yaml:"server"`
+	DataDir               string     `yaml:"data_dir"`
+	HeaderArchiveDir      string     `yaml:"header_archive_dir"`
+	HeaderArchiveSchedule string     `yaml:"header_archive_schedule"`
+	Log                   Log        `yaml:"log"`
+	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
+	Easynews              Easynews   `yaml:"easynews"`
+	Providers             []Provider `yaml:"providers"`
+	Engines               []Engine   `yaml:"engines"`
+	Search                Search     `yaml:"search"`
+	Check                 Check      `yaml:"check"`
+	History               History    `yaml:"history"`
 
 	FilePath string   `yaml:"-"`
 	Warnings []string `yaml:"-"`

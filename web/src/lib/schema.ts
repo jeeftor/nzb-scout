@@ -822,6 +822,10 @@ export interface components {
             state: "idle" | "running" | "complete" | "cancelled" | "failed";
             /** Format: int64 */
             elapsedMs: number;
+            /** @description This run is a scheduled catch-up. */
+            scheduled?: boolean;
+            /** @description User-facing information about the range or skipped work. */
+            note?: string;
             scannedPositions: number;
             targetPositions: number;
             fetchedHeaders: number;
