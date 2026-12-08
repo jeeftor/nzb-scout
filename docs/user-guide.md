@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.2/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.3/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.2
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.3
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.2/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.3/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -84,6 +84,8 @@ Use **Settings → Direct search** to set your default **Search groups**, NNTP p
 
 Choose **Check coverage** on a group to see the selected NNTP provider's article estimate and dates sampled at the edges of its article range. You can check a group before saving it. The oldest date is an observation from a small sample. An article header at that date does not establish that all parts of a post remain available.
 
+If date sampling is interrupted, you can still see the provider's article estimate. If the check fails, use **Settings → Connections → Test connection** for that provider and look for `NNTP group coverage check failed` in the container logs. If you use a reverse proxy and receive an HTTP 502 or 504 without details, compare its logs with the app logs.
+
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value.
 
 On the Search page, open **Direct search groups and post date** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
@@ -107,10 +109,13 @@ Change `NZBSCOUT_IMAGE` in `.env` to the exact release you want. Run `docker com
 | What you see | What to check |
 |---|---|
 | The app bar says **dev** or shows an old version | Check the image tag in `.env` and the version returned by the address you actually open. |
+| Compose says **Running** and shows no startup logs | `docker compose logs --tail 50 nzb-scout` reads the existing container's output. Compose can reuse a running container. If its logs are empty, check its start time and logging driver with `docker inspect -f '{{.State.StartedAt}} {{.HostConfig.LogConfig.Type}}' nzb-scout`. |
 | SABnzbd is offline or rejects the connection | Use **Check address** to verify the server URL and test the full API key. `/readyz` reports app readiness and `/api/v1/sab/health` reports the optional SABnzbd connection. |
 | An indexer found a post, but **Check availability** or **Download NZB** fails | Fetching the NZB happens when you use a result. Review the engine error or run another search with **Stop at first hit** cleared. |
 | Sending returns an error and the outcome is unclear | Check the SABnzbd queue and history before retrying. Use `docker compose logs --since 10m nzb-scout` to look for the matching attempt. |
 | The abook.link button is missing | Verify the installed script is enabled for abook.link, reload the discussion, and look for the **Unlocked** badge after thanking the post. |
 | A proxied request is rejected with an origin error | Set `NZBSCOUT_SERVER_BASE_URL` to the HTTPS origin shown in your browser and recreate the container. |
+
+If the container uses Docker's `journald` driver, you can check the journal directly with `journalctl --no-pager -n 50 CONTAINER_ID_FULL="$(docker inspect -f '{{.Id}}' nzb-scout)"`. [Docker logging documentation](https://docs.docker.com/engine/logging/drivers/journald/)
 
 If the problem persists, include your app version and the exact error, with credentials and private URLs removed. [Report a bug](https://github.com/jeeftor/nzb-scout/issues/new?template=bug_report.yml)

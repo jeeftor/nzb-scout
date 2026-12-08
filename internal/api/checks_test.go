@@ -81,6 +81,13 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("group coverage returned %d: %s (%v)", coverage.Code, coverage.Body, err)
 	}
 	checkContract(t, http.MethodPost, coveragePath, coverage)
+	partial := requestAPI(handler, http.MethodPost, coveragePath, `{"group":"alt.binaries.partial"}`)
+	var sample groupCoverageResponse
+	if err := json.Unmarshal(partial.Body.Bytes(), &sample); err != nil || partial.Code != http.StatusOK ||
+		sample.EstimatedArticles != 2 || sample.FirstArticle != 29 || sample.LastArticle != 31 || !sample.SampleIncomplete {
+		t.Fatalf("partial coverage returned %d: %s (%v)", partial.Code, partial.Body, err)
+	}
+	checkContract(t, http.MethodPost, coveragePath, partial)
 	for _, test := range []struct {
 		input string
 		code  int
@@ -155,6 +162,8 @@ func replyToCheckFixture(connection net.Conn) {
 			response = "211 1 17 17 alt.binaries.fixture"
 		case "GROUP alt.binaries.missing":
 			response = "411 group not found"
+		case "GROUP alt.binaries.partial":
+			response = "211 2 29 31 alt.binaries.partial"
 		case "OVER 17-17":
 			response = "224 overview follows\r\n17\tFixture\tPoster\tMon, 7 Dec 2026 18:00:00 +0000\t<fixture@example.test>\r\n."
 		case "QUIT":

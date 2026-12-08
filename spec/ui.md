@@ -194,7 +194,7 @@ Use a side navigation on wide Settings layouts and a compact section grid on nar
 
 Settings puts a labeled information button beside options that need explanation. It opens help below the label on click, tap or keyboard activation. Help describes the setting's effect and includes units or an example where useful. Open one explanation at a time and keep the configuration inputs and their edit state in place.
 
-Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups and missing sample dates.
+Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
 When Browser setup is disabled, show its status and put the setup-key instructions under **Enable browser setup**. Keep the disclosure and option information buttons usable by keyboard and touch.
 

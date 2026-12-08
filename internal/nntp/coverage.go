@@ -2,6 +2,7 @@ package nntp
 
 import (
 	"context"
+	"fmt"
 	"time"
 )
 
@@ -15,19 +16,23 @@ type GroupCoverage struct {
 }
 
 // ProbeGroup reads the server's group estimate and samples the edges of its article range.
+// A positive estimate returned with an error means the group was read and sampling was interrupted.
 func (p *Provider) ProbeGroup(ctx context.Context, name string) (GroupCoverage, error) {
 	if len(name) > 255 || !groupName.MatchString(name) {
 		return GroupCoverage{}, ErrInvalidGroup
 	}
 	session, err := p.Open(ctx)
 	if err != nil {
-		return GroupCoverage{}, err
+		return GroupCoverage{}, fmt.Errorf("open NNTP session: %w", err)
 	}
 	defer session.Close()
 
 	bounds, err := session.group(name)
-	if err != nil || bounds.estimated == 0 {
-		return GroupCoverage{}, err
+	if err != nil {
+		return GroupCoverage{}, fmt.Errorf("read newsgroup bounds: %w", err)
+	}
+	if bounds.estimated == 0 {
+		return GroupCoverage{}, nil
 	}
 	coverage := GroupCoverage{
 		EstimatedArticles: bounds.estimated,
@@ -65,5 +70,8 @@ func (p *Provider) ProbeGroup(ctx context.Context, name string) (GroupCoverage, 
 			})
 		}
 	}
-	return coverage, err
+	if err != nil {
+		return coverage, fmt.Errorf("sample newsgroup dates: %w", err)
+	}
+	return coverage, nil
 }

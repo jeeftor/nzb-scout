@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { post } from '../lib/api'
+  import { HTTPError, post } from '../lib/api'
   import type { components } from '../lib/schema'
 
   type Provider = components['schemas']['ProviderInfo']
@@ -71,7 +71,11 @@
       const coverage = await post<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, { group })
       checks[key] = { state: 'ready', coverage }
     } catch (error) {
-      checks[key] = { state: 'failed', message: error instanceof Error ? error.message : 'Could not check group coverage.' }
+      let message = error instanceof Error ? error.message : 'Could not check group coverage.'
+      if (error instanceof HTTPError && !error.problem && [502, 504].includes(error.status)) {
+        message = `The coverage request returned HTTP ${error.status} without details. Check the nzb-scout and reverse proxy logs.`
+      }
+      checks[key] = { state: 'failed', message }
     }
   }
 </script>
@@ -141,7 +145,7 @@
               {:else if check.state === 'failed'}
                 <p class="failed">{check.message}</p>
               {:else}
-                {@const { estimatedArticles, oldestObservedAt, newestObservedAt } = check.coverage}
+                {@const { estimatedArticles, oldestObservedAt, newestObservedAt, sampleIncomplete } = check.coverage}
                 <dl>
                   <div><dt>Estimated articles</dt><dd>{articleCount.format(estimatedArticles)}</dd></div>
                   {#if estimatedArticles > 0 && (oldestObservedAt || newestObservedAt)}
@@ -156,6 +160,7 @@
                   {/if}
                 </dl>
                 {#if estimatedArticles === 0}<p class="muted">No articles reported.</p>
+                {:else if sampleIncomplete}<p class="incomplete">Date sampling was interrupted. Check the server logs for details.</p>
                 {:else if !oldestObservedAt && !newestObservedAt}<p class="muted">No dated headers were observed in the sample.</p>{/if}
               {/if}
             </div>
@@ -189,5 +194,6 @@
   .check-result dl + p { margin-block-start: .25rem; }
   .check-result dt { color: var(--lichen); }
   .check-result dd { margin: 0; font-weight: 600; }
+  .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }
 </style>

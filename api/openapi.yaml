@@ -449,7 +449,7 @@ paths:
                 group: {type: string, minLength: 1, maxLength: 255}
       responses:
         '200':
-          description: Estimated article count, article positions, and observed edge dates.
+          description: Estimated article count, article positions, and observed edge dates. An incomplete sample still includes the provider's count and bounds.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/GroupCoverage'}
@@ -901,6 +901,7 @@ components:
         lastArticle: {type: string, pattern: '^[1-9][0-9]*$'}
         oldestObservedAt: {type: string, format: date-time}
         newestObservedAt: {type: string, format: date-time}
+        sampleIncomplete: {type: boolean}
     SABServerInfo:
       type: object
       additionalProperties: false

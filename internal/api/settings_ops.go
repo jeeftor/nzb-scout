@@ -151,10 +151,12 @@ type groupCoverageResponse struct {
 	LastArticle       int64     `json:"lastArticle,omitempty,string"`
 	OldestObservedAt  time.Time `json:"oldestObservedAt,omitzero"`
 	NewestObservedAt  time.Time `json:"newestObservedAt,omitzero"`
+	SampleIncomplete  bool      `json:"sampleIncomplete,omitempty"`
 }
 
 func (h searchHandlers) checkGroupCoverage(w http.ResponseWriter, r *http.Request) {
-	provider := h.configuredProvider(w, r.PathValue("name"))
+	name := r.PathValue("name")
+	provider := h.configuredProvider(w, name)
 	if provider == nil {
 		return
 	}
@@ -172,11 +174,24 @@ func (h searchHandlers) checkGroupCoverage(w http.ResponseWriter, r *http.Reques
 	switch {
 	case errors.Is(err, nntp.ErrInvalidGroup):
 		h.failure(w, invalidQuery("Enter a valid newsgroup name."))
+		return
 	case errors.Is(err, nntp.ErrNoGroup):
 		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "group_not_found", Message: "This provider does not carry the newsgroup."})
-	case err != nil:
-		writeProblem(w, http.StatusBadGateway, &domain.Problem{Code: "provider_probe_failed", Message: "Could not read group coverage from the NNTP provider."})
-	default:
-		writeJSON(w, http.StatusOK, groupCoverageResponse(coverage))
+		return
 	}
+	if err != nil {
+		h.logger.WarnContext(ctx, "NNTP group coverage check failed", "provider", name, "group", input.Group, "error", err)
+		if coverage.EstimatedArticles == 0 {
+			writeProblem(w, http.StatusBadGateway, &domain.Problem{Code: "provider_probe_failed", Message: "Could not read the newsgroup from the NNTP provider. Test its connection in Settings or check the server logs."})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, groupCoverageResponse{
+		EstimatedArticles: coverage.EstimatedArticles,
+		FirstArticle:      coverage.FirstArticle,
+		LastArticle:       coverage.LastArticle,
+		OldestObservedAt:  coverage.OldestObservedAt,
+		NewestObservedAt:  coverage.NewestObservedAt,
+		SampleIncomplete:  err != nil,
+	})
 }
