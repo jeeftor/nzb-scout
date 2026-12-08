@@ -61,7 +61,7 @@
   let expanded = $state('')
   let sent = $state<Record<string, Send>>({})
   let status = $state<Record<string, SABStatus>>({})
-  let scan = $state<{ scanned: number; total: number; group?: string }>()
+  let scan = $state<{ scanned: number; total: number }>()
   let checks = $state<Record<string, CheckReport>>({})
   let activeChecks = $state<Record<string, string>>({})
   let startingChecks = $state<Record<string, boolean>>({})
@@ -379,7 +379,7 @@
     listen<EngineState & { engine: string }>('engine', ({ engine, ...state }) => {
       if (job) job.engines = { ...job.engines, [engine]: state }
     })
-    listen<{ engine: string; scanned: number; total: number; group?: string }>('progress', ({ engine, ...progress }) => {
+    listen<{ engine: string; scanned: number; total: number }>('progress', ({ engine, ...progress }) => {
       if (engine === 'directsearch') scan = progress
     })
     listen<{ checkId: string; resultId: string }>('check', ({ checkId, resultId }) => {

@@ -136,8 +136,8 @@ Search result rows show one badge per contributing engine below the subject, inc
 ## Sweep (engine board)
 This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary. Where a bundled favicon is available, show it decoratively beside the engine name. Serve these icons with the app and always show the text name.
 
-- **Time axis:** the track's x-axis is elapsed time, shared by every lane. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
-- **Direct search:** shows scan progress instead of time (`scanned / total` article positions across selected groups). Its summary reads "Scanning 41% of 2.1M headers".
+- **Time axis:** lanes that show elapsed time share the same x-axis. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
+- **Direct search:** while looking up archived headers, show an indeterminate track and the indexed header count for the selected groups when available. Live scans show a percentage of article positions once the date window is located. Use a steady indicator with reduced motion. When the search finishes, show its result and elapsed time.
 
 | State | Track | Summary text (examples) |
 |---|---|---|

@@ -90,4 +90,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M61 | **Retention calendar ticks** (header-archive-pilot.md). Show the observed year span alongside the article coverage bar. | Verify newest-first annual ticks, tight layouts, missing endpoint dates, and unchanged article counts. |
 
+| M62 | **Direct search progress** (ui.md, header-index-pilot.md). Show how many indexed headers are in scope for an archive search and a distinct live scan percentage. | Verify archive and live indicators, late subscribers, reduced motion, and terminal results. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

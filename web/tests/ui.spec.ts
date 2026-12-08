@@ -1525,24 +1525,34 @@ test('Search keeps a strict group limit in edited and repeated searches', async 
   expect(searches).toHaveLength(2);
 });
 
-test('direct search displays the fraction of headers scanned', async ({ page }) => {
-  await mockAPI(page);
-  const directJob: Job = {
-    ...job, status: 'running', results: [],
-    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
-  };
-  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: directJob }));
-  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
-    contentType: 'text/event-stream', body: [
-      `event: snapshot\ndata: ${JSON.stringify(directJob)}\n\n`,
-      'event: progress\ndata: {"engine":"directsearch","scanned":861000,"total":2100000}\n\n',
-    ].join(''),
-  }));
-  await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*Scanning 41% of/ });
-  await expect(lane).toBeVisible();
-  await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
-});
+for (const date of ['2026-12-08', undefined]) {
+  test(`Direct search displays ${date ? 'live scan progress' : 'indexed header scope'}`, async ({ page }) => {
+    await mockAPI(page);
+    const directJob: Job = {
+      ...job, query: { ...job.query, date }, status: 'running', results: [],
+      engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+    };
+    await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: directJob }));
+    await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+      contentType: 'text/event-stream', body: [
+        `event: snapshot\ndata: ${JSON.stringify(directJob)}\n\n`,
+        `event: progress\ndata: ${JSON.stringify({ engine: 'directsearch', scanned: date ? 861000 : 0, total: 2100000 })}\n\n`,
+      ].join(''),
+    }));
+    await page.goto(`/jobs/${jobId}`);
+    const lane = page.getByRole('button', {
+      name: date ? /Direct search.*Scanning 41% of .*positions/ : /Direct search.*Searching .* indexed headers/,
+    });
+    await expect(lane).toBeVisible();
+    if (date) {
+      await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
+    } else {
+      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', /lookup$/);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', 'none');
+    }
+  });
+}
 
 test('a search with no matches offers diagnostics without prompting for a date', async ({ page }) => {
   const { searches } = await mockAPI(page);

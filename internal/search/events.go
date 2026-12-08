@@ -16,9 +16,10 @@ type Event struct {
 const subscriberBuffer = 64
 
 type eventHub struct {
-	mu     sync.Mutex
-	jobs   map[string]map[chan Event]struct{}
-	closed bool
+	mu       sync.Mutex
+	jobs     map[string]map[chan Event]struct{}
+	closed   bool
+	progress map[string]progressEvent
 }
 
 // Subscribe registers a listener for subsequent events.
@@ -50,6 +51,9 @@ func (h *eventHub) subscribe(jobID string) (<-chan Event, func()) {
 	if h.jobs[jobID] == nil {
 		h.jobs[jobID] = make(map[chan Event]struct{})
 	}
+	if progress, ok := h.progress[jobID]; ok {
+		stream <- Event{Name: "progress", Data: progress}
+	}
 	h.jobs[jobID][stream] = struct{}{}
 	return stream, func() {
 		h.mu.Lock()
@@ -69,6 +73,19 @@ func (h *eventHub) publish(jobID string, events ...Event) {
 	defer h.mu.Unlock()
 	listeners := h.jobs[jobID]
 	for _, event := range events {
+		switch data := event.Data.(type) {
+		case progressEvent:
+			if h.progress == nil {
+				h.progress = make(map[string]progressEvent)
+			}
+			h.progress[jobID] = data
+		case engineEvent:
+			if progress, ok := h.progress[jobID]; ok && data.Engine == progress.Engine && data.Status != "searching" {
+				delete(h.progress, jobID)
+			}
+		case doneEvent:
+			delete(h.progress, jobID)
+		}
 		for stream := range listeners {
 			select {
 			case stream <- event:
@@ -97,6 +114,7 @@ func (h *eventHub) disconnect(jobID string) {
 		close(stream)
 	}
 	delete(h.jobs, jobID)
+	delete(h.progress, jobID)
 }
 
 func (h *eventHub) disconnectAll(permanent bool) {
@@ -109,6 +127,7 @@ func (h *eventHub) disconnectAll(permanent bool) {
 		}
 	}
 	clear(h.jobs)
+	clear(h.progress)
 }
 
 type engineEvent struct {
