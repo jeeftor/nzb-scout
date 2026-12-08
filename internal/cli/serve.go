@@ -143,7 +143,8 @@ func newServeLogger(stdout io.Writer, format string, level slog.Level) *slog.Log
 	}
 	logger := slog.New(handler)
 	build := buildInfo()
-	logger.Info("Starting nzb-scout", "version", build.Version, "commit", build.Commit, "buildDate", build.BuildDate)
+	logger.Info("VERSION "+build.Version+" | Starting nzb-scout",
+		"version", build.Version, "commit", build.Commit, "buildDate", build.BuildDate)
 	filter.Set(level)
 	return logger
 }

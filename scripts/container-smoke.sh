@@ -28,7 +28,7 @@ while [ "$attempt" -lt 30 ]; do
             *) printf '%s\n' 'The executable version does not match the image labels.' >&2; exit 1 ;;
         esac
         docker logs "$container" | sed -n '1p' | jq -e --arg version "$expected_version" --arg commit "$expected_commit" \
-            '.msg == "Starting nzb-scout" and .version == $version and .commit == $commit and (.buildDate | length > 0)' >/dev/null
+            '.msg == ("VERSION " + $version + " | Starting nzb-scout") and .version == $version and .commit == $commit and (.buildDate | length > 0)' >/dev/null
         printf '%s\n' 'Startup version verified in docker logs.'
         exit 0
     fi
