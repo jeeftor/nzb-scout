@@ -64,9 +64,10 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/results/{id}/check` | `{ full?, providers? }` | `202 { checkId }` |
 | GET | `/results/{id}/check` | | `CheckReport` (latest) |
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
+| POST | `/results/{id}/board-category` | `{ category }` | `204` after saving the selected live, visible category for the result’s saved abook.link board. Does not send the result. |
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/health` | | `{ status, message? }` with status `not_configured`, `available` or `unavailable`. Verifies access with the configured key. |
-| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories?, sabAbookCategoryMappings?, directArchiveGroups? }` from active configuration and the local index, without contacting external services. |
+| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories?, sabAbookCategoryMappings?, sabCanRememberBoard?, directArchiveGroups? }` from active configuration and the local index, without contacting external services. |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |

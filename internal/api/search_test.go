@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers/legacy"
 	apispec "github.com/jeeftor/nzb-scout/api"
+	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
@@ -459,5 +462,80 @@ func TestManualSendNormalizesBinSearchNZB(t *testing.T) {
 	send := requestAPI(handler, http.MethodPost, resultPath+"/send", "")
 	if send.Code != http.StatusOK || !strings.Contains(send.Body.String(), "fixture_binsearch") || uploads.Load() != 1 {
 		t.Fatalf("send returned %d and made %d uploads: %s", send.Code, uploads.Load(), send.Body)
+	}
+}
+
+func TestRememberResultBoardCategoryAppliesWithoutRestart(t *testing.T) {
+	dir := t.TempDir()
+	options := config.Options{ConfigPath: filepath.Join(dir, "config.yaml")}
+	if err := os.WriteFile(options.ConfigPath, []byte("sabnzbd:\n  visible_categories: [kids, missing]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	database, err := store.Open(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("mode") != "get_cats" {
+			t.Error("remembering a category must not upload an NZB")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = io.WriteString(w, `{"categories":["*","kids","hidden"]}`)
+	}))
+	defer fixture.Close()
+	client, err := sab.New(fixture.URL, "fixture-key", 2*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	for _, item := range []struct{ id, board string }{{"known", "kids-board"}, {"unknown", ""}} {
+		job := &domain.Job{
+			ID: item.id, Status: "running", CreatedAt: time.Now(),
+			Query:   domain.Query{Header: "fixture", SourceURL: "https://abook.link/d/12", SourceBoard: item.board},
+			Results: []domain.Result{{ID: item.id + "-result", Subject: "fixture"}},
+		}
+		if err := database.CreateJob(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+		job.Status = "done"
+		if err := database.SaveJob(ctx, job); err != nil {
+			t.Fatal(err)
+		}
+	}
+	handler := NewHandler(database, Options{
+		Config: cfg, ConfigEditor: config.NewEditor(cfg, options),
+		Search: search.New(database, nil, client, search.Options{DataDir: dir}),
+	})
+	for _, testcase := range []struct {
+		result, category string
+		status           int
+	}{
+		{"unknown-result", "kids", http.StatusBadRequest},
+		{"known-result", "*", http.StatusBadRequest},
+		{"known-result", "hidden", http.StatusBadRequest},
+		{"known-result", "missing", http.StatusBadRequest},
+		{"known-result", "kids", http.StatusNoContent},
+	} {
+		path := "/api/v1/results/" + testcase.result + "/board-category"
+		response := requestAPI(handler, http.MethodPost, path, `{"category":"`+testcase.category+`"}`)
+		if response.Code != testcase.status {
+			t.Fatalf("%s category %q returned %d: %s", path, testcase.category, response.Code, response.Body)
+		}
+		checkContract(t, http.MethodPost, path, response)
+	}
+	capabilities := requestAPI(handler, http.MethodGet, "/api/v1/capabilities", "")
+	if capabilities.Code != http.StatusOK || !strings.Contains(capabilities.Body.String(), `"sabAbookCategoryMappings":["kids-board=kids"]`) ||
+		!strings.Contains(capabilities.Body.String(), `"sabCanRememberBoard":true`) {
+		t.Fatalf("saved mapping unavailable in current capabilities: %s", capabilities.Body)
+	}
+	settings := requestAPI(handler, http.MethodGet, "/api/v1/config", "")
+	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `"restartRequired":false`) {
+		t.Fatalf("mapping unexpectedly requires a restart: %s", settings.Body)
 	}
 }

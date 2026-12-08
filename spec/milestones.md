@@ -78,4 +78,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M55 | **Persistent Settings actions** (ui.md). Keep save, discard, and save feedback in view while Settings scrolls. | Verify the actions remain reachable at phone width when adding a download mapping and after navigating between settings sections. |
 
+| M56 | **Remember board categories from Send** (ui.md, api.md, sabnzbd.md). Show the board and save an explicit category choice for it. | Verify known and missing boards, live category eligibility, immediate mapping changes, locked settings, and independent send failure behavior. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

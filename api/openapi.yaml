@@ -814,6 +814,32 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}/board-category:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: rememberBoardCategory
+      summary: Save a live SABnzbd category for the result's saved abook.link board
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [category]
+              properties:
+                category: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '204': {description: The mapping was saved and applies immediately.}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/capabilities:
     get:
       operationId: getCapabilities
@@ -1122,6 +1148,7 @@ components:
           type: array
           description: Active board-slug=category mappings used to preselect a Send drawer category.
           items: {type: string}
+        sabCanRememberBoard: {type: boolean, description: The drawer can save a category mapping for a known board.}
         directArchiveGroups:
           type: array
           description: Groups with committed articles in the local index for the active Direct search provider.

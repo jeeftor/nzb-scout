@@ -516,6 +516,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/results/{id}/board-category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a live SABnzbd category for the result's saved abook.link board */
+        post: operations["rememberBoardCategory"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/capabilities": {
         parameters: {
             query?: never;
@@ -753,6 +772,8 @@ export interface components {
             sabVisibleCategories?: string[];
             /** @description Active board-slug=category mappings used to preselect a Send drawer category. */
             sabAbookCategoryMappings?: string[];
+            /** @description The drawer can save a category mapping for a known board. */
+            sabCanRememberBoard?: boolean;
             /** @description Groups with committed articles in the local index for the active Direct search provider. */
             directArchiveGroups?: string[];
         };
@@ -2203,6 +2224,40 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["BodyTooLarge"];
+            502: components["responses"]["UpstreamError"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    rememberBoardCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    category: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The mapping was saved and applies immediately. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["BodyTooLarge"];
             502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];

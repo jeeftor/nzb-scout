@@ -104,12 +104,7 @@
     }).catch(() => {
       if (!lifetime.signal.aborted) groupConfigError = true
     })
-    const activeServices = request<Capabilities>('/api/v1/capabilities', { signal: lifetime.signal })
-      .then((available) => { capabilities = available; return available })
-      .catch(() => {
-        if (!lifetime.signal.aborted) capabilities = null
-        return null
-      })
+    const activeServices = refreshCapabilities(lifetime.signal)
     const poll = setInterval(() => {
       void refreshSABStatus()
       for (const id of Object.keys(activeChecks)) void refreshCheck(id)
@@ -558,6 +553,23 @@
     target = result
   }
 
+  async function refreshCapabilities(signal: AbortSignal) {
+    try {
+      const available = await request<Capabilities>('/api/v1/capabilities', { signal })
+      if (!signal.aborted) capabilities = available
+      return available
+    } catch {
+      return null
+    }
+  }
+
+  function rememberBoardCategory(board: string, category: string) {
+    if (!capabilities) return
+    const prefix = board + '='
+    const remaining = capabilities.sabAbookCategoryMappings?.filter((rule) => !rule.startsWith(prefix)) ?? []
+    capabilities = { ...capabilities, sabAbookCategoryMappings: [...remaining, prefix + category] }
+  }
+
   function showSend(record: Send) {
     rememberSend(record)
     flash(`Sent to SABnzbd as “${record.name}”`)
@@ -950,14 +962,19 @@
   {#if !editing && noMatches && job}{@render engineDetails(job)}{/if}
 
   {#if target}
+    {@const board = job?.query.sourceBoard}
     <SendDrawer
       result={target}
       initialName={job?.query.title || title || header}
       initialPassword={password}
       initialCategory={category}
-      mappedCategory={sourceBoard
-        ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(sourceBoard + '='))?.slice(sourceBoard.length + 1)
+      {board}
+      mappedCategory={board
+        ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(board + '='))?.slice(board.length + 1)
         : undefined}
+      canRememberBoard={capabilities?.sabCanRememberBoard}
+      {refreshCapabilities}
+      onRemember={rememberBoardCategory}
       defaultCategory={capabilities?.sabDefaultCategory}
       visibleCategories={capabilities?.sabVisibleCategories}
       onClose={() => { target = null }}

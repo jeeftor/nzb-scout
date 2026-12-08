@@ -16,10 +16,14 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/jeeftor/nzb-scout/internal/domain"
 )
 
 // ErrLocked means the deployment, environment, or command line controls a setting.
 var ErrLocked = errors.New("configuration is locked")
+
+const abookCategoryMappingsPath = "sabnzbd.abook_category_mappings"
 
 // SettingsField describes the active value and any saved replacement for a setting.
 type SettingsField struct {
@@ -42,7 +46,7 @@ type SettingsView struct {
 	ReadOnly        bool                     `json:"readOnly,omitempty"`
 }
 
-// Editor validates and saves changes without reloading the active configuration.
+// Editor validates and saves settings. Board mappings apply immediately.
 type Editor struct {
 	active  *Config
 	options Options
@@ -123,7 +127,44 @@ func (editor *Editor) PreviewSABnzbd(address, apiKey *string) (SABnzbd, error) {
 	return connection, nil
 }
 
+// RememberAbookCategory updates one board mapping while preserving rules for other boards.
+func (editor *Editor) RememberAbookCategory(board, category string) error {
+	if !domain.ValidSourceBoard(board) || !validSABCategory(category) {
+		return settingError(abookCategoryMappingsPath, "choose a valid board and category")
+	}
+	_, err := editor.edit(false, func(saved *Config) map[string]any {
+		mappings := slices.Clone(saved.SABnzbd.AbookCategoryMappings)
+		prefix := board + "="
+		rule := prefix + category
+		index := slices.IndexFunc(mappings, func(mapping string) bool {
+			return strings.HasPrefix(mapping, prefix)
+		})
+		if index < 0 {
+			mappings = append(mappings, rule)
+		} else {
+			mappings[index] = rule
+		}
+		return map[string]any{"sabnzbd": map[string]any{"abook_category_mappings": mappings}}
+	})
+	return err
+}
+
+// AbookCategoryMappings returns the current rules and whether settings can edit them.
+func (editor *Editor) AbookCategoryMappings() ([]string, bool, error) {
+	view, err := editor.View()
+	if err != nil {
+		return nil, false, err
+	}
+	field := view.Fields[abookCategoryMappingsPath]
+	mappings, _ := field.Value.([]string)
+	return mappings, field.Editable, nil
+}
+
 func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, error) {
+	return editor.edit(forSetup, func(*Config) map[string]any { return patch })
+}
+
+func (editor *Editor) edit(forSetup bool, change func(*Config) map[string]any) (SettingsView, error) {
 	editor.mu.Lock()
 	defer editor.mu.Unlock()
 	original, saved, info, err := editor.readSaved()
@@ -136,6 +177,7 @@ func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, 
 		return SettingsView{}, fmt.Errorf("%w: the config file is read-only", ErrLocked)
 	}
 
+	patch := change(saved)
 	patchJSON, err := json.Marshal(patch)
 	if err != nil || patch == nil {
 		return SettingsView{}, settingError("", "expected a settings object")
@@ -352,8 +394,11 @@ func viewSettings(active, saved *Config, readOnly, forSetup bool) SettingsView {
 			!slices.EqualFunc(active.Providers, saved.Providers, func(left, right Provider) bool { return left.Name == right.Name }),
 	}
 	for path, current := range activeFields {
-		field := describeSetting(current)
 		pending, exists := savedFields[path]
+		if path == abookCategoryMappingsPath && exists && current.reason == "" {
+			current = pending
+		}
+		field := describeSetting(current)
 		if exists && field.Reason == "" {
 			field.Reason = pending.reason
 		}
