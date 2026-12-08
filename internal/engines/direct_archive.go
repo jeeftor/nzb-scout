@@ -17,19 +17,27 @@ const (
 	archivedPostGap    = 24 * time.Hour
 )
 
-func (d *Direct) searchArchive(ctx context.Context, query domain.Query) ([]domain.Result, error) {
-	indexed, err := d.index.SearchableGroups(ctx, d.settings.Provider)
+func (d *Direct) searchArchive(ctx context.Context, query domain.Query, progress func(int64, int64)) ([]domain.Result, error) {
+	indexed, err := d.index.IndexedHeaderCounts(ctx, d.settings.Provider)
 	if err != nil {
 		return nil, &domain.EngineFailure{Code: "direct_index_read", Cause: err}
 	}
 	groups := slices.DeleteFunc(slices.Clone(d.groups(query.Groups)), func(group string) bool {
-		return !slices.Contains(indexed, group)
+		return indexed[group] == 0
 	})
 	if len(groups) == 0 {
 		return nil, &domain.EngineFailure{Code: "direct_index_empty"}
 	}
 	if d.settings.FirstGroupOnly {
 		groups = groups[:1]
+	}
+
+	if progress != nil {
+		var total int64
+		for _, group := range groups {
+			total += indexed[group]
+		}
+		progress(0, total)
 	}
 
 	posts := make([][]*directPost, 0, len(groups))

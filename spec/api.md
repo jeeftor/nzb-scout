@@ -115,6 +115,7 @@ event: check     data: { checkId, resultId, provider, checked, present, total, d
 event: sent      data: SendRecord
 event: done      data: { status }
 ```
+- For a live Direct search, `progress` counts visited article positions. For archive Direct search, `total` is the indexed header count in scope and `scanned` is zero. The latest progress for an active engine follows the snapshot for late or reconnecting clients.
 - A keepalive comment is sent every 15 s.
 - The stream stays open after `done`, so later check and send events still arrive. The client closes it.
 - `results` replaces the result list after exact deduplication. On reconnect, the client gets a fresh snapshot. A slow client can reconnect if it falls behind the event buffer.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.10
+
+- See how many indexed headers Direct search is looking through. Live NNTP scans show the percentage of article positions checked.
+
 ## 0.11.9
 
 - See one tick per year in the Headers retention timeline, with fewer labels on narrow screens.

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/domain"
 	"github.com/jeeftor/nzb-scout/internal/engines"
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
@@ -133,6 +134,20 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 		time.Sleep(5 * time.Millisecond)
 	}
 	assertGroups([]string{group})
+	reportedScope := false
+	_, err = engine.Search(t.Context(), domain.Query{Header: "missing"}, func(scanned, total int64) {
+		reportedScope = true
+		if scanned != 0 || total != segmentCount+1 {
+			t.Errorf("indexed search scope = %d/%d, want 0/%d", scanned, total, segmentCount+1)
+		}
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reportedScope {
+		t.Fatal("archive search did not report its indexed header count")
+	}
 
 	postJob := func(payload string) string {
 		t.Helper()

@@ -69,7 +69,7 @@ func (d *Direct) Search(ctx context.Context, query domain.Query, progress func(i
 		return nil, err
 	}
 	if query.Date == "" {
-		return d.searchArchive(ctx, query)
+		return d.searchArchive(ctx, query, progress)
 	}
 	if d.settings.Step < 1 || d.settings.Connections < 1 {
 		return nil, errors.New("direct search requires positive batch and connection limits")
