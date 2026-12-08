@@ -82,4 +82,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M57 | **First-visit Search guide** (onboarding.md, ui.md). Introduce public search, show enabled engines, and link to optional connections. | Verify dismissal and reopening, keyboard focus, browsing without storage, links that bypass the guide, and searching without setup. |
 
+| M58 | **Direct Getting started link** (onboarding.md). Open the Search guide from a shareable URL. | Verify the path in the production UI, reopening after dismissal, and compatibility with the previous link. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

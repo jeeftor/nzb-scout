@@ -140,14 +140,20 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await page.reload();
   await expect(guide).toHaveCount(0);
 
+  await page.goto('/search?getting-started=1');
+  await expect(guide).toBeVisible();
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page).toHaveURL(/\/search$/);
   await page.goto('/settings');
   await page.getByRole('link', { name: 'Getting started', exact: true }).click();
+  await expect(page).toHaveURL(/\/getting-started$/);
   await expect(guide).toBeVisible();
   await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(guide).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await guide.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
   await expect(guide).toHaveCount(0);
+  await expect(page).toHaveURL(/\/search$/);
   await header.fill('EXAMPLE123');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   const download = page.waitForEvent('download');

@@ -605,7 +605,7 @@
 <header class="settings-heading">
   <div>
     <h1>Settings</h1>
-    <a href="/search?getting-started=1">Getting started</a>
+    <a href="/getting-started">Getting started</a>
   </div>
   <label class="setting-search">Find a setting <input type="search" bind:value={settingSearch} /></label>
 </header>
