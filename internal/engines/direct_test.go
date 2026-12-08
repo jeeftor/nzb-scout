@@ -176,9 +176,15 @@ func TestDirectSparseProbesAreBounded(t *testing.T) {
 	}
 	var probes int
 	for _, command := range fixture.commands() {
-		if strings.HasPrefix(command, "OVER ") {
-			probes++
+		if !strings.HasPrefix(command, "OVER ") {
+			continue
 		}
+		// The one-time capability probe always asks for a single article.
+		var first, last int64
+		if _, err := fmt.Sscanf(strings.TrimPrefix(command, "OVER "), "%d-%d", &first, &last); err == nil && first == last {
+			continue
+		}
+		probes++
 	}
 	if probes != maxDirectDateProbes {
 		t.Fatalf("made %d overview probes, expected %d", probes, maxDirectDateProbes)

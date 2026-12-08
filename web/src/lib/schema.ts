@@ -598,12 +598,18 @@ export interface components {
             code?: string;
             /** @description Upstream HTTP status when available. */
             httpStatus?: number;
+            /** @description Detected NNTP overview method (over, xhdr, or xover) when a group probe ran. */
+            overview?: string;
+            /** @description Safe reason an overview probe could not run. */
+            overviewError?: string;
         };
         ProviderInfo: {
             name: string;
             host: string;
             connections: number;
             disabledReason?: string;
+            /** @description Detected NNTP overview method once known. */
+            overview?: string;
         };
         GroupCoverage: {
             /** Format: int64 */
@@ -1333,7 +1339,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Newsgroup used to probe overview command support. */
+                    group?: string;
+                };
+            };
+        };
         responses: {
             /** @description Outcome and latency of the test. */
             200: {

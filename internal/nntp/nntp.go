@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
@@ -33,8 +34,10 @@ var ErrInvalidGroup = errors.New("invalid NNTP newsgroup")
 
 // Provider shares a connection limit across all operations against a server.
 type Provider struct {
-	config config.Provider
-	slots  chan struct{}
+	config     config.Provider
+	slots      chan struct{}
+	overview   atomic.Int32
+	overviewMu sync.Mutex
 }
 
 // New creates a provider without making a network connection.
@@ -129,7 +132,6 @@ type Session struct {
 	shutdown func() error
 	stop     func() bool
 	closed   sync.Once
-	xover    bool
 }
 
 // Close closes the connection and releases its provider slot.

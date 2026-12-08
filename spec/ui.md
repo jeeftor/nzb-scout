@@ -194,7 +194,7 @@ Use a side navigation on wide Settings layouts and a compact section grid on nar
 
 Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Color environment variable names distinctly from YAML keys.
 
-Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
+Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. Once a provider's overview method is known, show it alongside the provider in Connections and in the connection test result. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
 When browser connection editing is disabled, show **Setup key required** and put the instructions under **Configure a setup key**. Keep the disclosure and option information buttons usable by keyboard and touch.
 

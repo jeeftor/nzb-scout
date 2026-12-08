@@ -65,9 +65,9 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 	})
 
 	providerPath := "/api/v1/providers/fixture/test"
-	probe := requestAPI(handler, http.MethodPost, providerPath, "")
+	probe := requestAPI(handler, http.MethodPost, providerPath, `{"group":"alt.binaries.fixture"}`)
 	var probeResult search.EngineTest
-	if err := json.Unmarshal(probe.Body.Bytes(), &probeResult); err != nil || probe.Code != http.StatusOK || !probeResult.OK {
+	if err := json.Unmarshal(probe.Body.Bytes(), &probeResult); err != nil || probe.Code != http.StatusOK || !probeResult.OK || probeResult.Overview != "over" {
 		t.Fatalf("provider test returned %d: %s (%v)", probe.Code, probe.Body, err)
 	}
 	checkContract(t, http.MethodPost, providerPath, probe)

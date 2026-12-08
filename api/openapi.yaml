@@ -418,6 +418,15 @@ paths:
           in: path
           required: true
           schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                group: {type: string, description: Newsgroup used to probe overview command support.}
       responses:
         '200':
           description: Outcome and latency of the test.
@@ -882,6 +891,8 @@ components:
         error: {type: string}
         code: {type: string, description: Safe diagnostic failure code.}
         httpStatus: {type: integer, description: Upstream HTTP status when available.}
+        overview: {type: string, description: 'Detected NNTP overview method (over, xhdr, or xover) when a group probe ran.'}
+        overviewError: {type: string, description: Safe reason an overview probe could not run.}
     ProviderInfo:
       type: object
       additionalProperties: false
@@ -891,6 +902,7 @@ components:
         host: {type: string}
         connections: {type: integer}
         disabledReason: {type: string}
+        overview: {type: string, description: Detected NNTP overview method once known.}
     GroupCoverage:
       type: object
       additionalProperties: false

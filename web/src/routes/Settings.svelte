@@ -145,6 +145,12 @@
     if (typeof selected !== 'string') return undefined
     return providers?.find(({ name }) => name.toLowerCase() === selected.trim().toLowerCase())
   })
+  const directGroups = $derived.by(() => {
+    const field = view?.fields[directGroupsPath]
+    const value = field ? editValue(directGroupsPath, field) : null
+    if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean)
+    return typeof value === 'string' ? splitList(value) : []
+  })
   const groupProviderProblem = $derived(
     providerError || (providers
       ? directProvider?.disabledReason || (directProvider ? '' : 'Choose a configured NNTP provider to check group coverage.')
@@ -293,9 +299,10 @@
   async function testConnection(target: TestTarget, name: string) {
     testState[target][name] = { running: true, text: 'Testing…', failed: false }
     try {
-      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, {})
+      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, target === 'providers' ? { group: directGroups[0] } : {})
+      const detail = reply.overview ? ` · overview: ${reply.overview}` : reply.overviewError ? ' · overview probe failed' : ''
       testState[target][name] = {
-        running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms` : (reply.error ?? 'Test failed'), failed: !reply.ok,
+        running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms${detail}` : (reply.error ?? 'Test failed'), failed: !reply.ok,
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Connection failed'
@@ -482,7 +489,7 @@
           <div>
             <strong>{provider.name}</strong>
             {#if provider.host}<p class="mono provider-host">{provider.host}</p>{/if}
-            <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}</p>
+            <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}{#if provider.overview} · overview {provider.overview}{/if}</p>
             {#if provider.disabledReason}<p class="muted">{provider.disabledReason}</p>{/if}
           </div>
           {#if !provider.disabledReason}

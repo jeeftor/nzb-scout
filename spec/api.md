@@ -72,8 +72,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
-| GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
-| POST | `/providers/{name}/test` | | `{ ok, latencyMs, error? }` |
+| GET | `/providers` | | `[{ name, host, connections, overview? }]` (secrets never included; `overview` is the detected method once known) |
+| POST | `/providers/{name}/test` | optional `{ group }` | `{ ok, latencyMs, error?, overview?, overviewError? }`. With a group, also probes overview support and reports the detected method. |
 | POST | `/providers/{name}/groups/coverage` | `{ group }` | Provider-estimated article count, first and last article positions as decimal strings when available, optional oldest and newest observed dates, and `sampleIncomplete: true` if date sampling failed after GROUP succeeded. |
 | GET | `/openapi.json` | | the spec |
 
