@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.3/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.4/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.3
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.4
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.3/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.4/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -86,7 +86,7 @@ Choose **Check coverage** on a group to see the selected NNTP provider's article
 
 If date sampling is interrupted, you can still see the provider's article estimate. If the check fails, use **Settings → Connections → Test connection** for that provider and look for `NNTP group coverage check failed` in the container logs. If you use a reverse proxy and receive an HTTP 502 or 504 without details, compare its logs with the app logs.
 
-Select the **ⓘ** beside a setting to see what it controls and how to enter its value.
+Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
 On the Search page, open **Direct search groups and post date** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 

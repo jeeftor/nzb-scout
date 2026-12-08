@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.3';
+const fixtureVersion = '0.6.4';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -52,7 +52,8 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'server.base_url': { value: 'https://nzb.example.net', source: 'env', editable: false },
             'sabnzbd.url': { value: 'https://sab.example.net', source: 'env', editable: false },
             'sabnzbd.category': { value: 'audio', source: 'file', editable: true },
-            'sabnzbd.api_key': { set: true, source: 'env-file', editable: false },
+            'sabnzbd.api_key': { set: true, source: 'env-file', editable: false, envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
+            'sabnzbd.priority': { value: -100, source: 'file', editable: true },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
@@ -134,8 +135,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
               await expect(buildInfo.locator('time')).toHaveAttribute('datetime', createdAt);
               const setup = page.getByRole('region', { name: 'Connection setup', exact: true });
-              await expect(setup.getByText('Browser setup off', { exact: true })).toBeVisible();
-              const instructions = setup.getByText('Enable browser setup', { exact: true });
+              await expect(setup.getByText('Setup key required', { exact: true })).toBeVisible();
+              const instructions = setup.getByText('Configure a setup key', { exact: true });
               const deploymentKey = setup.getByText('NZBSCOUT_SERVER_SETUP_KEY_FILE', { exact: true });
               await expect(deploymentKey).toBeHidden();
               await instructions.press('Enter');
@@ -147,11 +148,25 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await sabnzbd.click();
               await expect(config.getByText('API key', { exact: true })).toBeVisible();
               await expect(config.getByText('Environment file', { exact: true })).toBeVisible();
-              await expect(config.getByText('Config file', { exact: true })).toBeVisible();
+              await expect(config.locator('[id="config-sabnzbd.category-source"]').getByText('Config file', { exact: true })).toBeVisible();
               await expect(config.getByText('Set', { exact: true })).toBeVisible();
+              await expect(config.getByText('NZBSCOUT_SABNZBD_API_KEY_FILE', { exact: true })).toBeVisible();
+              const categoryHelp = config.getByRole('button', { name: 'About Category' });
+              const priorityHelp = config.getByRole('button', { name: 'About Priority' });
+              await categoryHelp.press('Enter');
+              await priorityHelp.click();
+              await expect(categoryHelp).toHaveAttribute('aria-expanded', 'true');
+              await expect(priorityHelp).toHaveAttribute('aria-expanded', 'true');
+              await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+              await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+              await expect.poll(async () => (await page.getByRole('banner').boundingBox())?.y).toBe(0);
               await checkAccessibility(page);
-              await page.screenshot({ path: testInfo.outputPath('configuration-status.png'), fullPage: true, animations: 'disabled' });
+              await page.screenshot({ path: testInfo.outputPath('configuration-status.png'), animations: 'disabled' });
+              await categoryHelp.press('Enter');
+              await expect(categoryHelp).toHaveAttribute('aria-expanded', 'false');
+              await expect(priorityHelp).toHaveAttribute('aria-expanded', 'true');
               await sabnzbd.click();
+              await page.evaluate(() => window.scrollTo(0, 0));
             }
           }
           await expect(headerVersion).toBeVisible();
@@ -414,7 +429,7 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Default newsgroups for Direct search. You can override them on the Search page.')).toBeVisible();
   await windowInfo.click();
-  await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
+  await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('How many hours to scan before the post date or time you enter.')).toBeVisible();
   await checkAccessibility(page);
   await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
@@ -907,7 +922,7 @@ test('Settings tells you which origin setting to change when a test is rejected'
     status: 403, json: { error: { message: "Use this app's origin to change application state." } },
   }));
   await page.goto('/settings');
-  await page.getByText('Enable browser setup', { exact: true }).click();
+  await page.getByText('Configure a setup key', { exact: true }).click();
   await expect(page.getByText('NZBSCOUT_SERVER_SETUP_KEY', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   await page.getByRole('button', { name: 'Test NZBIndex' }).click();

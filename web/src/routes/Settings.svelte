@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import DirectGroups from '../components/DirectGroups.svelte'
   import { post, request } from '../lib/api'
@@ -100,7 +101,7 @@
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
   let groupInput = $state('')
-  let expandedHelp = $state('')
+  const expandedHelp = new SvelteSet<string>()
   let configError = $state('')
   let saveStatus = $state('')
   let saving = $state(false)
@@ -211,6 +212,7 @@
 
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
+    if (path === 'sabnzbd.url') return 'URL'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
@@ -345,8 +347,8 @@
   {@const keys = path.split('.')}
   <div class="setting-location">
     <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code>{keys[0]}</code> entry named <code>{keys[1]}</code>, key <code>{keys[2]}</code>{:else}<code>{path}</code>{/if}</div>
-    {#if field.envVar}<div>Environment <code>{field.envVar}</code></div>{/if}
-    {#if field.envFileVar}<div>Secret file <code>{field.envFileVar}</code></div>{/if}
+    {#if field.envVar}<div>Environment <code class="env-var">{field.envVar}</code></div>{/if}
+    {#if field.envFileVar}<div>Secret file <code class="env-var">{field.envFileVar}</code></div>{/if}
   </div>
 {/snippet}
 
@@ -364,13 +366,13 @@
             type="button"
             class="setting-help"
             aria-label={`About ${displayName(path)}`}
-            aria-expanded={expandedHelp === path}
+            aria-expanded={expandedHelp.has(path)}
             aria-controls={`${fieldId}-help`}
-            onclick={() => { expandedHelp = expandedHelp === path ? '' : path }}
+            onclick={() => { if (!expandedHelp.delete(path)) expandedHelp.add(path) }}
           >ⓘ</button>
         {/if}
       </div>
-      {#if help}<p id={`${fieldId}-help`} class="setting-help-copy muted" hidden={expandedHelp !== path}>{help}</p>{/if}
+      {#if help}<p id={`${fieldId}-help`} class="setting-help-copy" hidden={!expandedHelp.has(path)}>{help}</p>{/if}
       <div id={`${fieldId}-source`} class="field-source muted">
         <span class="source-tag" data-source={field.source}>{sourceLabels[field.source] ?? field.source}</span>
         {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
@@ -657,10 +659,11 @@
   .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
   .field-title { display: flex; align-items: center; gap: .375rem; }
   .setting-help { flex: none; inline-size: 1.875rem; min-block-size: 1.875rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; font-size: .9rem; color: var(--lichen); }
-  .setting-help[aria-expanded='true'] { border-color: var(--action); background: var(--surface-subtle); }
-  .setting-help-copy { margin: .375rem 0 0; font-size: var(--t-small); }
+  .setting-help[aria-expanded='true'] { color: var(--timeline); border-color: var(--timeline); background: var(--surface-subtle); }
+  .setting-help-copy { margin: .375rem 0 0; padding: .375rem .5rem; border-inline-start: 2px solid var(--timeline); border-radius: 0 .375rem .375rem 0; background: color-mix(in oklch, var(--timeline) 8%, var(--petrol-raised)); color: var(--timeline); font-size: var(--t-small); }
   .setting-location { line-height: 1.55; }
   .setting-location code { overflow-wrap: anywhere; }
+  .setting-location .env-var { color: var(--action); }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
   .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
   .source-tag[data-source='file'] { color: var(--timeline); border-color: color-mix(in oklch, var(--timeline) 35%, var(--line)); background: color-mix(in oklch, var(--timeline) 10%, var(--petrol-raised)); }
@@ -688,7 +691,7 @@
   }
   @media (min-width: 1000px) {
     .settings-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
-    .settings-sections { position: sticky; inset-block-start: 1rem; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+    .settings-sections { position: sticky; inset-block-start: calc(var(--app-bar-height) + 1rem); grid-template-columns: minmax(0, 1fr); gap: .25rem; }
     .settings-sections button { justify-content: flex-start; padding-inline: .75rem; border-color: transparent; background: transparent; }
     .settings-sections button:hover { background: var(--surface-subtle); }
     .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
