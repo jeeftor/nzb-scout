@@ -80,4 +80,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M56 | **Remember board categories from Send** (ui.md, api.md, sabnzbd.md). Show the board and save an explicit category choice for it. | Verify known and missing boards, live category eligibility, immediate mapping changes, locked settings, and independent send failure behavior. |
 
+| M57 | **First-visit Search guide** (onboarding.md, ui.md). Introduce public search, show enabled engines, and link to optional connections. | Verify dismissal and reopening, keyboard focus, browsing without storage, links that bypass the guide, and searching without setup. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

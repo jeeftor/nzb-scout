@@ -603,7 +603,10 @@
 <svelte:head><title>Settings · nzb-scout</title></svelte:head>
 
 <header class="settings-heading">
-  <h1>Settings</h1>
+  <div>
+    <h1>Settings</h1>
+    <a href="/search?getting-started=1">Getting started</a>
+  </div>
   <label class="setting-search">Find a setting <input type="search" bind:value={settingSearch} /></label>
 </header>
 <div class="settings-layout">
