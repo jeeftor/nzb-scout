@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.0';
+const fixtureVersion = '0.6.1';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -51,6 +51,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
           fields: {
             'server.base_url': { value: 'https://nzb.example.net', source: 'env', editable: false },
             'sabnzbd.url': { value: 'https://sab.example.net', source: 'env', editable: false },
+            'sabnzbd.category': { value: 'audio', source: 'file', editable: true },
             'sabnzbd.api_key': { set: true, source: 'env-file', editable: false },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
@@ -135,6 +136,16 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(deploymentKey).toBeVisible();
               await instructions.press('Enter');
               await expect(deploymentKey).toBeHidden();
+              const config = page.getByRole('region', { name: 'Configuration', exact: true });
+              const sabnzbd = config.getByText('SABnzbd', { exact: true });
+              await sabnzbd.click();
+              await expect(config.getByText('API key', { exact: true })).toBeVisible();
+              await expect(config.getByText('Environment file', { exact: true })).toBeVisible();
+              await expect(config.getByText('Config file', { exact: true })).toBeVisible();
+              await expect(config.getByText('Set', { exact: true })).toBeVisible();
+              await checkAccessibility(page);
+              await page.screenshot({ path: testInfo.outputPath('configuration-status.png'), fullPage: true, animations: 'disabled' });
+              await sabnzbd.click();
             }
           }
           await expect(headerVersion).toBeVisible();

@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.0/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.1/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.0
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.1
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.0/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.1/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)

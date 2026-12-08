@@ -210,6 +210,7 @@
   }
 
   function displayName(path: string) {
+    if (path === 'sabnzbd.api_key') return 'API key'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
@@ -371,7 +372,7 @@
       </div>
       {#if help}<p id={`${fieldId}-help`} class="setting-help-copy muted" hidden={expandedHelp !== path}>{help}</p>{/if}
       <div id={`${fieldId}-source`} class="field-source muted">
-        <span class="source-tag">{sourceLabels[field.source] ?? field.source}</span>
+        <span class="source-tag" data-source={field.source}>{sourceLabels[field.source] ?? field.source}</span>
         {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
         {#if field.reason}<p>{field.reason}</p>{/if}
         {#if !field.editable || field.set === false}{@render settingLocation(path, field)}{/if}
@@ -390,7 +391,7 @@
           onChange={(groups) => edit(path, field, groups)}
         />
       {:else if field.set !== undefined}
-        <span>{field.set ? 'Set' : 'Empty'}</span>
+        <span class="secret-state" class:is-set={field.set}>{field.set ? 'Set' : 'Empty'}</span>
       {:else if field.editable}
         {#if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
@@ -662,6 +663,10 @@
   .setting-location code { overflow-wrap: anywhere; }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
   .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
+  .source-tag[data-source='file'] { color: var(--timeline); border-color: color-mix(in oklch, var(--timeline) 35%, var(--line)); background: color-mix(in oklch, var(--timeline) 10%, var(--petrol-raised)); }
+  .source-tag:is([data-source='env'], [data-source='env-file'], [data-source='flag']) { color: var(--action); border-color: color-mix(in oklch, var(--action) 35%, var(--line)); background: var(--action-wash); }
+  .secret-state { display: inline-block; padding: .125rem .5rem; border: 1px solid var(--line); border-radius: 2rem; color: var(--lichen); font-size: var(--t-small); font-weight: 600; }
+  .secret-state.is-set { color: var(--verdigris); border-color: color-mix(in oklch, var(--verdigris) 35%, var(--line)); background: color-mix(in oklch, var(--verdigris) 8%, var(--petrol-raised)); }
   .field-source p { flex-basis: 100%; margin: 0; }
   .field-control input:not([type='checkbox']), .field-control select { width: 100%; }
   .field-control input[type='checkbox'] { inline-size: 1.2rem; block-size: 1.2rem; }
