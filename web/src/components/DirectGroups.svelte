@@ -1,0 +1,193 @@
+<script lang="ts">
+  import { post } from '../lib/api'
+  import type { components } from '../lib/schema'
+
+  type Provider = components['schemas']['ProviderInfo']
+  type Coverage = components['schemas']['GroupCoverage']
+  type Check = { state: 'checking' } | { state: 'ready'; coverage: Coverage } | { state: 'failed'; message: string }
+
+  let {
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange,
+  }: {
+    id: string
+    groups: string[]
+    editable: boolean
+    entry: string
+    provider: Provider | undefined
+    providerProblem: string
+    onChange: (groups: string[]) => void
+  } = $props()
+
+  const maxGroups = 32
+  const groupName = /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/
+  const articleCount = new Intl.NumberFormat()
+  let checks = $state<Record<string, Check>>({})
+  let inputError = $state('')
+
+  const rows = $derived.by(() => {
+    const occurrences = new Map<string, number>()
+    return groups.map((name) => {
+      const count = occurrences.get(name) ?? 0
+      occurrences.set(name, count + 1)
+      return { name, key: `${count}:${name}` }
+    })
+  })
+
+  function addGroups() {
+    const names = entry.split(',').map((name) => name.trim()).filter(Boolean)
+    if (!names.length) return
+    if (names.some((name) => name.length > 255 || !groupName.test(name))) {
+      inputError = 'Enter valid newsgroup names separated by commas.'
+      return
+    }
+    const additions = [...new Set(names)].filter((name) => !groups.includes(name))
+    if (groups.length + additions.length > maxGroups) {
+      inputError = 'You can add up to 32 newsgroups.'
+      return
+    }
+    onChange([...groups, ...additions])
+    entry = ''
+    inputError = ''
+  }
+
+  function moveGroup(index: number, destination: number) {
+    if (destination < 0 || destination >= groups.length) return
+    const updated = [...groups]
+    const [group] = updated.splice(index, 1)
+    updated.splice(destination, 0, group)
+    onChange(updated)
+  }
+
+  function checkKey(name: string, group: string) {
+    return JSON.stringify([name, group])
+  }
+
+  async function checkCoverage(group: string) {
+    if (!provider || providerProblem) return
+    const name = provider.name
+    const key = checkKey(name, group)
+    checks[key] = { state: 'checking' }
+    try {
+      const coverage = await post<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, { group })
+      checks[key] = { state: 'ready', coverage }
+    } catch (error) {
+      checks[key] = { state: 'failed', message: error instanceof Error ? error.message : 'Could not check group coverage.' }
+    }
+  }
+</script>
+
+<div class="group-editor">
+  {#if editable}
+    <div class="entry">
+      <input
+        {id}
+        type="text"
+        class="mono"
+        placeholder="alt.binaries.example"
+        aria-describedby={`${id}-source`}
+        aria-invalid={inputError ? true : undefined}
+        spellcheck="false"
+        autocapitalize="off"
+        autocomplete="off"
+        bind:value={entry}
+        oninput={() => { inputError = '' }}
+        onkeydown={(event) => {
+          if (event.key !== 'Enter' || event.isComposing) return
+          event.preventDefault()
+          addGroups()
+        }}
+      />
+      <button type="button" class="button-ghost" aria-label="Add groups" disabled={!entry.trim()} onclick={addGroups}>Add</button>
+    </div>
+    {#if inputError}<p class="failed" role="alert">{inputError}</p>{/if}
+  {/if}
+
+  {#if rows.length}
+    <p class="provider-note muted">
+      {#if providerProblem}{providerProblem}
+      {:else if provider}Check coverage on <strong>{provider.name}</strong>.
+      {/if}
+    </p>
+    <ol class="group-list" role="list" aria-label="Direct search groups">
+      {#each rows as { name, key }, index (key)}
+        {@const check = provider && checks[checkKey(provider.name, name)]}
+        <li>
+          <div class="group-row">
+            <div class="group-name">
+              <span class="group-position" aria-hidden="true">{index + 1}</span>
+              <strong class="mono">{name}</strong>
+            </div>
+            <div class="group-actions">
+              {#if editable}
+                {#if rows.length > 1}
+                  <button type="button" class="button-ghost icon-action" aria-disabled={index === 0} aria-label={`Move ${name} earlier`} onclick={() => moveGroup(index, index - 1)}>↑</button>
+                  <button type="button" class="button-ghost icon-action" aria-disabled={index === rows.length - 1} aria-label={`Move ${name} later`} onclick={() => moveGroup(index, index + 1)}>↓</button>
+                {/if}
+                <button type="button" class="button-ghost icon-action" aria-label={`Remove ${name}`} onclick={() => onChange(groups.filter((_, position) => position !== index))}>×</button>
+              {/if}
+              <button
+                type="button"
+                class="button-ghost"
+                aria-label={`Check coverage for ${name}`}
+                disabled={!!providerProblem || check?.state === 'checking'}
+                onclick={() => { void checkCoverage(name) }}
+              >{check?.state === 'checking' ? 'Checking…' : 'Check coverage'}</button>
+            </div>
+          </div>
+          {#if check}
+            <div class="check-result" aria-live="polite">
+              {#if check.state === 'checking'}
+                <p class="muted">Checking article coverage…</p>
+              {:else if check.state === 'failed'}
+                <p class="failed">{check.message}</p>
+              {:else}
+                {@const { estimatedArticles, oldestObservedAt, newestObservedAt } = check.coverage}
+                <dl>
+                  <div><dt>Estimated articles</dt><dd>{articleCount.format(estimatedArticles)}</dd></div>
+                  {#if estimatedArticles > 0 && (oldestObservedAt || newestObservedAt)}
+                    <div>
+                      <dt>Oldest observed</dt>
+                      <dd>{#if oldestObservedAt}<time datetime={oldestObservedAt}>{oldestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
+                    </div>
+                    <div>
+                      <dt>Newest observed</dt>
+                      <dd>{#if newestObservedAt}<time datetime={newestObservedAt}>{newestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
+                    </div>
+                  {/if}
+                </dl>
+                {#if estimatedArticles === 0}<p class="muted">No articles reported.</p>
+                {:else if !oldestObservedAt && !newestObservedAt}<p class="muted">No dated headers were observed in the sample.</p>{/if}
+              {/if}
+            </div>
+          {/if}
+        </li>
+      {/each}
+    </ol>
+  {:else}
+    <p class="provider-note muted">Choose a newsgroup each time you run Direct search.</p>
+  {/if}
+</div>
+
+<style>
+  .group-editor { min-inline-size: 0; }
+  .entry { display: flex; flex-wrap: wrap; gap: .5rem; }
+  .entry input { flex: 1 1 9rem; min-inline-size: 0; }
+  .provider-note, .group-editor > .failed { margin: .5rem 0; font-size: var(--t-small); }
+  .group-list { list-style: none; display: grid; gap: .375rem; padding: 0; margin: 0; }
+  .group-list li { min-inline-size: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
+  .group-row { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .75rem; justify-content: space-between; }
+  .group-name, .group-actions { display: flex; align-items: center; gap: .375rem; }
+  .group-name { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--t-small); }
+  .group-position { flex: none; color: var(--lichen); padding-inline-end: .25rem; font-variant-numeric: tabular-nums; }
+  .group-actions { flex-wrap: wrap; }
+  .group-actions button { padding-inline: .5rem; font-size: var(--t-small); }
+  .group-actions .icon-action { min-inline-size: 2.125rem; padding-inline: .375rem; font-size: 1rem; }
+  .icon-action[aria-disabled='true'] { opacity: .45; cursor: default; }
+  .check-result { margin-block-start: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); font-size: var(--t-small); }
+  .check-result p { margin: 0; overflow-wrap: anywhere; }
+  .check-result dl { display: flex; flex-wrap: wrap; gap: .375rem 1rem; margin: 0; }
+  .check-result dl + p { margin-block-start: .25rem; }
+  .check-result dt { color: var(--lichen); }
+  .check-result dd { margin: 0; font-weight: 600; }
+  .failed { color: var(--signal-text); }
+</style>

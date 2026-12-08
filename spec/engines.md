@@ -35,6 +35,8 @@ Overview rows without usable dates or message IDs are skipped. Unavailable byte 
 
 Both direct search and completeness use the same context-aware NNTP transport with verified TLS when configured. The provider connection limit applies across searches, checks, and connection tests. A failed connection or unexpected protocol response is an error. For completeness, `223` counts as present and `430` counts as missing.
 
+An explicit group coverage check uses the active configured provider and one shared connection slot. Read the estimated article count and bounds from GROUP. Sample up to 128 positions at each edge with OVER or XOVER, merging overlapping ranges. Report the oldest dated header observed near the lower edge and the newest near the upper edge. Missing dates mean the sample did not find a usable record there. Coverage does not search by subject or download articles.
+
 ## NZBLNK
 - Accept `nzblnk:?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` and the `nzblnk://?` form. The header is required and the title defaults to it. Repeated `g` values retain their order. Unknown params are ignored.
 - `Format(Query)` round-trips with `Parse`. The UI uses it for "Copy as nzblnk".

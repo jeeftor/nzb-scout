@@ -3,12 +3,14 @@ package api
 import (
 	"cmp"
 	"context"
+	"errors"
 	"net/http"
 	"slices"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/search"
 )
 
@@ -17,6 +19,7 @@ func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
 	routes.HandleFunc("POST /api/v1/engines/{name}/test", handlers.mutation(handlers.testEngine))
 	routes.HandleFunc("GET /api/v1/providers", handlers.listProviders)
 	routes.HandleFunc("POST /api/v1/providers/{name}/test", handlers.mutation(handlers.testProvider))
+	routes.HandleFunc("POST /api/v1/providers/{name}/groups/coverage", handlers.mutation(handlers.checkGroupCoverage))
 }
 
 type engineMetadata struct {
@@ -114,14 +117,21 @@ func (h searchHandlers) listProviders(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, list)
 }
 
-func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
-	provider, exists := h.options.Providers[r.PathValue("name")]
+func (h searchHandlers) configuredProvider(w http.ResponseWriter, name string) *nntp.Provider {
+	provider, exists := h.options.Providers[name]
 	if !exists {
 		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "not_found", Message: "The NNTP provider was not found."})
-		return
+		return nil
 	}
 	if provider == nil {
 		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "provider_unavailable", Message: "The NNTP provider is disabled. Check its connection settings."})
+	}
+	return provider
+}
+
+func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
+	provider := h.configuredProvider(w, r.PathValue("name"))
+	if provider == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -133,4 +143,40 @@ func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
 		result.Error = "Could not connect to or authenticate with the NNTP provider."
 	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+type groupCoverageResponse struct {
+	EstimatedArticles int64     `json:"estimatedArticles"`
+	FirstArticle      int64     `json:"firstArticle,omitempty,string"`
+	LastArticle       int64     `json:"lastArticle,omitempty,string"`
+	OldestObservedAt  time.Time `json:"oldestObservedAt,omitzero"`
+	NewestObservedAt  time.Time `json:"newestObservedAt,omitzero"`
+}
+
+func (h searchHandlers) checkGroupCoverage(w http.ResponseWriter, r *http.Request) {
+	provider := h.configuredProvider(w, r.PathValue("name"))
+	if provider == nil {
+		return
+	}
+	var input struct {
+		Group string `json:"group"`
+	}
+	if err := decodeJSON(w, r, &input, false); err != nil {
+		h.failure(w, err)
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	coverage, err := provider.ProbeGroup(ctx, input.Group)
+	switch {
+	case errors.Is(err, nntp.ErrInvalidGroup):
+		h.failure(w, invalidQuery("Enter a valid newsgroup name."))
+	case errors.Is(err, nntp.ErrNoGroup):
+		writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "group_not_found", Message: "This provider does not carry the newsgroup."})
+	case err != nil:
+		writeProblem(w, http.StatusBadGateway, &domain.Problem{Code: "provider_probe_failed", Message: "Could not read group coverage from the NNTP provider."})
+	default:
+		writeJSON(w, http.StatusOK, groupCoverageResponse(coverage))
+	}
 }

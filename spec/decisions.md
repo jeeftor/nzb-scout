@@ -40,3 +40,5 @@ These are short records of choices that shape the design. Add new entries at the
 | 34 | 2026-12-07 | Use expandable help next to Settings labels | Users can read about a setting with a mouse, touch, or keyboard. The extra text stays collapsed until needed. |
 | 35 | 2026-12-07 | Put frequently used Direct search settings before advanced tuning | Users can update groups, provider, and date offsets without scrolling through connection limits and implementation details. The settings finder searches both. |
 | 36 | 2026-12-07 | Prioritize the search title and result actions on the results page | Users can recognize the search, check availability, and download the NZB while engine diagnostics remain available on demand. |
+| 37 | 2026-12-07 | Check newsgroup coverage on demand using bounded NNTP samples | Users can estimate the age and size of a group before starting a search or saving the group list. |
+| 38 | 2026-12-07 | Use distinct accent colors and an expandable setup guide | Violet navigation, blue engine activity, amber hits, green success and coral errors make states easier to scan. Deployment instructions are visible on request. |

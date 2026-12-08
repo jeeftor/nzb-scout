@@ -72,6 +72,29 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 	}
 	checkContract(t, http.MethodPost, providerPath, probe)
 
+	coveragePath := "/api/v1/providers/fixture/groups/coverage"
+	coverage := requestAPI(handler, http.MethodPost, coveragePath, `{"group":"alt.binaries.fixture"}`)
+	var report groupCoverageResponse
+	if err := json.Unmarshal(coverage.Body.Bytes(), &report); err != nil || coverage.Code != http.StatusOK ||
+		report.EstimatedArticles != 1 || report.FirstArticle != 17 || report.LastArticle != 17 ||
+		report.OldestObservedAt.Format(time.RFC3339) != "2026-12-07T18:00:00Z" || !report.NewestObservedAt.Equal(report.OldestObservedAt) {
+		t.Fatalf("group coverage returned %d: %s (%v)", coverage.Code, coverage.Body, err)
+	}
+	checkContract(t, http.MethodPost, coveragePath, coverage)
+	for _, test := range []struct {
+		input string
+		code  int
+	}{
+		{`{"group":"alt.binaries.missing"}`, http.StatusNotFound},
+		{`{"group":"bad group"}`, http.StatusBadRequest},
+	} {
+		response := requestAPI(handler, http.MethodPost, coveragePath, test.input)
+		if response.Code != test.code {
+			t.Fatalf("group coverage returned %d instead of %d: %s", response.Code, test.code, response.Body)
+		}
+		checkContract(t, http.MethodPost, coveragePath, response)
+	}
+
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)
 	blockedRequest.Header.Set("Sec-Fetch-Site", "cross-site")
@@ -128,6 +151,12 @@ func replyToCheckFixture(connection net.Conn) {
 			response = "281 authenticated"
 		case "STAT <fixture@example.test>":
 			response = "223 1 <fixture@example.test>"
+		case "GROUP alt.binaries.fixture":
+			response = "211 1 17 17 alt.binaries.fixture"
+		case "GROUP alt.binaries.missing":
+			response = "411 group not found"
+		case "OVER 17-17":
+			response = "224 overview follows\r\n17\tFixture\tPoster\tMon, 7 Dec 2026 18:00:00 +0000\t<fixture@example.test>\r\n."
 		case "QUIT":
 			_, _ = io.WriteString(connection, "205 closing\r\n")
 			return

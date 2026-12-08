@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.5.3';
+const fixtureVersion = '0.6.0';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -126,6 +126,15 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               const buildInfo = page.locator('footer');
               await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
               await expect(buildInfo.locator('time')).toHaveAttribute('datetime', createdAt);
+              const setup = page.getByRole('region', { name: 'Connection setup', exact: true });
+              await expect(setup.getByText('Browser setup off', { exact: true })).toBeVisible();
+              const instructions = setup.getByText('Enable browser setup', { exact: true });
+              const deploymentKey = setup.getByText('NZBSCOUT_SERVER_SETUP_KEY_FILE', { exact: true });
+              await expect(deploymentKey).toBeHidden();
+              await instructions.press('Enter');
+              await expect(deploymentKey).toBeVisible();
+              await instructions.press('Enter');
+              await expect(deploymentKey).toBeHidden();
             }
           }
           await expect(headerVersion).toBeVisible();
@@ -367,9 +376,10 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(page.getByRole('region', { name: 'Connection setup' })).toBeVisible();
   await expect(page.getByLabel('Search groups', { exact: true })).toHaveCount(0);
   const finder = page.getByLabel('Find a setting', { exact: true });
-  const groups = page.getByLabel('Search groups', { exact: true });
+  const groups = page.getByRole('list', { name: 'Direct search groups' });
+  const entry = page.getByLabel('Search groups', { exact: true });
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
-  await expect(groups).toHaveValue('alt.binaries.mp3.abooks');
+  await expect(groups.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
   await expect(page.getByLabel('NNTP provider', { exact: true })).toHaveValue('primary');
   const tuning = page.getByText('Advanced tuning', { exact: true });
   const batchSize = page.getByLabel('Headers per batch', { exact: true });
@@ -395,9 +405,10 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await tuning.click();
   await expect(batchSize).toBeVisible();
   await tuning.click();
-  await groups.fill('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await entry.fill('alt.binaries.fixture');
+  await entry.press('Enter');
   await finder.fill('search groups');
-  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await expect(groups.getByText('alt.binaries.fixture', { exact: true })).toBeVisible();
   await finder.fill('server.base_url');
   await expect(page.getByText('https://nzb.example.net', { exact: true })).toBeVisible();
   await finder.fill('');
@@ -408,11 +419,94 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(page.getByLabel('BinSearch enabled', { exact: true })).toBeVisible();
   await expect(page.getByLabel('BinSearch connections', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
-  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await expect(groups.getByText('alt.binaries.fixture', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save changes' }).click();
   expect(changes).toEqual([{ engines: [{ name: 'directsearch', groups: ['alt.binaries.mp3.abooks', 'alt.binaries.fixture'] }] }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
+});
+
+test('Settings edits and probes unsaved groups on the selected provider', async ({ page }, testInfo) => {
+  const { changes } = await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+    { name: 'Backup', host: 'backup.example.net', connections: 4 },
+    { name: 'disabled', host: 'disabled.example.net', connections: 4, disabledReason: 'Missing NNTP credentials' },
+  ] }));
+  const probes: string[] = [];
+  await page.route('**/api/v1/providers/Backup/groups/coverage', (route) => {
+    const { group } = route.request().postDataJSON() as { group: string };
+    probes.push(group);
+    if (group === 'alt.binaries.fixture') return route.fulfill({ json: {
+      estimatedArticles: 12345,
+      firstArticle: '100',
+      lastArticle: '12801',
+      oldestObservedAt: '2015-06-10T08:30:00Z',
+      newestObservedAt: '2026-11-18T18:20:00Z',
+    } });
+    if (group === 'alt.binaries.empty') return route.fulfill({ json: { estimatedArticles: 0 } });
+    if (group === 'alt.binaries.sparse') return route.fulfill({ json: { estimatedArticles: 3, firstArticle: '1', lastArticle: '301' } });
+    return route.fulfill({ status: 404, json: { error: { message: 'The provider does not carry this group.' } } });
+  });
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  const entry = page.getByLabel('Search groups', { exact: true });
+  await entry.fill('alt.binaries.fixture, alt.binaries.empty, alt.binaries.sparse');
+  await page.getByRole('button', { name: 'Add groups', exact: true }).click();
+
+  const provider = page.getByLabel('NNTP provider', { exact: true });
+  const check = (group: string) => page.getByRole('button', { name: `Check coverage for ${group}`, exact: true });
+  await provider.fill('disabled');
+  await expect(check('alt.binaries.fixture')).toBeDisabled();
+  await expect(page.getByRole('region', { name: 'Direct search', exact: true }).getByText('Missing NNTP credentials', { exact: true })).toBeVisible();
+  await provider.fill('BACKUP');
+  await check('alt.binaries.fixture').click();
+  await expect(page.getByText('12,345', { exact: true })).toBeVisible();
+  await expect(page.getByText('2015-06-10', { exact: true })).toBeVisible();
+  await expect(page.getByText('2026-11-18', { exact: true })).toBeVisible();
+  await check('alt.binaries.empty').press('Enter');
+  await expect(page.getByText('No articles reported.', { exact: true })).toBeVisible();
+  await check('alt.binaries.sparse').click();
+  await expect(page.getByText('No dated headers were observed in the sample.', { exact: true })).toBeVisible();
+  await check('alt.binaries.mp3.abooks').click();
+  await expect(page.getByText('The provider does not carry this group.', { exact: true })).toBeVisible();
+  expect(probes).toEqual(['alt.binaries.fixture', 'alt.binaries.empty', 'alt.binaries.sparse', 'alt.binaries.mp3.abooks']);
+  expect(changes).toEqual([]);
+
+  await page.getByRole('button', { name: 'Move alt.binaries.fixture earlier', exact: true }).press('Enter');
+  const groups = page.getByRole('list', { name: 'Direct search groups' });
+  await expect(groups.getByRole('listitem').first().getByText('alt.binaries.fixture', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Remove alt.binaries.empty', exact: true }).click();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await page.screenshot({ path: testInfo.outputPath('group-coverage.png'), fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  expect(changes).toEqual([{ engines: [{
+    name: 'directsearch', provider: 'BACKUP', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse'],
+  }] }]);
+});
+
+test('Settings probes read-only groups with the pending provider', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: {
+      'engines.directsearch.groups': { value: ['alt.binaries.fixture'], source: 'env', editable: false },
+      'engines.directsearch.provider': { value: 'primary', pending: 'Backup', source: 'file', editable: true },
+    },
+    restartRequired: true,
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+    { name: 'Backup', host: 'backup.example.net', connections: 4 },
+  ] }));
+  await page.route('**/api/v1/providers/Backup/groups/coverage', (route) => route.fulfill({ json: { estimatedArticles: 12 } }));
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Add groups', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Remove alt.binaries.fixture', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Check coverage for alt.binaries.fixture', exact: true }).click();
+  await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
 test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {
@@ -781,6 +875,7 @@ test('Settings tells you which origin setting to change when a test is rejected'
     status: 403, json: { error: { message: "Use this app's origin to change application state." } },
   }));
   await page.goto('/settings');
+  await page.getByText('Enable browser setup', { exact: true }).click();
   await expect(page.getByText('NZBSCOUT_SERVER_SETUP_KEY', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   await page.getByRole('button', { name: 'Test NZBIndex' }).click();

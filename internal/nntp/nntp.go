@@ -28,6 +28,9 @@ var groupName = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
 // ErrNoGroup indicates that a server does not carry the requested newsgroup.
 var ErrNoGroup = errors.New("NNTP newsgroup was not found")
 
+// ErrInvalidGroup indicates that a name cannot be sent in a GROUP command.
+var ErrInvalidGroup = errors.New("invalid NNTP newsgroup")
+
 // Provider shares a connection limit across all operations against a server.
 type Provider struct {
 	config config.Provider
@@ -165,39 +168,50 @@ func (s *Session) authenticate(username, password string) error {
 	return nil
 }
 
+type groupBounds struct {
+	first     int64
+	last      int64
+	estimated int64
+}
+
 // Group selects a newsgroup and returns its article bounds, or two zeroes if empty.
 func (s *Session) Group(name string) (first, last int64, err error) {
+	bounds, err := s.group(name)
+	return bounds.first, bounds.last, err
+}
+
+func (s *Session) group(name string) (groupBounds, error) {
 	if len(name) > 497 || !groupName.MatchString(name) {
-		return 0, 0, errors.New("invalid NNTP newsgroup")
+		return groupBounds{}, ErrInvalidGroup
 	}
 	code, payload, err := s.command("GROUP " + name)
 	if err != nil {
-		return 0, 0, err
+		return groupBounds{}, err
 	}
 	switch code {
 	case 411:
-		return 0, 0, ErrNoGroup
+		return groupBounds{}, ErrNoGroup
 	case 211:
 	default:
-		return 0, 0, unexpected("GROUP", code)
+		return groupBounds{}, unexpected("GROUP", code)
 	}
 	fields := strings.Fields(payload)
 	if len(fields) < 4 {
-		return 0, 0, errors.New("invalid NNTP GROUP bounds")
+		return groupBounds{}, errors.New("invalid NNTP GROUP bounds")
 	}
 	count, countErr := strconv.ParseInt(fields[0], 10, 64)
 	first, firstErr := strconv.ParseInt(fields[1], 10, 64)
 	last, lastErr := strconv.ParseInt(fields[2], 10, 64)
 	if countErr != nil || firstErr != nil || lastErr != nil || count < 0 || first < 0 || last < 0 {
-		return 0, 0, errors.New("invalid NNTP GROUP bounds")
+		return groupBounds{}, errors.New("invalid NNTP GROUP bounds")
 	}
 	if count == 0 || first > last {
-		return 0, 0, nil
+		return groupBounds{}, nil
 	}
 	if first == 0 {
-		return 0, 0, errors.New("invalid NNTP GROUP bounds")
+		return groupBounds{}, errors.New("invalid NNTP GROUP bounds")
 	}
-	return first, last, nil
+	return groupBounds{first: first, last: last, estimated: count}, nil
 }
 
 // Stat reports whether an article exists by its bare message ID.

@@ -7,7 +7,7 @@
 
 ## Design principles
 1. **The sweep is the visual focus.** Give search progress a dedicated panel with a visible time grid, clear lane states, and reserved space as results arrive. Keep other surfaces quiet and easy to scan.
-2. **Amber means found.** Reserve amber for a hit, the subsequent send action, and established focus and warning states. Use the green action colour for starting an idle search.
+2. **Amber means found.** Use amber for a hit, the subsequent send action, focus, and warnings. Use violet for navigation and the search action, blue for engine activity, green for success, and coral for errors.
 3. **Usenet data looks like data.** Headers, subjects and message IDs are set in the mono face. Everything a person reads (labels, buttons, messages) is in the sans. Mono is never used for labels.
 4. **Rows, not cards.** Results are a table on desktop and a list on phones. There are no card grids.
 5. **The URL is the state.** What's on screen can always be shared as a link (api.md §Query-string entry points).
@@ -17,12 +17,13 @@ Dark is the default. Light follows `prefers-color-scheme`, with a manual overrid
 
 | Token | Dark | Light | Use |
 |---|---|---|---|
-| `--petrol` (bg) | `#101A19` | `#F4F3ED` | page background |
-| `--petrol-raised` | `#1B2B28` | `#FFFDF7` | header slip, drawers, table header |
-| `--line` | `#364A44` | `#D9D9CE` | 1px borders, lane tracks, dividers |
-| `--bone` (text) | `#F2EFE3` | `#182720` | primary text |
-| `--lichen` (muted) | `#A1B5AB` | `#516259` | secondary text, idle lanes, metadata |
-| `--action` (search) | `#ABDCCA` | `#185948` | idle search action and active navigation detail |
+| `--petrol` (bg) | `#111728` | `#F3F1FA` | page background |
+| `--petrol-raised` | `#1A233A` | `#FFFDFF` | header slip, drawers, table header |
+| `--line` | `#354361` | `#DCD6EA` | 1px borders, lane tracks, dividers |
+| `--bone` (text) | `#F4F2FF` | `#21253B` | primary text |
+| `--lichen` (muted) | `#B2BDD7` | `#555F7A` | secondary text, idle lanes, metadata |
+| `--action` (search) | `#C0AFFF` | `#6046BB` | idle search action and active navigation detail |
+| `--timeline` | `#8EA9FF` | `#465FAE` | engine progress and elapsed runs |
 | `--sodium` (hit) | `#F4B740` | `#9A6400` | found lanes, primary button, focus ring |
 | `--verdigris` (ok) | `#5FC1A0` | `#1F7A5C` | completeness ≥ 99.5%, SAB completed |
 | `--signal` (error) | `#E5533D` | `#B8321F` | errors, incomplete check, SAB failed |
@@ -185,11 +186,15 @@ Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABn
 
 Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Direct search**, show **Search groups** first as a comma-separated list. In the search form, show the active defaults beside the per-search **Search groups** input and explain that the post date narrows the Direct search scan.
+Under **Settings → Direct search**, show **Search groups** first. In the search form, show the active defaults beside the per-search **Search groups** input and explain that the post date narrows the Direct search scan.
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, provider, enable control and post-date window when Direct search opens. Put scan tuning behind **Advanced tuning**. The settings finder can still surface each tuning field while the disclosure is closed.
 
 Settings puts a labeled information button beside options that need explanation. It opens help below the label on click, tap or keyboard activation. Help describes the setting's effect and includes units or an example where useful. Open one explanation at a time and keep the configuration inputs and their edit state in place.
+
+Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups and missing sample dates.
+
+When Browser setup is disabled, show its status and put the setup-key instructions under **Enable browser setup**. Keep the disclosure and option information buttons usable by keyboard and touch.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy

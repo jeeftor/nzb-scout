@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
+  import DirectGroups from '../components/DirectGroups.svelte'
   import { post, request } from '../lib/api'
   import type { components, paths } from '../lib/schema'
 
@@ -49,6 +50,7 @@
   ]
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
+  const directProviderPath = 'engines.directsearch.provider'
   const directPrimary = ['groups', 'provider', 'hours_back', 'hours_forward', 'enabled']
   const directLabels: Record<string, string | undefined> = {
     groups: 'Search groups',
@@ -97,7 +99,7 @@
   let section = $state<Section>('connections')
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
-  let groupInput = $state<string>()
+  let groupInput = $state('')
   let expandedHelp = $state('')
   let configError = $state('')
   let saveStatus = $state('')
@@ -136,6 +138,17 @@
   })
   const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
   const filtering = $derived(searchWords.length > 0)
+  const directProvider = $derived.by(() => {
+    const field = view?.fields[directProviderPath]
+    const selected = field && editValue(directProviderPath, field)
+    if (typeof selected !== 'string') return undefined
+    return providers?.find(({ name }) => name.toLowerCase() === selected.trim().toLowerCase())
+  })
+  const groupProviderProblem = $derived(
+    providerError || (providers
+      ? directProvider?.disabledReason || (directProvider ? '' : 'Choose a configured NNTP provider to check group coverage.')
+      : 'Loading NNTP providers…'),
+  )
   const visibleGroups = $derived.by(() => {
     if (!filtering) return groups.filter((group) => group.section === section)
     return groups.flatMap((group) => {
@@ -229,7 +242,7 @@
 
   function discard() {
     drafts = {}
-    groupInput = undefined
+    groupInput = ''
     configError = ''
   }
 
@@ -266,7 +279,6 @@
         method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(buildPatch(drafts)),
       })
       drafts = {}
-      groupInput = undefined
       saveStatus = view.restartRequired ? 'Changes saved. Restart nzb-scout to apply them.' : 'Changes saved.'
     } catch (error) {
       configError = error instanceof Error ? error.message : 'Could not save the configuration.'
@@ -341,7 +353,7 @@
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
   {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
-  <div class="config-row">
+  <div class="config-row" class:group-config={path === directGroupsPath}>
     <div class="field-label">
       <div class="field-title">
         {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
@@ -363,11 +375,21 @@
         {#if !field.editable && field.set === undefined}<span>Locked</span>{/if}
         {#if field.reason}<p>{field.reason}</p>{/if}
         {#if !field.editable || field.set === false}{@render settingLocation(path, field)}{/if}
-        {#if path === directGroupsPath && field.editable}<p>Separate groups with commas in priority order. Leave blank to choose groups for each direct search.</p>{/if}
+        {#if path === directGroupsPath && field.editable}<p>Groups are searched in this order. To add several, separate their names with commas.</p>{/if}
       </div>
     </div>
     <div class="field-control">
-      {#if field.set !== undefined}
+      {#if path === directGroupsPath}
+        <DirectGroups
+          id={fieldId}
+          groups={Array.isArray(value) ? value : []}
+          editable={field.editable}
+          bind:entry={groupInput}
+          provider={directProvider}
+          providerProblem={groupProviderProblem}
+          onChange={(groups) => edit(path, field, groups)}
+        />
+      {:else if field.set !== undefined}
         <span>{field.set ? 'Set' : 'Empty'}</span>
       {:else if field.editable}
         {#if typeof field.value === 'boolean'}
@@ -382,11 +404,6 @@
           </select>
         {:else if typeof field.value === 'number'}
           <input id={fieldId} type="number" step="any" required value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value === '' ? null : event.currentTarget.valueAsNumber)} />
-        {:else if path === directGroupsPath}
-          <input class="mono" id={fieldId} type="text" value={groupInput ?? (Array.isArray(value) ? value.join(', ') : '')} aria-describedby={`${fieldId}-source`} oninput={(event) => {
-            groupInput = event.currentTarget.value
-            edit(path, field, splitList(groupInput))
-          }} />
         {:else if Array.isArray(field.value) || path === 'check.providers'}
           <input id={fieldId} type="text" value={Array.isArray(value) ? value.join(', ') : ''} aria-describedby={`${fieldId}-source`} onblur={(event) => edit(path, field, splitList(event.currentTarget.value))} />
         {:else}
@@ -635,9 +652,10 @@
   .matching-group + .matching-group { margin-block-start: 1.5rem; }
   .matching-group h3 { margin-block: 0 .5rem; }
   .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
+  .config-row.group-config { grid-template-columns: minmax(0, 1fr); }
   .field-label, .field-control { min-inline-size: 0; overflow-wrap: anywhere; }
   .field-title { display: flex; align-items: center; gap: .375rem; }
-  .setting-help { flex: none; inline-size: 2rem; min-block-size: 2rem; padding: 0; font-size: 1.15rem; color: var(--lichen); }
+  .setting-help { flex: none; inline-size: 1.875rem; min-block-size: 1.875rem; padding: 0; border-color: transparent; border-radius: 50%; background: transparent; font-size: .9rem; color: var(--lichen); }
   .setting-help[aria-expanded='true'] { border-color: var(--action); background: var(--surface-subtle); }
   .setting-help-copy { margin: .375rem 0 0; font-size: var(--t-small); }
   .setting-location { line-height: 1.55; }

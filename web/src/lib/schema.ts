@@ -262,6 +262,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sample the coverage of a newsgroup on a configured NNTP provider */
+        post: operations["checkGroupCoverage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -587,6 +604,16 @@ export interface components {
             host: string;
             connections: number;
             disabledReason?: string;
+        };
+        GroupCoverage: {
+            /** Format: int64 */
+            estimatedArticles: number;
+            firstArticle?: string;
+            lastArticle?: string;
+            /** Format: date-time */
+            oldestObservedAt?: string;
+            /** Format: date-time */
+            newestObservedAt?: string;
         };
         SABServerInfo: {
             name: string;
@@ -1318,6 +1345,40 @@ export interface operations {
             };
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    checkGroupCoverage: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    group: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Estimated article count, article positions, and observed edge dates. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupCoverage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
         };
