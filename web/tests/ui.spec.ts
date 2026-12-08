@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.7.2';
+const fixtureVersion = '0.8.0';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -472,6 +472,14 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
     { name: 'disabled', host: 'disabled.example.net', connections: 4, disabledReason: 'Missing NNTP credentials' },
   ] }));
   const probes: string[] = [];
+  const samples: unknown[] = [];
+  await page.route('**/api/v1/providers/Backup/groups/sample', (route) => {
+    samples.push(route.request().postDataJSON());
+    return route.fulfill({ json: {
+      estimatedArticles: 12345, sampledPositions: 5000, headerCount: 2400,
+      serializedBytes: 480000, durationMs: 450, overview: 'xhdr',
+    } });
+  });
   await page.route('**/api/v1/providers/Backup/groups/coverage', (route) => {
     const { group } = route.request().postDataJSON() as { group: string };
     probes.push(group);
@@ -506,6 +514,12 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
   await expect(page.getByText('12,345', { exact: true })).toBeVisible();
   await expect(page.getByText('2015-06-10', { exact: true })).toBeVisible();
   await expect(page.getByText('2026-11-18', { exact: true })).toBeVisible();
+  await page.getByLabel('Sample headers for alt.binaries.fixture', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Article positions', exact: true }).selectOption('5000');
+  await page.getByRole('button', { name: 'Run sample for alt.binaries.fixture', exact: true }).click();
+  await expect(page.getByText('2,400', { exact: true })).toBeVisible();
+  await expect(page.getByText(/2\.5 MB/)).toBeVisible();
+  expect(samples).toEqual([{ group: 'alt.binaries.fixture', positions: 5000 }]);
   await check('alt.binaries.empty').press('Enter');
   await expect(page.getByText('No articles reported.', { exact: true })).toBeVisible();
   await check('alt.binaries.sparse').click();

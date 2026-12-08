@@ -39,6 +39,8 @@ If a method accepts the one-article probe but rejects the requested range, try a
 
 An explicit group coverage check uses the active configured provider and one shared connection slot. Read the estimated article count and bounds from GROUP. Sample up to 128 positions at each edge with the provider's detected overview method, merging overlapping ranges. Report the oldest dated header observed near the lower edge and the newest near the upper edge. If sampling is interrupted, keep the reported count and bounds and mark the sample incomplete. Log failures with the command stage and sanitized error. Coverage does not search by subject or download articles.
 
+An explicit header size sample reads a recent range of up to 10,000 article positions from one configured group using one shared provider connection. Report the provider estimate, positions sampled, usable header count, byte size as uncompressed JSON Lines, elapsed time, and the overview method when known. The endpoint returns measurements only and creates no archive.
+
 ## NZBLNK
 - Accept `nzblnk:?t=<title>&h=<header>&p=<password>&g=<group>&g=…&d=<DD.MM.YYYY | unix>` and the `nzblnk://?` form. The header is required and the title defaults to it. Repeated `g` values retain their order. Unknown params are ignored.
 - `Format(Query)` round-trips with `Parse`. The UI uses it for "Copy as nzblnk".

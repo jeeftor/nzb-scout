@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.2/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.8.0/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.7.2
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.8.0
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.7.2/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.8.0/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -89,6 +89,8 @@ If date sampling is interrupted, you can still see the provider's article estima
 **Test connection** checks sign-in and, when a Direct search group is configured, probes overview support using the first group. **Check coverage** tests an individual group on the selected provider.
 
 At the default log level, `docker compose logs --since 10m nzb-scout` shows the outcome and duration of explicit engine, provider, and coverage tests.
+
+Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 

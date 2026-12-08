@@ -4,7 +4,9 @@
 
   type Provider = components['schemas']['ProviderInfo']
   type Coverage = components['schemas']['GroupCoverage']
+  type HeaderSample = components['schemas']['GroupHeaderSample']
   type Check = { state: 'checking' } | { state: 'ready'; coverage: Coverage } | { state: 'failed'; message: string }
+  type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   let {
     id, groups, editable, entry = $bindable(), provider, providerProblem, onChange,
@@ -21,7 +23,11 @@
   const maxGroups = 32
   const groupName = /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/
   const articleCount = new Intl.NumberFormat()
+  const measurement = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+  const sampleSizes = [1000, 5000, 10000]
   let checks = $state<Record<string, Check>>({})
+  let samples = $state<Record<string, Sample>>({})
+  let sampleSizesByGroup = $state<Record<string, number>>({})
   let inputError = $state('')
 
   const rows = $derived.by(() => {
@@ -78,6 +84,33 @@
       checks[key] = { state: 'failed', message }
     }
   }
+
+  async function sampleHeaders(group: string, positions: number) {
+    if (!provider || providerProblem) return
+    const name = provider.name
+    const key = checkKey(name, group)
+    samples[key] = { state: 'sampling' }
+    try {
+      const result = await post<HeaderSample>(`/api/v1/providers/${encodeURIComponent(name)}/groups/sample`, { group, positions })
+      samples[key] = { state: 'ready', result }
+    } catch (error) {
+      let message = error instanceof Error ? error.message : 'Could not sample group headers.'
+      if (error instanceof HTTPError && !error.problem && [502, 504].includes(error.status)) {
+        message = `The sampling request returned HTTP ${error.status} without details. Check the nzb-scout and reverse proxy logs.`
+      }
+      samples[key] = { state: 'failed', message }
+    }
+  }
+
+  function formatSampleSize(bytes: number) {
+    const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB']
+    let unit = 0
+    while (bytes >= 1000 && unit < units.length - 1) {
+      bytes /= 1000
+      unit += 1
+    }
+    return `${measurement.format(bytes)} ${units[unit]}`
+  }
 </script>
 
 <div class="group-editor">
@@ -109,12 +142,15 @@
   {#if rows.length}
     <p class="provider-note muted">
       {#if providerProblem}{providerProblem}
-      {:else if provider}Check coverage on <strong>{provider.name}</strong>.
+      {:else if provider}Check coverage or sample headers on <strong>{provider.name}</strong>.
       {/if}
     </p>
     <ol class="group-list" role="list" aria-label="Direct search groups">
       {#each rows as { name, key }, index (key)}
-        {@const check = provider && checks[checkKey(provider.name, name)]}
+        {@const providerGroup = checkKey(provider?.name ?? '', name)}
+        {@const check = checks[providerGroup]}
+        {@const sample = samples[providerGroup]}
+        {@const positions = sampleSizesByGroup[providerGroup] ?? sampleSizes[0]}
         <li>
           <div class="group-row">
             <div class="group-name">
@@ -165,6 +201,58 @@
               {/if}
             </div>
           {/if}
+          <details class="header-sample">
+            <summary aria-label={`Sample headers for ${name}`}>Sample headers</summary>
+            <p class="muted">Measure headers from the most recent article positions. The sample saves no headers.</p>
+            <div class="sample-controls">
+              <label>
+                Article positions
+                <select
+                  value={positions}
+                  disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+                  onchange={(event) => { sampleSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+                >
+                  {#each sampleSizes as size (size)}
+                    <option value={size}>{articleCount.format(size)}</option>
+                  {/each}
+                </select>
+              </label>
+              <button
+                type="button"
+                class="button-ghost"
+                aria-label={`Run sample for ${name}`}
+                disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+                onclick={() => { void sampleHeaders(name, positions) }}
+              >Run sample</button>
+            </div>
+            <div class:check-result={!!sample} aria-live="polite">
+              {#if sample?.state === 'sampling'}
+                <p class="muted">Sampling recent headers…</p>
+              {:else if sample?.state === 'failed'}
+                <p class="failed">{sample.message}</p>
+              {:else if sample?.state === 'ready'}
+                {@const { estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs } = sample.result}
+                {@const bytesPerRow = headerCount > 0 ? serializedBytes / headerCount : 0}
+                <dl>
+                  <div><dt>Positions scanned</dt><dd>{articleCount.format(sampledPositions)}</dd></div>
+                  <div><dt>Usable headers</dt><dd>{articleCount.format(headerCount)}</dd></div>
+                  <div><dt>Sample size</dt><dd>{formatSampleSize(serializedBytes)}</dd></div>
+                  {#if headerCount > 0}
+                    <div><dt>Average per header</dt><dd>{measurement.format(bytesPerRow)} B</dd></div>
+                    {#if estimatedArticles > 0}
+                      <div><dt>Estimated group size</dt><dd>≈ {formatSampleSize(bytesPerRow * estimatedArticles)}</dd></div>
+                    {/if}
+                  {/if}
+                  <div><dt>Elapsed time</dt><dd>{durationMs < 1000 ? `${articleCount.format(durationMs)} ms` : `${measurement.format(durationMs / 1000)} s`}</dd></div>
+                </dl>
+                {#if headerCount === 0}
+                  <p class="muted">The sample contained no usable headers.</p>
+                {:else}
+                  <p class="muted">Sizes use uncompressed JSONL and exclude search indexes.</p>
+                {/if}
+              {/if}
+            </div>
+          </details>
         </li>
       {/each}
     </ol>
@@ -194,6 +282,12 @@
   .check-result dl + p { margin-block-start: .25rem; }
   .check-result dt { color: var(--lichen); }
   .check-result dd { margin: 0; font-weight: 600; }
+  .header-sample { margin-block-start: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); font-size: var(--t-small); }
+  .header-sample summary { inline-size: fit-content; cursor: pointer; font-weight: 600; }
+  .header-sample > p { margin: .375rem 0; }
+  .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+  .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
+  .sample-controls button { font-size: inherit; }
   .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }
 </style>

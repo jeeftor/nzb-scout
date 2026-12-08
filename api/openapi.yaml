@@ -468,6 +468,38 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers/{name}/groups/sample:
+    post:
+      operationId: sampleGroupHeaders
+      summary: Measure a recent sample of headers on a configured NNTP provider
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [group, positions]
+              properties:
+                group: {type: string, minLength: 1, maxLength: 255}
+                positions: {type: integer, minimum: 1, maximum: 10000}
+      responses:
+        '200':
+          description: Size measurements for the recent sample.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupHeaderSample'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -914,6 +946,17 @@ components:
         oldestObservedAt: {type: string, format: date-time}
         newestObservedAt: {type: string, format: date-time}
         sampleIncomplete: {type: boolean}
+    GroupHeaderSample:
+      type: object
+      additionalProperties: false
+      required: [estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs]
+      properties:
+        estimatedArticles: {type: integer, format: int64, minimum: 0}
+        sampledPositions: {type: integer, minimum: 0, maximum: 10000}
+        headerCount: {type: integer, minimum: 0, maximum: 10000}
+        serializedBytes: {type: integer, format: int64, minimum: 0, description: Size of usable rows encoded as uncompressed JSON Lines.}
+        durationMs: {type: integer, format: int64, minimum: 0}
+        overview: {type: string}
     SABServerInfo:
       type: object
       additionalProperties: false

@@ -279,6 +279,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Measure a recent sample of headers on a configured NNTP provider */
+        post: operations["sampleGroupHeaders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -621,6 +638,20 @@ export interface components {
             /** Format: date-time */
             newestObservedAt?: string;
             sampleIncomplete?: boolean;
+        };
+        GroupHeaderSample: {
+            /** Format: int64 */
+            estimatedArticles: number;
+            sampledPositions: number;
+            headerCount: number;
+            /**
+             * Format: int64
+             * @description Size of usable rows encoded as uncompressed JSON Lines.
+             */
+            serializedBytes: number;
+            /** Format: int64 */
+            durationMs: number;
+            overview?: string;
         };
         SABServerInfo: {
             name: string;
@@ -1387,6 +1418,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupCoverage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["UpstreamError"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    sampleGroupHeaders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    group: string;
+                    positions: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Size measurements for the recent sample. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupHeaderSample"];
                 };
             };
             400: components["responses"]["InvalidRequest"];
