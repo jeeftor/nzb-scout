@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.1
-// @description  Open unlocked release details in your nzb-scout Search form.
+// @version      1.0.2
+// @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
 // @grant        none
@@ -15,21 +15,26 @@
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
   const logoURL = "__NZB_SCOUT_LOGO__";
-  const linkSelector = 'a[data-nzb-scout-search]';
+  const rowSelector = '[data-nzb-scout-search]';
 
   function readRelease(body) {
     let header = '';
     let password = '';
+    let searchField;
     for (const paragraph of body.querySelectorAll('p')) {
       const label = /^(search|code|password)[\s\u200b]*(?::\s*(.*))?$/i.exec(paragraph.textContent.trim());
       if (!label) continue;
       const next = paragraph.nextElementSibling;
       const code = next?.matches('pre') ? next.querySelector('code')?.textContent.trim() : '';
-      const value = label[2]?.trim() || code;
+      const inline = label[2]?.trim();
+      const value = inline || code;
       if (label[1].toLowerCase() === 'password') password ||= value || '';
-      else header ||= value || '';
+      else if (!header && value) {
+        header = value;
+        searchField = inline ? paragraph : next;
+      }
     }
-    return { header, password };
+    return { header, password, searchField };
   }
 
   function postMetadata(body) {
@@ -73,14 +78,14 @@
 
   function scan() {
     if (!/^\/d\/\d+(?:[-/]|$)/.test(location.pathname)) {
-      document.querySelectorAll(linkSelector).forEach(link => link.remove());
+      document.querySelectorAll(rowSelector).forEach(row => row.remove());
       return;
     }
     for (const body of document.querySelectorAll('.abook-gate .abook-gate-body')) {
-      const existing = body.querySelector(linkSelector);
+      let row = body.querySelector(rowSelector);
       const release = body.closest('.abook-gate-open') && readRelease(body);
-      if (!release?.header) {
-        existing?.remove();
+      if (!release?.searchField) {
+        row?.remove();
         continue;
       }
       const destination = new URL('/search', scoutOrigin);
@@ -88,28 +93,31 @@
       destination.searchParams.set('header', release.header);
       if (title) destination.searchParams.set('title', title);
       if (release.password) destination.searchParams.set('password', release.password);
-      destination.searchParams.set('auto', '0');
+      destination.searchParams.set('auto', '1');
 
-      if (existing) {
-        existing.href = destination.href;
-        continue;
+      if (!row) {
+        row = document.createElement('div');
+        row.dataset.nzbScoutSearch = '';
+        row.style.marginBlock = '.5em';
+        const link = document.createElement('a');
+        link.className = 'abook-btn ghost sm';
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.display = 'inline-flex';
+        link.style.alignItems = 'center';
+        link.style.gap = '.4em';
+        const icon = document.createElement('img');
+        icon.src = logoURL;
+        icon.alt = '';
+        icon.width = 20;
+        icon.height = 20;
+        link.append(icon, 'Search in nzb-scout');
+        row.append(link);
       }
-      const link = document.createElement('a');
-      link.href = destination.href;
-      link.className = 'abook-btn ghost sm';
-      link.target = '_blank';
-      link.rel = 'noopener noreferrer';
-      link.dataset.nzbScoutSearch = '';
-      link.style.display = 'inline-flex';
-      link.style.alignItems = 'center';
-      link.style.gap = '.4em';
-      const icon = document.createElement('img');
-      icon.src = logoURL;
-      icon.alt = '';
-      icon.width = 20;
-      icon.height = 20;
-      link.append(icon, 'Search in nzb-scout');
-      body.append(link);
+      row.firstElementChild.href = destination.href;
+      const next = release.searchField.nextElementSibling;
+      const anchor = next?.matches('button.abook-copy-btn') ? next : release.searchField;
+      if (anchor.nextElementSibling !== row) anchor.after(row);
     }
   }
 
