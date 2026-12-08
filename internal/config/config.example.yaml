@@ -5,6 +5,11 @@ server:
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data
+header_archive_schedule: "off" # off|30m|nightly|weekly
+header_archive_schedule_time: "00:00" # for nightly and weekly
+header_archive_schedule_timezone: "UTC" # IANA name, e.g. America/Denver
+header_archive_schedule_weekday: "sunday" # for weekly
+header_index_auto_import: true  # import saved batches when an archive is configured
 
 log:
   level: info                   # debug|info|warn|error
@@ -14,6 +19,8 @@ sabnzbd:
   url: http://sabnzbd:8080
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
+  visible_categories: []       # empty = show every live category in the Send drawer
+  abook_category_mappings: [] # optional list of board-slug=category mappings
   priority: -100
   timeout: 15s
 

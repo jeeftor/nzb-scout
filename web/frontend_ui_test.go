@@ -18,7 +18,7 @@ func TestFrontendServesAppRoutesAndOnlyExistingAssets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"/", "/search", "/nzblnk", "/history", "/settings", "/user-script", "/jobs/example"} {
+	for _, path := range []string{"/", "/search", "/getting-started", "/nzblnk", "/history", "/headers", "/settings", "/user-script", "/jobs/example"} {
 		response := httptest.NewRecorder()
 		frontend.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), autoSendOff) {

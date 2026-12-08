@@ -44,16 +44,22 @@ func (e *ValidationError) Unwrap() error {
 
 // Config is the validated settings used by the application.
 type Config struct {
-	Server    Server     `yaml:"server"`
-	DataDir   string     `yaml:"data_dir"`
-	Log       Log        `yaml:"log"`
-	SABnzbd   SABnzbd    `yaml:"sabnzbd"`
-	Easynews  Easynews   `yaml:"easynews"`
-	Providers []Provider `yaml:"providers"`
-	Engines   []Engine   `yaml:"engines"`
-	Search    Search     `yaml:"search"`
-	Check     Check      `yaml:"check"`
-	History   History    `yaml:"history"`
+	Server                Server     `yaml:"server"`
+	DataDir               string     `yaml:"data_dir"`
+	HeaderArchiveDir      string     `yaml:"header_archive_dir"`
+	HeaderArchiveSchedule string     `yaml:"header_archive_schedule"`
+	HeaderArchiveTime     string     `yaml:"header_archive_schedule_time"`
+	HeaderArchiveTimezone string     `yaml:"header_archive_schedule_timezone"`
+	HeaderArchiveWeekday  string     `yaml:"header_archive_schedule_weekday"`
+	HeaderIndexAutoImport bool       `yaml:"header_index_auto_import"`
+	Log                   Log        `yaml:"log"`
+	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
+	Easynews              Easynews   `yaml:"easynews"`
+	Providers             []Provider `yaml:"providers"`
+	Engines               []Engine   `yaml:"engines"`
+	Search                Search     `yaml:"search"`
+	Check                 Check      `yaml:"check"`
+	History               History    `yaml:"history"`
 
 	FilePath string   `yaml:"-"`
 	Warnings []string `yaml:"-"`
@@ -76,11 +82,13 @@ type Log struct {
 
 // SABnzbd configures the downstream downloader.
 type SABnzbd struct {
-	URL      string        `yaml:"url"`
-	APIKey   string        `yaml:"api_key" secret:"true"`
-	Category string        `yaml:"category"`
-	Priority int           `yaml:"priority"`
-	Timeout  time.Duration `yaml:"timeout"`
+	URL                   string        `yaml:"url"`
+	APIKey                string        `yaml:"api_key" secret:"true"`
+	Category              string        `yaml:"category"`
+	VisibleCategories     []string      `yaml:"visible_categories"`
+	AbookCategoryMappings []string      `yaml:"abook_category_mappings"`
+	Priority              int           `yaml:"priority"`
+	Timeout               time.Duration `yaml:"timeout"`
 }
 
 // Easynews configures the authenticated Easynews index.

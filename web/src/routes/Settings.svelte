@@ -1,9 +1,11 @@
 <script lang="ts">
-  import { onMount } from 'svelte'
+  import EnvironmentText from '../components/EnvironmentText.svelte'
+  import { onMount, tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import DirectGroups from '../components/DirectGroups.svelte'
   import { post, request } from '../lib/api'
+  import { sabCategoryChoices } from '../lib/sabCategories'
   import type { components, paths } from '../lib/schema'
 
   type Value = string | number | boolean | string[] | null
@@ -16,7 +18,7 @@
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
   type TestTarget = 'engines' | 'providers'
-  type Section = 'connections' | 'search' | 'directsearch' | 'advanced' | 'shortcuts'
+  type Section = 'connections' | 'downloads' | 'search' | 'directsearch' | 'advanced' | 'shortcuts'
 
   const { version }: { version: Version | null | undefined } = $props()
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
@@ -30,13 +32,14 @@
   }
   const sections: { key: Section; label: string }[] = [
     { key: 'connections', label: 'Connections' },
+    { key: 'downloads', label: 'Downloads' },
     { key: 'search', label: 'Search & engines' },
     { key: 'directsearch', label: 'Direct search' },
     { key: 'advanced', label: 'Advanced' },
     { key: 'shortcuts', label: 'Shortcuts' },
   ]
   const configGroups: { key: string; label: string; section: Section }[] = [
-    { key: 'sabnzbd', label: 'SABnzbd', section: 'connections' },
+    { key: 'sabnzbd', label: 'SABnzbd', section: 'downloads' },
     { key: 'providers', label: 'Providers', section: 'connections' },
     { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
     { key: 'search', label: 'Search', section: 'search' },
@@ -52,7 +55,21 @@
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
-  const directPrimary = ['groups', 'provider', 'hours_back', 'hours_forward', 'enabled']
+  const visibleCategoriesPath = 'sabnzbd.visible_categories'
+  const boardMappingsPath = 'sabnzbd.abook_category_mappings'
+  const archiveSchedulePath = 'header_archive_schedule'
+  const archiveTimePath = 'header_archive_schedule_time'
+  const archiveTimezonePath = 'header_archive_schedule_timezone'
+  const archiveWeekdayPath = 'header_archive_schedule_weekday'
+  const calendarScheduleFields = [archiveWeekdayPath, archiveTimePath, archiveTimezonePath]
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath, ...calendarScheduleFields]
+  const archiveScheduleLabels: Record<string, string> = {
+    off: 'Off',
+    '30m': 'Every 30 minutes',
+    nightly: 'Nightly',
+    weekly: 'Weekly',
+  }
   const directLabels: Record<string, string | undefined> = {
     groups: 'Search groups',
     provider: 'NNTP provider',
@@ -69,8 +86,9 @@
     'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
     'engines.enabled': 'Make this engine available for new searches.',
     'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
+    [archiveSchedulePath]: 'Save new article positions after the latest saved batch in each group. Archive a batch manually before enabling this schedule.',
     [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
-    'engines.directsearch.provider': 'Name of the NNTP provider to scan. Use a provider listed under Connections.',
+    'engines.directsearch.provider': 'Choose an NNTP provider from Connections. The hostname identifies which server the name refers to.',
     'engines.directsearch.hours_back': 'How many hours to scan before the post date or time you enter.',
     'engines.directsearch.hours_forward': 'How many hours to scan after the post time. With a date alone, count forward from the end of that day.',
     'engines.directsearch.step': 'Maximum number of article headers requested in one scan batch.',
@@ -82,7 +100,7 @@
     'providers.port': 'NNTP port supplied by your provider. Encrypted NNTP commonly uses port 563.',
     'providers.tls': 'Encrypt and verify the connection to this NNTP server.',
     'providers.connections': 'The connection limit shared by searches, article checks, and connection tests for this provider.',
-    'sabnzbd.category': 'Category used when you choose Default in Send to SABnzbd. Leave this setting blank to use SABnzbd’s default.',
+    'sabnzbd.category': 'Default category for sends. Leave blank to use SABnzbd’s default. The Send drawer uses SABnzbd’s default when the visibility list hides this category.',
     'sabnzbd.priority': 'Queue priority used when you choose Default in Send to SABnzbd.',
     'sabnzbd.timeout': 'Time allowed for a SABnzbd request. Use a duration such as 15s.',
     'history.retention': 'How long to keep finished searches and their cached NZBs. For example, 2160h is 90 days.',
@@ -93,6 +111,7 @@
     'server.setup_key': 'Key that authorizes changing connections through Settings.',
     'server.trusted_user_headers': 'Reverse proxy headers checked to identify who started a search.',
     'data_dir': 'Location of the search history database and NZB cache.',
+    'header_archive_dir': 'Directory for compressed header batches. Set it in your deployment and restart nzb-scout to enable archive writes.',
   }
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
@@ -100,7 +119,11 @@
   let section = $state<Section>('connections')
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
+  const dirty = $derived(Object.keys(drafts).length > 0)
   let groupInput = $state('')
+  let boardInput = $state('')
+  let boardCategory = $state('')
+  const boardSlug = $derived(boardInput.trim())
   const expandedHelp = new SvelteSet<string>()
   let configError = $state('')
   let saveStatus = $state('')
@@ -109,21 +132,33 @@
   let providers = $state<Provider[] | null>(null)
   let sabConfigured = $state<boolean>()
   let categories = $state<string[] | null>(null)
+  const liveCategories = $derived(sabCategoryChoices(categories ?? []))
+  const mappingCategories = $derived.by(() => {
+    const field = view?.fields[visibleCategoriesPath]
+    const selected = field && editValue(visibleCategoriesPath, field)
+    return Array.isArray(selected) && selected.length
+      ? liveCategories.filter((category) => selected.includes(category))
+      : liveCategories
+  })
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
   let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
   let origin = $state('')
+  let now = $state(new Date())
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
   const groups = $derived.by(() => {
     const grouped = new Map<string, Array<[string, Field]>>()
     for (const [path, field] of Object.entries(view?.fields ?? {})) {
+      if (path === 'header_index_auto_import') continue
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
-      let group = name
+      let group = name === 'header_archive_dir' ? 'data_dir' : name
+      if (path === archiveSchedulePath || calendarScheduleFields.includes(path)) group = 'directsearch'
       if (name === 'engines' && item === 'directsearch') {
-        group = directPrimary.includes(key) ? 'directsearch' : 'direct-tuning'
+        group = directPrimary.includes(path) ? 'directsearch' : 'direct-tuning'
       }
       const fields = grouped.get(group) ?? []
       fields.push([path, field])
@@ -132,7 +167,7 @@
     return configGroups.flatMap((group) => {
       const fields = grouped.get(group.key)
       if (group.key === 'directsearch') {
-        fields?.sort(([left], [right]) => directPrimary.indexOf(left.split('.')[2]) - directPrimary.indexOf(right.split('.')[2]))
+        fields?.sort(([left], [right]) => directPrimary.indexOf(left) - directPrimary.indexOf(right))
       }
       return fields ? [{ ...group, fields }] : []
     })
@@ -145,13 +180,31 @@
     if (typeof selected !== 'string') return undefined
     return providers?.find(({ name }) => name.toLowerCase() === selected.trim().toLowerCase())
   })
+  const directGroups = $derived.by(() => {
+    const field = view?.fields[directGroupsPath]
+    const value = field ? editValue(directGroupsPath, field) : null
+    if (Array.isArray(value)) return value.map(String).map((item) => item.trim()).filter(Boolean)
+    return typeof value === 'string' ? splitList(value) : []
+  })
   const groupProviderProblem = $derived(
     providerError || (providers
       ? directProvider?.disabledReason || (directProvider ? '' : 'Choose a configured NNTP provider to check group coverage.')
       : 'Loading NNTP providers…'),
   )
+  const archiveSchedule = $derived.by(() => {
+    const field = view?.fields[archiveSchedulePath]
+    return field ? editValue(archiveSchedulePath, field) : 'off'
+  })
   const visibleGroups = $derived.by(() => {
-    if (!filtering) return groups.filter((group) => group.section === section)
+    if (!filtering) return groups.filter((group) => group.section === section).map((group) => {
+      if (group.key !== 'directsearch') return group
+      const fields = group.fields.filter(([path]) => {
+        if (path === archiveWeekdayPath) return archiveSchedule === 'weekly'
+        if (calendarScheduleFields.includes(path)) return archiveSchedule === 'weekly' || archiveSchedule === 'nightly'
+        return true
+      })
+      return { ...group, fields }
+    })
     return groups.flatMap((group) => {
       const fields = group.fields.filter(([path, field]) => {
         const context = group.key === 'direct-tuning' ? 'Direct search' : ''
@@ -177,7 +230,11 @@
     void request<Provider[]>('/api/v1/providers', { signal }).then((items) => { providers = items })
       .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
     void loadSAB(signal)
-    return () => pending.abort()
+    const clock = setInterval(() => { now = new Date() }, 1000)
+    return () => {
+      clearInterval(clock)
+      pending.abort()
+    }
   })
 
   async function loadSAB(signal: AbortSignal) {
@@ -203,16 +260,36 @@
     }
   }
 
-  function formatValue(value: unknown) {
-    if (value === null || value === undefined || value === '') return 'Empty'
-    if (Array.isArray(value)) return value.length ? value.join(', ') : 'Empty'
+  function formatValue(value: unknown, empty = 'Empty') {
+    if (value === null || value === undefined || value === '') return empty
+    if (Array.isArray(value)) return value.length ? value.join(', ') : empty
     if (typeof value === 'boolean') return value ? 'On' : 'Off'
     return String(value)
+  }
+
+  function archiveClock(value: unknown) {
+    if (typeof value !== 'string' || !value) return ''
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        timeZone: value,
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      }).format(now)
+    } catch {
+      return ''
+    }
   }
 
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
     if (path === 'sabnzbd.url') return 'URL'
+    if (path === boardMappingsPath) return 'abook.link board mappings'
+    if (path === 'data_dir') return 'Data directory'
+    if (path === 'header_archive_dir') return 'Header archive directory'
+    if (path === archiveTimePath) return 'Run time'
+    if (path === archiveTimezonePath) return 'Time zone'
+    if (path === archiveWeekdayPath) return 'Run day'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
@@ -239,6 +316,12 @@
     else drafts[path] = value
   }
 
+  async function openConnections() {
+    section = 'connections'
+    await tick()
+    document.getElementById('settings-nav-connections')?.focus()
+  }
+
   function splitList(value: string) {
     return value.split(',').map((item) => item.trim()).filter(Boolean)
   }
@@ -246,7 +329,16 @@
   function discard() {
     drafts = {}
     groupInput = ''
+    boardInput = ''
+    boardCategory = ''
     configError = ''
+  }
+
+  function addBoardMapping(field: Field, mappings: string[]) {
+    const existing = mappings.filter((rule) => !rule.startsWith(boardSlug + '='))
+    edit(boardMappingsPath, field, [...existing, boardSlug + '=' + boardCategory])
+    boardInput = ''
+    boardCategory = ''
   }
 
   function buildPatch(values: Record<string, Value>) {
@@ -273,7 +365,7 @@
 
   async function save(event: SubmitEvent) {
     event.preventDefault()
-    if (saving || !Object.keys(drafts).length) return
+    if (saving || !dirty) return
     saving = true
     configError = ''
     saveStatus = ''
@@ -293,9 +385,10 @@
   async function testConnection(target: TestTarget, name: string) {
     testState[target][name] = { running: true, text: 'Testing…', failed: false }
     try {
-      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, {})
+      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, target === 'providers' ? { group: directGroups[0] } : {})
+      const detail = reply.overview ? ` · overview: ${reply.overview}` : reply.overviewError ? ' · overview probe failed' : ''
       testState[target][name] = {
-        running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms` : (reply.error ?? 'Test failed'), failed: !reply.ok,
+        running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms${detail}` : (reply.error ?? 'Test failed'), failed: !reply.ok,
       }
     } catch (error) {
       const detail = error instanceof Error ? error.message : 'Connection failed'
@@ -346,7 +439,7 @@
 {#snippet settingLocation(path: string, field: Field)}
   {@const keys = path.split('.')}
   <div class="setting-location">
-    <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code>{keys[0]}</code> entry named <code>{keys[1]}</code>, key <code>{keys[2]}</code>{:else}<code>{path}</code>{/if}</div>
+    <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code class="yaml-key">{keys[0]}</code> entry named <code class="yaml-key">{keys[1]}</code>, key <code class="yaml-key">{keys[2]}</code>{:else}<code class="yaml-key">{path}</code>{/if}</div>
     {#if field.envVar}<div>Environment <code class="env-var">{field.envVar}</code></div>{/if}
     {#if field.envFileVar}<div>Secret file <code class="env-var">{field.envFileVar}</code></div>{/if}
   </div>
@@ -356,11 +449,13 @@
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
   {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
+  {@const emptyValue = path === visibleCategoriesPath ? 'All categories' : path === boardMappingsPath ? 'No mappings' : 'Empty'}
+  {@const isCategoryGroup = path === visibleCategoriesPath || path === boardMappingsPath}
   <div class="config-row" class:group-config={path === directGroupsPath}>
     <div class="field-label">
       <div class="field-title">
-        {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
-        {:else}<strong>{displayName(path)}</strong>{/if}
+        {#if field.editable && field.set === undefined && !isCategoryGroup}<label for={fieldId}>{displayName(path)}</label>
+        {:else}<strong id={isCategoryGroup ? fieldId : undefined}>{displayName(path)}</strong>{/if}
         {#if help}
           <button
             type="button"
@@ -395,8 +490,86 @@
       {:else if field.set !== undefined}
         <span class="secret-state" class:is-set={field.set}>{field.set ? 'Set' : 'Empty'}</span>
       {:else if field.editable}
-        {#if typeof field.value === 'boolean'}
+        {#if path === visibleCategoriesPath}
+          {@const selected = Array.isArray(value) ? value : []}
+          {@const choices = sabCategoryChoices([...liveCategories, ...selected])}
+          <p class="field-note" id={`${fieldId}-instructions`}>Leave all unchecked to show every available category.</p>
+          {#if choices.length}
+            <div class="category-choices" role="group" aria-labelledby={fieldId} aria-describedby={`${fieldId}-instructions`}>
+              {#each choices as choice (choice)}
+                <label>
+                  <input type="checkbox" checked={selected.includes(choice)}
+                    onchange={(event) => edit(path, field, event.currentTarget.checked
+                      ? [...selected, choice] : selected.filter((item) => item !== choice))} />
+                  <span>{choice}{#if !liveCategories.includes(choice)} <small>{categories ? 'Not listed by SABnzbd' : 'Saved choice'}</small>{/if}</span>
+                </label>
+              {/each}
+            </div>
+          {:else}
+            <p class="field-note">{categories ? 'SABnzbd has no selectable categories.' : 'Category choices are unavailable.'}</p>
+          {/if}
+        {:else if path === boardMappingsPath}
+          {@const mappings = Array.isArray(value) ? value : []}
+          {@const valid = boardSlug.length <= 128 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(boardSlug) && mappingCategories.includes(boardCategory)}
+          <p class="field-note" id={`${fieldId}-instructions`}>Use the slug after <code>/t/</code> in the forum URL. The mapped category must be visible in the Send drawer.</p>
+          <div class="board-mapping-fields" role="group" aria-labelledby={fieldId} aria-describedby={`${fieldId}-instructions`}>
+            <label>Forum board slug <input type="text" placeholder="kids-children-12" maxlength="128" bind:value={boardInput} /></label>
+            <label>SABnzbd category
+              <select bind:value={boardCategory}>
+                <option value="">{mappingCategories.length ? 'Choose a category' : 'No visible categories available'}</option>
+                {#each mappingCategories as choice (choice)}<option value={choice}>{choice}</option>{/each}
+              </select>
+            </label>
+            <button type="button" class="button-ghost" disabled={!valid} onclick={() => addBoardMapping(field, mappings)}>
+              {mappings.some((rule) => rule.startsWith(boardSlug + '=')) ? 'Update mapping' : 'Add mapping'}
+            </button>
+          </div>
+          {#if mappings.length}
+            <ul class="board-mappings">
+              {#each mappings as rule (rule)}
+                {@const divider = rule.indexOf('=')}
+                {@const slug = rule.slice(0, divider)}
+                <li>
+                  <span><code>{slug}</code> → {rule.slice(divider + 1)}</span>
+                  <button type="button" class="button-ghost" aria-label={`Remove mapping for ${slug}`}
+                    onclick={() => edit(path, field, mappings.filter((entry) => entry !== rule))}>Remove</button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+        {:else if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
+        {:else if path === archiveSchedulePath}
+          <select id={fieldId} value={String(value ?? 'off')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each Object.entries(archiveScheduleLabels) as [option, label] (option)}
+              <option value={option}>{label}</option>
+            {/each}
+          </select>
+        {:else if path === archiveWeekdayPath}
+          <select id={fieldId} value={String(value)} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each weekdays as day (day)}
+              <option value={day.toLowerCase()}>{day}</option>
+            {/each}
+          </select>
+        {:else if path === archiveTimePath}
+          <input id={fieldId} type="time" required value={String(value)} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)} />
+        {:else if path === archiveTimezonePath}
+          <input id={fieldId} type="text" required value={String(value)} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
+          {#if browserTimezone && value !== browserTimezone}
+            <button type="button" class="button-ghost" onclick={() => edit(path, field, browserTimezone)}>Use browser time zone</button>
+          {/if}
+        {:else if path === directProviderPath}
+          <select id={fieldId} value={directProvider?.name ?? String(value ?? '')}
+            disabled={!providers?.length}
+            aria-describedby={`${fieldId}-source`}
+            onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#if !directProvider}
+              <option value={String(value ?? '')} disabled>{String(value || 'Choose a provider')}</option>
+            {/if}
+            {#each providers ?? [] as option (option.name)}
+              <option value={option.name}>{option.name}{option.host ? ' · ' + option.host : ''}{option.disabledReason ? ' (unavailable)' : ''}</option>
+            {/each}
+          </select>
         {:else if path === 'sabnzbd.priority'}
           <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
             {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
@@ -413,10 +586,15 @@
           <input id={fieldId} type="text" value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
         {/if}
       {:else}
-        <span class="mono field-readonly">{formatValue(field.value)}</span>
+        <span class="mono field-readonly">{path === 'header_archive_dir' && !field.value ? 'Not configured' : formatValue(field.value, emptyValue)}</span>
+      {/if}
+      {#if path === archiveTimezonePath}
+        {@const current = archiveClock(value)}
+        {#if current}<p class="field-note">Current time in this zone <strong>{current}</strong></p>
+        {:else}<p class="field-note">Enter an IANA time zone such as America/Denver or UTC.</p>{/if}
       {/if}
       {#if field.set === undefined && Object.hasOwn(field, 'pending')}
-        <p class="field-note">Active {formatValue(field.value)}. After restart {formatValue(field.pending)}.</p>
+        <p class="field-note">Active {formatValue(field.value, emptyValue)}. After restart {formatValue(field.pending, emptyValue)}.</p>
       {/if}
     </div>
   </div>
@@ -425,16 +603,36 @@
 <svelte:head><title>Settings · nzb-scout</title></svelte:head>
 
 <header class="settings-heading">
-  <h1>Settings</h1>
+  <div>
+    <h1>Settings</h1>
+    <a href="/getting-started">Getting started</a>
+  </div>
   <label class="setting-search">Find a setting <input type="search" bind:value={settingSearch} /></label>
 </header>
 <div class="settings-layout">
 <nav class="settings-sections" aria-label="Settings sections">
   {#each sections as item (item.key)}
-    <button type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
+    <button id={`settings-nav-${item.key}`} type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
   {/each}
 </nav>
 <div class="settings-content">
+{#if view && (dirty || saveStatus || configError)}
+  <div class="settings-save" role="group" aria-label="Settings changes">
+    {#if configError}
+      <p class="failed" role="alert"><EnvironmentText text={configError} /></p>
+    {:else if saveStatus}
+      <p role="status">{saveStatus}</p>
+    {:else}
+      <p class="muted">Unsaved changes</p>
+    {/if}
+    {#if dirty}
+      <div class="form-actions">
+        <button type="button" class="button-ghost" disabled={saving} onclick={discard}>Discard edits</button>
+        <button type="submit" form="settings-configuration-form" class="button-action" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+      </div>
+    {/if}
+  </div>
+{/if}
 
 {#if !filtering && section === 'search'}
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
@@ -460,7 +658,7 @@
             <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
           {/if}
           {#if testState.engines[engine.name]}
-            <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}>{testState.engines[engine.name].text}</p>
+            <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}><EnvironmentText text={testState.engines[engine.name].text} /></p>
           {/if}
         </li>
       {/each}
@@ -472,7 +670,6 @@
 {/if}
 
 <div hidden={filtering || section !== 'connections'}>
-<div class="service-grid">
 <section class="settings-panel" aria-labelledby="settings-providers">
   <h2 id="settings-providers">Providers</h2>
   {#if providers?.length}
@@ -482,14 +679,14 @@
           <div>
             <strong>{provider.name}</strong>
             {#if provider.host}<p class="mono provider-host">{provider.host}</p>{/if}
-            <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}</p>
+            <p class="muted">{provider.connections} {provider.connections === 1 ? 'connection' : 'connections'}{#if provider.overview} · overview {provider.overview}{/if}</p>
             {#if provider.disabledReason}<p class="muted">{provider.disabledReason}</p>{/if}
           </div>
           {#if !provider.disabledReason}
             <button type="button" class="button-ghost" disabled={testState.providers[provider.name]?.running} onclick={() => testConnection('providers', provider.name)} aria-label={`Test connection to ${provider.name}`}>Test connection</button>
           {/if}
           {#if testState.providers[provider.name]}
-            <p role="status" class="connection-test" class:failed={testState.providers[provider.name].failed}>{testState.providers[provider.name].text}</p>
+            <p role="status" class="connection-test" class:failed={testState.providers[provider.name].failed}><EnvironmentText text={testState.providers[provider.name].text} /></p>
           {/if}
         </li>
       {/each}
@@ -499,6 +696,12 @@
   {/if}
 </section>
 
+{#if view}
+  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
+{/if}
+</div>
+
+{#if !filtering && section === 'downloads'}
 <section class="settings-panel" aria-labelledby="settings-sabnzbd">
   <h2 id="settings-sabnzbd">SABnzbd</h2>
   <dl class="connection-info">
@@ -521,13 +724,10 @@
     {#if categories}
       <dt>Categories</dt>
       <dd>
-        {#if categories.length}
-          <details class="categories">
-            <summary>{categories.length} {categories.length === 1 ? 'category' : 'categories'}</summary>
-            <p>{categories.join(', ')}</p>
-          </details>
+        {#if liveCategories.length}
+          {liveCategories.length} {liveCategories.length === 1 ? 'available category' : 'available categories'}
         {:else}
-          No categories configured
+          No selectable categories
         {/if}
       </dd>
     {/if}
@@ -535,22 +735,19 @@
   {#if sabConfigured === false}
     <p class="muted">Connect SABnzbd to send NZBs from nzb-scout.</p>
   {/if}
+  <button type="button" class="button-ghost edit-connection" onclick={openConnections}>Edit connection in Connections</button>
 </section>
-</div>
-{#if view}
-  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
 {/if}
-</div>
 
-{#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
+{#if section !== 'shortcuts' || filtering || dirty || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
-  <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : 'Configuration'}</h2>
-  {#if configError}<p role="alert" class="failed">{configError}</p>{/if}
+  <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
+  {#if configError && !view}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
     {#if view.restartRequired}
       <p class="pending-note">Saved changes will take effect after restart.</p>
     {/if}
-    <form onsubmit={save}>
+    <form id="settings-configuration-form" onsubmit={save}>
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
         {#if filtering && !visibleGroups.length}
           <p class="muted" role="status">No settings match your search.</p>
@@ -558,7 +755,7 @@
           <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
         {/if}
         {#each visibleGroups as group (group.key)}
-          {#if filtering || group.key === 'directsearch'}
+          {#if filtering || group.key === 'directsearch' || group.key === 'sabnzbd'}
             <div class="matching-group">
               {#if filtering}<h3>{group.label}</h3>{/if}
               {#each group.fields as [path, field] (path)}
@@ -574,14 +771,7 @@
             </details>
           {/if}
         {/each}
-        {#if visibleGroups.length || Object.keys(drafts).length}
-          <div class="form-actions config-actions">
-            {#if Object.keys(drafts).length}<button type="button" class="button-ghost" onclick={discard}>Discard edits</button>{/if}
-            <button type="submit" class="button-action" disabled={!Object.keys(drafts).length}>{saving ? 'Saving…' : 'Save changes'}</button>
-          </div>
-        {/if}
       </fieldset>
-      {#if saveStatus}<p role="status" class="save-status">{saveStatus}</p>{/if}
     </form>
   {:else if configError}
     <button type="button" class="button-ghost" onclick={() => loadConfig()}>Try again</button>
@@ -628,9 +818,8 @@
   .settings-sections button { min-block-size: 2.75rem; padding-inline: .5rem; }
   .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); color: var(--action); }
   .settings-content { min-inline-size: 0; }
-  .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .engine-panel, .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
   .settings-panel > h2 { margin-block-end: 14px; }
   .settings-panel > p:last-child { margin-block-end: 0; }
   .summary-list { list-style: none; margin: 0; padding: 0; }
@@ -643,7 +832,17 @@
   .connection-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 0; }
   .connection-info dd { margin: 0; overflow-wrap: anywhere; }
   .connection-info dt { color: var(--lichen); padding-block-start: 1px; }
-  .categories p { margin: .375rem .5rem; }
+  .edit-connection { margin-block-start: .75rem; }
+  .category-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .25rem .75rem; margin-block-start: .5rem; }
+  .category-choices label { display: flex; align-items: center; min-block-size: 2.25rem; gap: .5rem; }
+  .category-choices input { flex: none; }
+  .category-choices small { display: block; color: var(--lichen); }
+  .board-mapping-fields { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; margin-block-start: .5rem; }
+  .board-mapping-fields label { flex: 1 1 10rem; min-inline-size: 0; }
+  .board-mapping-fields input, .board-mapping-fields select { inline-size: 100%; }
+  .board-mappings { display: grid; gap: .5rem; padding: 0; margin-block: .5rem 0; list-style: none; }
+  .board-mappings li { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+  .board-mappings li > span { overflow-wrap: anywhere; }
   fieldset { padding: 0; border: 0; min-inline-size: 0; margin: 0; }
   details { border-block-start: 1px solid var(--line); }
   details:last-of-type { border-block-end: 1px solid var(--line); }
@@ -663,7 +862,6 @@
   .setting-help-copy { margin: .375rem 0 0; padding: .375rem .5rem; border-inline-start: 2px solid var(--timeline); border-radius: 0 .375rem .375rem 0; background: color-mix(in oklch, var(--timeline) 8%, var(--petrol-raised)); color: var(--timeline); font-size: var(--t-small); }
   .setting-location { line-height: 1.55; }
   .setting-location code { overflow-wrap: anywhere; }
-  .setting-location .env-var { color: var(--action); }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
   .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
   .source-tag[data-source='file'] { color: var(--timeline); border-color: color-mix(in oklch, var(--timeline) 35%, var(--line)); background: color-mix(in oklch, var(--timeline) 10%, var(--petrol-raised)); }
@@ -675,8 +873,23 @@
   .field-control input[type='checkbox'] { inline-size: 1.2rem; block-size: 1.2rem; }
   .field-readonly { overflow-wrap: anywhere; }
   .field-note { margin: 4px 0 0; color: var(--lichen); font-size: var(--t-small); }
-  .config-actions { margin-block-start: 14px; }
-  .save-status { margin: 12px 0 0; }
+  .settings-save {
+    position: sticky;
+    z-index: 3;
+    inset-block-start: calc(var(--app-bar-height) + .5rem);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .5rem 1rem;
+    padding: .625rem .75rem;
+    margin-block-end: 1rem;
+    border: 1px solid var(--action);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    box-shadow: var(--shadow-panel);
+  }
+  .settings-save p { margin: 0; }
   .failed { color: var(--signal-text); }
   .pending-note { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); font-weight: 600; }
   .shortcut-actions, .build-info { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
@@ -694,7 +907,6 @@
     .settings-sections { position: sticky; inset-block-start: calc(var(--app-bar-height) + 1rem); grid-template-columns: minmax(0, 1fr); gap: .25rem; }
     .settings-sections button { justify-content: flex-start; padding-inline: .75rem; border-color: transparent; background: transparent; }
     .settings-sections button:hover { background: var(--surface-subtle); }
-    .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   }
   @media (max-width: 639px) {
     .settings-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
@@ -703,7 +915,7 @@
     .provider-row button { justify-self: start; }
     .connection-info .mono { font-size: var(--t-small); }
     .config-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    .config-row:has(input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-    .config-row:has(input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
+    .config-row:has(> .field-control > input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .config-row:has(> .field-control > input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
   }
 </style>

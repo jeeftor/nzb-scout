@@ -131,6 +131,11 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 		default:
 		}
 	})
+	if err == nil && query.LimitGroups {
+		results = slices.DeleteFunc(results, func(result domain.Result) bool {
+			return !slices.ContainsFunc(result.Groups, func(group string) bool { return slices.Contains(query.Groups, group) })
+		})
+	}
 	state := domain.EngineState{DurationMs: time.Since(started).Milliseconds()}
 	var failure *domain.EngineFailure
 	switch {

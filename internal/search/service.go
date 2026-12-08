@@ -43,6 +43,7 @@ type Options struct {
 	Logger            *slog.Logger
 	Check             config.Check
 	CheckProviders    map[string]*nntp.Provider
+	DefaultGroups     []string
 }
 
 // SendOptions carries overrides for a particular handoff.
@@ -121,11 +122,23 @@ func (s *Service) StartChecked(ctx context.Context, query domain.Query, send *Se
 }
 
 func (s *Service) start(ctx context.Context, query domain.Query, send *SendOptions, check bool) (*domain.Job, <-chan struct{}, error) {
+	if query.LimitGroups && len(query.Groups) == 0 {
+		query.Groups = slices.Clone(s.options.DefaultGroups)
+		if len(query.Groups) == 0 {
+			return nil, nil, &domain.Problem{Code: "invalid_query", Message: "Select a newsgroup or add a default group in Settings."}
+		}
+	}
 	plan, states := s.searchPlan(query)
 	if len(states) == 0 {
 		return nil, nil, &domain.Problem{Code: "engine_unavailable", Message: "Enable or select an available search engine."}
 	}
 	if len(plan) == 0 {
+		if direct := states["directsearch"]; len(states) == 1 && direct.Error != "" {
+			return nil, nil, &domain.Problem{Code: "invalid_query", Message: direct.Error}
+		}
+		if query.LimitGroups {
+			return nil, nil, &domain.Problem{Code: "invalid_query", Message: "Select NZBIndex, BinSearch, or an available Direct search."}
+		}
 		return nil, nil, &domain.Problem{Code: "invalid_query", Message: "The selected engines cannot run this search."}
 	}
 	job := domain.Job{
@@ -177,6 +190,10 @@ func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]dom
 	for _, registration := range s.engines {
 		name := registration.Engine.Name()
 		if len(query.Engines) > 0 && !slices.Contains(query.Engines, name) {
+			continue
+		}
+		if query.LimitGroups && name != "nzbindex" && name != "binsearch" && name != "directsearch" {
+			states[name] = domain.EngineState{Status: "skipped", Error: "Group filtering is unavailable for this engine."}
 			continue
 		}
 		if err := registration.Engine.Validate(query); err != nil {

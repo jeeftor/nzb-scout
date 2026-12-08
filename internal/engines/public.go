@@ -107,6 +107,9 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 		return nil, err
 	}
 	params := url.Values{"q": {index.searchTerm(query.Header)}}
+	if index.name == "binsearch" && query.LimitGroups {
+		params["group"] = query.Groups
+	}
 	body, err := index.get(ctx, index.searchPath+"?"+params.Encode(), "text/html", maxSearchSize)
 	if err != nil {
 		return nil, err

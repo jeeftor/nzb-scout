@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.4';
+const fixtureVersion = '0.9.3';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -29,16 +29,19 @@ const send: SendRecord = {
   name: 'Example Audiobook', priority: -2, paused: true, status: 'paused', sentAt: createdAt,
 };
 
-async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksAvailable: true }) {
+async function mockAPI(page: Page, capabilities: components['schemas']['Capabilities'] = { sabConfigured: true, checksAvailable: true }) {
   const sent: Record<string, unknown>[] = [];
   const searches: Record<string, unknown>[] = [];
   const oneShots: URLSearchParams[] = [];
   const changes: Record<string, unknown>[] = [];
+  let activeJob = job;
   await page.route(/\/(?:api\/v1\/|version(?:\?|$)|readyz(?:\?|$))/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     switch (path) {
       case '/api/v1/capabilities': return route.fulfill({ json: capabilities });
+      case '/api/v1/header-archive/activity': return route.fulfill({ json: { enabled: false, running: false } });
+      case '/api/v1/header-archive': return route.fulfill({ json: { state: 'disabled', datasets: [] } });
       case '/api/v1/engines': return route.fulfill({ json: [
         { name: 'nzbindex', enabled: true, order: 1, healthy: true, p50Ms: 810 },
         { name: 'easynews', enabled: false, order: 2, disabledReason: 'Missing account credentials' },
@@ -54,12 +57,21 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'sabnzbd.category': { value: 'audio', source: 'file', editable: true },
             'sabnzbd.api_key': { set: true, source: 'env-file', editable: false, envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
             'sabnzbd.priority': { value: -100, source: 'file', editable: true },
+            'sabnzbd.visible_categories': { value: [], source: 'default', editable: true },
+            'sabnzbd.abook_category_mappings': { value: [], source: 'default', editable: true },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
             'engines.directsearch.hours_back': { value: 12, source: 'default', editable: true },
+            'engines.directsearch.hours_forward': { value: 12, source: 'default', editable: true },
+            header_archive_dir: { value: '/header-archive', source: 'env', editable: false, envVar: 'NZBSCOUT_HEADER_ARCHIVE_DIR' },
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
+            header_archive_schedule: { value: 'off', source: 'default', editable: true },
+            header_archive_schedule_time: { value: '00:00', source: 'default', editable: true },
+            header_archive_schedule_timezone: { value: 'UTC', source: 'default', editable: true },
+            header_archive_schedule_weekday: { value: 'sunday', source: 'default', editable: true },
+            header_index_auto_import: { value: true, source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
@@ -70,17 +82,22 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
       case '/api/v1/search':
         oneShots.push(new URL(request.url()).searchParams);
         return route.fulfill({ status: 202, json: { job } });
-      case '/api/v1/jobs':
-        searches.push(request.postDataJSON() as Record<string, unknown>);
-        return route.fulfill({ status: 201, headers: { Location: `/api/v1/jobs/${jobId}` }, json: job });
-      case `/api/v1/jobs/${jobId}`: return route.fulfill({ json: job });
+      case '/api/v1/jobs': {
+        const input = request.postDataJSON() as Job['query'];
+        searches.push(input);
+        activeJob = input.sourceBoard ? {
+          ...job, query: { ...job.query, sourceUrl: input.sourceUrl, sourceBoard: input.sourceBoard },
+        } : job;
+        return route.fulfill({ status: 201, headers: { Location: `/api/v1/jobs/${jobId}` }, json: activeJob });
+      }
+      case `/api/v1/jobs/${jobId}`: return route.fulfill({ json: activeJob });
       case `/api/v1/jobs/${jobId}/events`: return route.fulfill({
-        contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
+        contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(activeJob)}\n\n`,
       });
       case `/api/v1/results/${resultId}/send`:
         sent.push(request.postDataJSON() as Record<string, unknown>);
         return route.fulfill({ json: send });
-      case '/api/v1/sab/categories': return route.fulfill({ json: ['test', 'audio'] });
+      case '/api/v1/sab/categories': return route.fulfill({ json: ['*', 'test', 'audio'] });
       case `/api/v1/sab/status/${send.nzoId}`: return route.fulfill({ json: { status: 'paused', percent: 0, eta: '', sizeLeft: '1.1 GB' } });
       case '/readyz': return route.fulfill({ json: { status: 'ready' } });
       case '/version': return route.fulfill({ json: { version: fixtureVersion, commit: 'abc123456789', buildDate: createdAt } });
@@ -89,6 +106,83 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
   });
   return { sent, searches, oneShots, changes };
 }
+
+test('the first-visit guide keeps Search usable and can be reopened from Settings', async ({ page }) => {
+  const { searches, changes } = await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'binsearch', enabled: true, order: 2, healthy: false },
+    { name: 'easynews', enabled: false, order: 3 },
+  ] }));
+  await page.route(`**/api/v1/results/${resultId}/nzb`, (route) => route.fulfill({
+    contentType: 'application/x-nzb',
+    headers: { 'Content-Disposition': 'attachment; filename="fixture.nzb"' },
+    body: '<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"></nzb>',
+  }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  const guide = page.getByRole('region', { name: 'Get started' });
+  const header = page.getByRole('textbox', { name: 'Header', exact: true });
+
+  await page.goto('/search?h=EXAMPLE123&auto=0');
+  await expect(guide).toHaveCount(0);
+  await expect(header).toHaveValue('EXAMPLE123');
+  await page.goto('/');
+  await expect(guide.getByText('Public search engines')).toBeVisible();
+  await expect(guide.getByText('NZBIndex, BinSearch')).toBeVisible();
+  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/settings');
+  await expect(header).toBeEditable();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await guide.getByRole('button', { name: 'Start searching' }).press('Enter');
+  await expect(guide).toHaveCount(0);
+  await expect(header).toBeFocused();
+  await page.reload();
+  await expect(guide).toHaveCount(0);
+
+  await page.goto('/search?getting-started=1');
+  await expect(guide).toBeVisible();
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(page).toHaveURL(/\/search$/);
+  await page.goto('/settings');
+  await page.getByRole('link', { name: 'Getting started', exact: true }).click();
+  await expect(page).toHaveURL(/\/getting-started$/);
+  await expect(guide).toBeVisible();
+  await page.getByRole('button', { name: 'Light theme', exact: true }).click();
+  await expect(guide).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await expect(guide).toHaveCount(0);
+  await expect(page).toHaveURL(/\/search$/);
+  await header.fill('EXAMPLE123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download NZB', exact: true }).click();
+  expect((await download).suggestedFilename()).toBe('fixture.nzb');
+  expect(searches).toHaveLength(1);
+  expect(changes).toEqual([]);
+});
+
+test('the first-visit guide can be dismissed for the current page without browser storage', async ({ page }) => {
+  await mockAPI(page);
+  await page.addInitScript(() => {
+    const getItem = Storage.prototype.getItem;
+    const setItem = Storage.prototype.setItem;
+    Storage.prototype.getItem = function (key) {
+      if (key === 'nzb-scout.getting-started.dismissed') throw new DOMException('Storage is unavailable', 'SecurityError');
+      return getItem.call(this, key);
+    };
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'nzb-scout.getting-started.dismissed') throw new DOMException('Storage is unavailable', 'SecurityError');
+      setItem.call(this, key, value);
+    };
+  });
+  await page.goto('/');
+  const guide = page.getByRole('region', { name: 'Get started' });
+  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await expect(guide).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeFocused();
+});
 
 async function checkAccessibility(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
@@ -105,7 +199,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
         const navigation = page.getByRole('navigation', { name: 'Main navigation' });
         const buildVersion = page.getByText(`Version ${fixtureVersion}`, { exact: true });
         const headerVersion = page.getByRole('banner').getByText(`Version ${fixtureVersion}`, { exact: true });
-        for (const screen of ['Search', 'History', 'Settings', 'User Script']) {
+        for (const screen of ['Search', 'History', 'Headers', 'Settings', 'User Script']) {
           if (screen === 'Search') {
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
@@ -130,6 +224,12 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(history.getByRole('link', { name: 'Example Audiobook', exact: true })).toHaveAttribute('href', `/jobs/${jobId}`);
               await expect(history.getByText('EXAMPLE123', { exact: true })).toBeVisible();
             }
+            if (screen === 'Headers') {
+              const envVar = page.getByText('NZBSCOUT_HEADER_ARCHIVE_DIR', { exact: true });
+              const tab = navigation.getByRole('link', { name: 'Headers', exact: true });
+              await expect(envVar).toHaveClass(/\benv-var\b/);
+              await expect(envVar).toHaveCSS('color', await tab.evaluate((element) => getComputedStyle(element).color));
+            }
             if (screen === 'Settings') {
               const buildInfo = page.locator('footer');
               await expect(buildInfo.getByText('abc123456789', { exact: true })).toBeVisible();
@@ -141,11 +241,11 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await expect(deploymentKey).toBeHidden();
               await instructions.press('Enter');
               await expect(deploymentKey).toBeVisible();
+              await expect(deploymentKey).toHaveClass(/\benv-var\b/);
               await instructions.press('Enter');
               await expect(deploymentKey).toBeHidden();
-              const config = page.getByRole('region', { name: 'Configuration', exact: true });
-              const sabnzbd = config.getByText('SABnzbd', { exact: true });
-              await sabnzbd.click();
+              await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+              const config = page.getByRole('region', { name: 'Downloads', exact: true });
               await expect(config.getByText('API key', { exact: true })).toBeVisible();
               await expect(config.getByText('Environment file', { exact: true })).toBeVisible();
               await expect(config.locator('[id="config-sabnzbd.category-source"]').getByText('Config file', { exact: true })).toBeVisible();
@@ -165,7 +265,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
               await categoryHelp.press('Enter');
               await expect(categoryHelp).toHaveAttribute('aria-expanded', 'false');
               await expect(priorityHelp).toHaveAttribute('aria-expanded', 'true');
-              await sabnzbd.click();
+              await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
+              await expect(setup).toBeVisible();
               await page.evaluate(() => window.scrollTo(0, 0));
             }
           }
@@ -212,6 +313,128 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
       });
     });
   }
+}
+
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`Search shows each result source before and after a merge in ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mockAPI(page);
+    const duplicate = { ...job.results[0], id: resultId + '2', engines: ['easynews'], subject: 'Duplicate EXAMPLE123' };
+    const canonical = { ...job.results[0], engines: ['nzbindex', 'easynews'] };
+    const initial = { ...job, results: [job.results[0], duplicate] };
+    let merged = false;
+    let loadedInitial = false;
+    await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
+      // Require the results event to update the row even if the refresh fails.
+      if (loadedInitial) return route.fulfill({ status: 404 });
+      loadedInitial = true;
+      return route.fulfill({ json: initial });
+    });
+    await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+      contentType: 'text/event-stream',
+      body: 'retry: 100\n' + (merged
+        ? `event: results\ndata: ${JSON.stringify({ results: [canonical] })}\n\n`
+        : `event: snapshot\ndata: ${JSON.stringify(initial)}\n\n`),
+    }));
+    await page.route(`**/api/v1/results/${resultId}/check`, (route) => {
+      if (route.request().method() === 'POST') {
+        merged = true;
+        return route.fulfill({ status: 202, json: { checkId: 'merged-check' } });
+      }
+      return route.fulfill({ status: 404 });
+    });
+    await page.goto(`/jobs/${jobId}`);
+    const results = page.getByRole('region', { name: 'Search results' });
+    const row = (subject: string) => results.locator('tbody tr').filter({
+      has: page.getByRole('button', { name: subject, exact: true }),
+    });
+    const first = row('Example Audiobook EXAMPLE123');
+    const second = row('Duplicate EXAMPLE123');
+    const sources = (resultRow: ReturnType<typeof row>) => resultRow.getByRole('list', {
+      name: 'Engines that found this result',
+    }).getByRole('listitem');
+    await expect(sources(first)).toHaveText(['NZBIndex']);
+    await expect(sources(second)).toHaveText(['Easynews']);
+    await expect(first.getByText('Combined using matching message IDs')).toHaveCount(0);
+    await first.getByRole('button', { name: 'Check availability', exact: true }).click();
+    await expect(sources(first)).toHaveText(['NZBIndex', 'Easynews']);
+    await expect(second).toHaveCount(0);
+    await expect(first.getByText('Combined using matching message IDs')).toBeVisible();
+    const colors = await sources(first).evaluateAll((items) => items.map((item) => getComputedStyle(item).color));
+    expect(new Set(colors).size).toBe(2);
+    await page.getByText('Search engines', { exact: true }).click();
+    const activity = page.getByRole('region', { name: 'Search engine activity' });
+    await expect(activity.getByRole('button', { name: /NZBIndex.*found/i })).toBeVisible();
+    await expect(activity.locator('img')).toHaveCount(2);
+    await expect.poll(() => activity.locator('img').evaluateAll((images) => images.every((node) =>
+      node instanceof HTMLImageElement && node.alt === '' && node.naturalWidth > 0
+      && new URL(node.src).origin === window.location.origin,
+    ))).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await checkAccessibility(page);
+  });
+}
+
+for (const colorScheme of ['dark', 'light'] as const) {
+  test(`History shows every result engine and distinct failure status in ${colorScheme} theme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await page.setViewportSize({ width: 320, height: 844 });
+    await mockAPI(page);
+    const entries: Job[] = [
+      {
+        ...job,
+        query: { ...job.query, title: 'Multiple finders', firstHit: false },
+        engines: {
+          binsearch: { status: 'found', count: 1, durationMs: 20 },
+          easynews: { status: 'found', count: 2, durationMs: 30 },
+          nzbindex: { status: 'none', count: 0, durationMs: 40 },
+          nzbking: { status: 'error', count: 0, durationMs: 50 },
+        },
+        results: [
+          { ...job.results[0], engines: ['easynews', 'directsearch'] },
+          { ...job.results[0], id: resultId + '2', engines: ['easynews'] },
+        ],
+        hit: { engine: 'easynews', resultId },
+      },
+      ...([
+        ['Legacy result', 'done'],
+        ['Failed search', 'failed'],
+        ['Active search', 'running'],
+        ['Cancelled search', 'cancelled'],
+        ['Empty search', 'done'],
+      ] as const).map(([title, status], index) => ({
+        ...job,
+        id: jobId + index,
+        status,
+        query: { ...job.query, title },
+        engines: {},
+        results: [],
+        hit: title === 'Legacy result' ? { engine: 'nzbking', resultId } : undefined,
+      })),
+    ];
+    await page.route(/\/api\/v1\/history(?:\?|$)/, (route) => route.fulfill({
+      json: { items: entries.map((entry) => ({ job: entry, sends: [] })) },
+    }));
+    await page.goto('/history');
+
+    const row = (title: string) => page.getByRole('row').filter({
+      has: page.getByRole('link', { name: title, exact: true }),
+    });
+    const badges = row('Multiple finders').getByRole('list', { name: 'Engines that found results' }).getByRole('listitem');
+    await expect(badges).toHaveText(['BinSearch', 'Direct search', 'Easynews']);
+    const badgeColors = await badges.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
+    expect(new Set(badgeColors).size).toBe(3);
+    await expect(row('Legacy result').getByRole('listitem')).toHaveText('NZBKing');
+    await expect(row('Failed search').getByText('Failed', { exact: true })).toHaveCSS(
+      'color', colorScheme === 'dark' ? 'rgb(255, 153, 162)' : 'rgb(180, 35, 45)',
+    );
+    await expect(row('Active search').getByText('Searching')).toBeVisible();
+    await expect(row('Cancelled search').getByText('Cancelled', { exact: true })).toBeVisible();
+    await expect(row('Empty search').getByText('Nothing found')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+    await checkAccessibility(page);
+  });
 }
 
 test('clear history confirms permanent deletion across filters and can retry while work is active', async ({ page }) => {
@@ -278,6 +501,8 @@ test('keyboard search queues a paused result and restores focus after closing th
   const drawer = page.getByRole('dialog');
   await expect(drawer).toBeVisible();
   await expect(drawer.getByLabel('Password', { exact: true })).toHaveAttribute('type', 'text');
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true }).locator('option'))
+    .toHaveText(['SABnzbd default', 'test', 'audio']);
   await drawer.press('Escape');
   await expect(drawer).not.toBeVisible();
   await expect(open).toBeFocused();
@@ -286,6 +511,243 @@ test('keyboard search queues a paused result and restores focus after closing th
   await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).press('Enter');
   await expect.poll(() => sent).toEqual([expect.objectContaining({ paused: true })]);
   expect(searches).toEqual([expect.objectContaining({ header: 'EXAMPLE123' })]);
+});
+
+test('Send offers only live selected categories and bypasses a hidden app default explicitly', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['test', 'removed'],
+  });
+  await page.goto('/search?header=EXAMPLE123&cat=audio');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await expect(category.locator('option')).toHaveText(['SABnzbd default', 'test']);
+  await expect(drawer.getByText(/The category requested by this link is not available/)).toBeVisible();
+  await expect(category).toHaveValue('');
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['']);
+});
+
+test('Send keeps an allowed link category and describes the app default', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['audio', 'test'],
+  });
+  await page.goto('/search?header=EXAMPLE123&cat=test');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await expect(category.locator('option')).toHaveText(['Default (audio)', 'test', 'audio']);
+  await expect(category).toHaveValue('test');
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['test']);
+});
+
+test('Send keeps an explicit wildcard default when the live category list is unavailable', async ({ page }) => {
+  const { sent } = await mockAPI(page, {
+    sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+    sabVisibleCategories: ['test'],
+  });
+  await page.route('**/api/v1/sab/categories', (route) => route.fulfill({ status: 502 }));
+  await page.goto('/search?header=EXAMPLE123&cat=*');
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true }).locator('option')).toHaveText(['SABnzbd default']);
+  await expect(drawer.getByText(/Categories are unavailable/)).toBeVisible();
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['*']);
+});
+
+for (const scenario of [
+  { name: 'mapped', slug: 'kids-children-12', visible: ['audio', 'test'], expected: 'test' },
+  { name: 'explicit', slug: 'kids-children-12', visible: ['audio', 'test'], explicit: '&cat=audio', expected: 'audio' },
+  { name: 'hidden', slug: 'kids-children-12', visible: ['audio'], expected: '' },
+  { name: 'removed', slug: 'kids-children-12', visible: [], live: ['*', 'audio'], expected: '' },
+  { name: 'unmapped', slug: 'fiction-32', visible: [], expected: '' },
+]) {
+  test(`Send category for an abook.link board with a ${scenario.name} category`, async ({ page }) => {
+    const { sent } = await mockAPI(page, {
+      sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+      sabAbookCategoryMappings: ['kids-children-12=test'],
+      sabVisibleCategories: scenario.visible,
+    });
+    if (scenario.live) await page.route('**/api/v1/sab/categories', (route) => route.fulfill({ json: scenario.live }));
+    const address = new URLSearchParams({
+      header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: scenario.slug,
+    });
+    await page.goto(`/search?${address}${scenario.explicit ?? ''}`);
+    await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+    const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+    const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+    await expect(category).toBeEnabled();
+    await expect(category).toHaveValue(scenario.expected);
+    expect(sent).toEqual([]);
+    if (scenario.name === 'hidden' || scenario.name === 'removed') {
+      await expect(drawer.getByText(/mapped category is unavailable/)).toBeVisible();
+    }
+    if (scenario.name === 'mapped') {
+      await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+      await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['test']);
+    }
+  });
+}
+
+test('Send offers to remember a category only for a known eligible board', async ({ page }, testInfo) => {
+  const capabilities: components['schemas']['Capabilities'] = {
+    sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true,
+  };
+  const { sent } = await mockAPI(page, capabilities);
+  const mappingRequests: unknown[] = [];
+  await page.route(`**/api/v1/results/${resultId}/board-category`, (route) => {
+    expect(sent).toHaveLength(0);
+    mappingRequests.push(route.request().postDataJSON());
+    capabilities.sabAbookCategoryMappings = ['kids-children-12=audio'];
+    return route.fulfill({ status: 204 });
+  });
+  const board = 'kids-children-12';
+  await page.goto('/search?header=EXAMPLE123');
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const remember = drawer.getByRole('checkbox', { name: 'Remember this category for this board' });
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  await expect(drawer.getByText('abook.link board')).toHaveCount(0);
+  await expect(remember).toHaveCount(0);
+
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: board });
+  await page.goto(`/search?${source}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await expect(drawer.getByRole('link', { name: board })).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+  await expect(remember).toHaveCount(0);
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  await expect(remember).toBeVisible();
+  await expect(remember).not.toBeChecked();
+  await drawer.screenshot({ path: testInfo.outputPath('remember-board.png'), animations: 'disabled' });
+  await remember.check();
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['audio']);
+  expect(mappingRequests).toEqual([{ category: 'audio' }]);
+
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue('audio');
+  await expect(remember).toHaveCount(0);
+});
+
+test('The Send drawer refreshes a board mapping without overriding a category chosen while it loads', async ({ page }) => {
+  await mockAPI(page);
+  const capabilities = { sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true };
+  let requests = 0;
+  let release: () => void;
+  await page.route('**/api/v1/capabilities', async (route) => {
+    if (++requests === 1) return route.fulfill({ json: capabilities });
+    await new Promise<void>((resolve) => { release = resolve; });
+    return route.fulfill({ json: { ...capabilities, sabAbookCategoryMappings: ['kids-children-12=test'] } });
+  });
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: 'kids-children-12' });
+  await page.goto(`/search?${source}`);
+  const open = page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await open.click();
+  await expect.poll(() => requests).toBe(2);
+  await expect(drawer.getByText('Loading the saved board category…')).toBeVisible();
+  release!();
+  await expect(category).toHaveValue('test');
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await open.click();
+  await expect.poll(() => requests).toBe(3);
+  await category.selectOption('audio');
+  const refreshed = page.waitForResponse('**/api/v1/capabilities');
+  release!();
+  await refreshed;
+  await expect(category).toHaveValue('audio');
+});
+
+test('A failed board rule save leaves the result unsent and allows a single ordinary send', async ({ page }) => {
+  const { sent } = await mockAPI(page, { sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true });
+  await page.route(`**/api/v1/results/${resultId}/board-category`, (route) =>
+    route.fulfill({ status: 409, json: { error: { message: 'Settings are locked.' } } }));
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: 'kids-children-12' });
+  await page.goto(`/search?${source}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  const remember = drawer.getByRole('checkbox', { name: 'Remember this category for this board' });
+  await remember.check();
+  const submit = drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true });
+  await submit.click();
+  await expect(drawer.getByRole('alert')).toContainText('Settings are locked.');
+  expect(sent).toEqual([]);
+  await remember.uncheck();
+  await submit.click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['audio']);
+});
+
+test('Search shows links for a valid original post and board in the form and saved result', async ({ page }) => {
+  await mockAPI(page);
+  const sourceUrl = 'https://abook.link/d/101/2';
+  const sourceBoard = 'kids-children-12';
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({
+    json: { ...job, query: { ...job.query, sourceUrl, sourceBoard } },
+  }));
+  const source = page.getByRole('group', { name: 'Forum source' });
+  const post = source.getByRole('link', { name: 'Original post on abook.link' });
+  const board = source.getByRole('link', { name: 'Board kids-children-12' });
+  const input = new URLSearchParams({ header: 'EXAMPLE123', auto: '0', source_url: sourceUrl });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/search?${input}`);
+  await expect(post).toHaveAttribute('href', sourceUrl);
+  await expect(board).toHaveCount(0);
+
+  input.set('source_board', sourceBoard);
+  await page.goto(`/search?${input}`);
+  await expect(board).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.goto(`/jobs/${jobId}`);
+  await expect(post).toHaveAttribute('href', sourceUrl);
+  await expect(board).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+
+  input.set('source_url', 'https://abook.link.example.net/d/101');
+  await page.goto(`/search?${input}`);
+  await expect(source).toHaveCount(0);
+});
+
+test('Downloads settings save only selected live SABnzbd categories', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
+  const { changes } = await mockAPI(page);
+  await page.goto('/settings');
+  await expect(page.getByRole('region', { name: 'Providers', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Providers', exact: true })).toBeHidden();
+  const choices = page.getByRole('group', { name: 'Visible categories', exact: true });
+  await expect(choices.getByRole('checkbox')).toHaveCount(2);
+  await expect(choices.getByRole('checkbox', { checked: true })).toHaveCount(0);
+  await choices.getByRole('checkbox', { name: 'test' }).check();
+  const mapping = page.getByRole('group', { name: 'abook.link board mappings' });
+  await expect(mapping.getByLabel('SABnzbd category').locator('option')).toHaveText(['Choose a category', 'test']);
+  await mapping.getByLabel('Forum board slug').fill('kids-children-12');
+  await mapping.getByLabel('SABnzbd category').selectOption('test');
+  await mapping.getByRole('button', { name: 'Add mapping' }).click();
+  await expect(page.getByRole('button', { name: 'Remove mapping for kids-children-12' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  const settingsChanges = page.getByRole('group', { name: 'Settings changes' });
+  const save = settingsChanges.getByRole('button', { name: 'Save changes' });
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
+  await expect(save).toBeInViewport();
+  await expect(settingsChanges.getByRole('button', { name: 'Discard edits' })).toBeInViewport();
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await expect(save).toBeInViewport();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Remove mapping for kids-children-12' })).toBeVisible();
+  await save.click();
+  expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'], abook_category_mappings: ['kids-children-12=test'] } }]);
+  await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
+  await expect(page.getByRole('region', { name: 'Connection setup', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Connections', exact: true })).toBeFocused();
 });
 
 test('reduced motion keeps the sweep and send drawer static', async ({ page }) => {
@@ -392,6 +854,7 @@ test('theme override survives navigation and reload', async ({ page }) => {
 test('settings lock environment fields and save file edits for restart', async ({ page }) => {
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByRole('region', { name: 'SABnzbd', exact: true }).getByText('API key verified', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   const server = page.locator('details').filter({ has: page.getByText('Server', { exact: true }) });
@@ -404,6 +867,55 @@ test('settings lock environment fields and save file edits for restart', async (
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+});
+
+test('Settings keeps automatic index import out of the archive controls', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await expect(page.getByRole('combobox', { name: 'Header archive schedule' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Automatically import saved headers' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('header index auto import');
+  await expect(page.getByRole('checkbox', { name: /Header index auto import/i })).toHaveCount(0);
+});
+
+test('Settings shows local time and saves the weekly header archive schedule for restart', async ({ page }) => {
+  const { changes } = await mockAPI(page);
+  const now = new Date('2026-12-08T20:45:00Z');
+  await page.clock.setFixedTime(now);
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  const schedule = page.getByLabel('Header archive schedule', { exact: true });
+  const day = page.getByLabel('Run day', { exact: true });
+  const clock = page.getByLabel('Run time', { exact: true });
+  const zone = page.getByLabel('Time zone', { exact: true });
+  await expect(schedule).toHaveValue('off');
+  await schedule.selectOption({ label: 'Every 30 minutes' });
+  await expect(clock).toHaveCount(0);
+  await schedule.selectOption({ label: 'Nightly' });
+  await expect(clock).toHaveValue('00:00');
+  await expect(zone).toHaveValue('UTC');
+  await expect(day).toHaveCount(0);
+  await schedule.selectOption({ label: 'Weekly' });
+  await day.selectOption({ label: 'Tuesday' });
+  await clock.fill('01:45');
+  const browserZone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  await zone.fill(browserZone === 'UTC' ? 'America/Denver' : 'UTC');
+  await page.getByRole('button', { name: 'Use browser time zone' }).click();
+  await expect(zone).toHaveValue(browserZone);
+  await zone.fill('America/Denver');
+  const current = await page.evaluate((value) => new Intl.DateTimeFormat(undefined, {
+    timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
+  }).format(new Date(value)), now.toISOString());
+  await expect(page.getByText('Current time in this zone')).toContainText(current);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
+  expect(changes).toEqual([{
+    header_archive_schedule: 'weekly',
+    header_archive_schedule_weekday: 'tuesday',
+    header_archive_schedule_time: '01:45',
+    header_archive_schedule_timezone: 'America/Denver',
+  }]);
 });
 
 test('Settings shows default groups under Direct search and preserves edits across sections and filters', async ({ page }, testInfo) => {
@@ -423,11 +935,18 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(tuning).toBeVisible();
   await expect(batchSize).toBeHidden();
   const windowInfo = page.getByRole('button', { name: 'About Hours before post date', exact: true });
+  const before = page.getByLabel('Hours before post date', { exact: true });
+  const after = page.getByLabel('Hours after post date', { exact: true });
+  await expect(before).toBeHidden();
+  await expect(after).toBeHidden();
   const groupInfo = page.getByRole('button', { name: 'About Search groups', exact: true });
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
   await groupInfo.press('Enter');
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Default newsgroups for Direct search. You can override them on the Search page.')).toBeVisible();
+  await tuning.click();
+  await expect(before).toHaveValue('12');
+  await expect(after).toHaveValue('12');
   await windowInfo.click();
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('How many hours to scan before the post date or time you enter.')).toBeVisible();
@@ -435,6 +954,7 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
   await windowInfo.press('Space');
   await expect(windowInfo).toHaveAttribute('aria-expanded', 'false');
+  await tuning.click();
   await finder.fill('direct search step');
   await expect(batchSize).toHaveValue('20000');
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
@@ -455,6 +975,11 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(groups).toHaveCount(0);
   await expect(page.getByLabel('BinSearch enabled', { exact: true })).toBeVisible();
   await expect(page.getByLabel('BinSearch connections', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await page.getByText('Storage', { exact: true }).press('Enter');
+  await expect(page.getByText('Header archive directory', { exact: true })).toBeVisible();
+  await expect(page.getByText('/header-archive', { exact: true })).toBeVisible();
+  await expect(page.getByText('NZBSCOUT_HEADER_ARCHIVE_DIR', { exact: true })).toHaveClass(/\benv-var\b/);
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   await expect(groups.getByText('alt.binaries.fixture', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save changes' }).click();
@@ -472,6 +997,14 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
     { name: 'disabled', host: 'disabled.example.net', connections: 4, disabledReason: 'Missing NNTP credentials' },
   ] }));
   const probes: string[] = [];
+  const samples: unknown[] = [];
+  await page.route('**/api/v1/providers/Backup/groups/sample', (route) => {
+    samples.push(route.request().postDataJSON());
+    return route.fulfill({ json: {
+      estimatedArticles: 12345, sampledPositions: 5000, headerCount: 2400,
+      serializedBytes: 480000, durationMs: 450, overview: 'xhdr',
+    } });
+  });
   await page.route('**/api/v1/providers/Backup/groups/coverage', (route) => {
     const { group } = route.request().postDataJSON() as { group: string };
     probes.push(group);
@@ -498,14 +1031,21 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
 
   const provider = page.getByLabel('NNTP provider', { exact: true });
   const check = (group: string) => page.getByRole('button', { name: `Check coverage for ${group}`, exact: true });
-  await provider.fill('disabled');
+  await expect(provider.locator('option[value="Backup"]')).toHaveText('Backup · backup.example.net');
+  await provider.selectOption('disabled');
   await expect(check('alt.binaries.fixture')).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Direct search', exact: true }).getByText('Missing NNTP credentials', { exact: true })).toBeVisible();
-  await provider.fill('BACKUP');
+  await provider.selectOption('Backup');
   await check('alt.binaries.fixture').click();
   await expect(page.getByText('12,345', { exact: true })).toBeVisible();
   await expect(page.getByText('2015-06-10', { exact: true })).toBeVisible();
   await expect(page.getByText('2026-11-18', { exact: true })).toBeVisible();
+  await page.getByLabel('Sample headers for alt.binaries.fixture', { exact: true }).click();
+  await page.getByRole('combobox', { name: 'Article positions', exact: true }).selectOption('5000');
+  await page.getByRole('button', { name: 'Run sample for alt.binaries.fixture', exact: true }).click();
+  await expect(page.getByText('2,400', { exact: true })).toBeVisible();
+  await expect(page.getByText(/2\.5 MB/)).toBeVisible();
+  expect(samples).toEqual([{ group: 'alt.binaries.fixture', positions: 5000 }]);
   await check('alt.binaries.empty').press('Enter');
   await expect(page.getByText('No articles reported.', { exact: true })).toBeVisible();
   await check('alt.binaries.sparse').click();
@@ -530,7 +1070,7 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
   await page.screenshot({ path: testInfo.outputPath('group-coverage.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: 'Save changes' }).click();
   expect(changes).toEqual([{ engines: [{
-    name: 'directsearch', provider: 'BACKUP', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse', 'alt.binaries.partial'],
+    name: 'directsearch', provider: 'Backup', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse', 'alt.binaries.partial'],
   }] }]);
 });
 
@@ -556,7 +1096,308 @@ test('Settings probes read-only groups with the pending provider', async ({ page
   await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
-test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {
+test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
+  await mockAPI(page);
+  let cancelled = false;
+  let backfillSaved = false;
+  const firstArticle = 9007199254741000n;
+  const lastArticle = firstArticle + 19999n;
+  const savedRanges = [
+    { first: String(firstArticle - 1000n), last: String(firstArticle + 3999n) },
+    { first: String(firstArticle + 10000n), last: String(lastArticle + 4999n) },
+  ];
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
+    state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
+    datasets: cancelled ? [{
+      provider: 'primary', group: 'alt.binaries.mp3.abooks',
+      chunkCount: backfillSaved ? 3 : 2, coveredPositions: backfillSaved ? 20001 : 20000, storedBytes: 96000,
+      savedRanges: backfillSaved
+        ? [savedRanges[0], { first: String(firstArticle + 4500n), last: String(firstArticle + 4500n) }, savedRanges[1]]
+        : savedRanges,
+    }] : [],
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  const group = 'alt.binaries.mp3.abooks';
+  let coverageRequests = 0;
+  let reportDates = true;
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => {
+    expect(route.request().postDataJSON()).toEqual({ group });
+    coverageRequests++;
+    return route.fulfill({ json: {
+      estimatedArticles: 15000, firstArticle: String(firstArticle), lastArticle: String(lastArticle),
+      ...(reportDates ? { oldestObservedAt: '2009-01-09T00:00:00Z', newestObservedAt: '2026-04-12T00:00:00Z' } : {}),
+    } });
+  });
+  let timelineRequests = 0;
+  await page.route('**/api/v1/providers/primary/groups/archive/dates?*', (route) => {
+    const complete = ++timelineRequests >= 2;
+    return route.fulfill({ json: {
+      earliestObservedAt: complete ? '2013-01-01T00:00:00Z' : '2026-03-01T00:00:00Z',
+      newestObservedAt: '2026-03-12T00:00:00Z',
+      months: complete
+        ? [{ month: '2013-01', headerCount: 2110 }, { month: '2026-03', headerCount: 1234 }]
+        : [{ month: '2026-03', headerCount: 750 }],
+      indexedChunks: complete ? 2 : 1, totalChunks: 2,
+    } });
+  });
+  const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false, fetchElapsedMs: 0 };
+  let status = { ...base, state: 'idle' };
+  const starts: unknown[] = [];
+  let statusReads = 0;
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
+    const request = route.request();
+    expect(new URL(request.url()).searchParams.get('group')).toBe(group);
+    if (request.method() === 'POST') {
+      const payload = request.postDataJSON();
+      starts.push(payload);
+      status = payload.all
+        ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
+        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000 };
+      return route.fulfill({ status: 202, json: status });
+    }
+    if (request.method() === 'DELETE') {
+      cancelled = true;
+      status = { ...status, state: 'cancelled', elapsedMs: 62000 };
+    }
+    if (request.method() === 'GET') statusReads++;
+    return route.fulfill({ json: status });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Headers' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: 'Headers' })).toBeVisible();
+  const storage = page.getByRole('region', { name: 'Archive storage' });
+  await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
+  await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
+  await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
+  const retention = page.getByRole('region', { name: 'Article position coverage' });
+  await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
+  await expect(retention.getByText('Oldest position')).toContainText('2009-01-09');
+  await expect(retention.getByText('Newest position')).toContainText('2026-04-12');
+  await expect(retention.locator('.endpoints > span').first()).toContainText('Newest position');
+  await expect.poll(() => statusReads).toBeGreaterThan(0);
+  expect(coverageRequests).toBe(1);
+  expect(timelineRequests).toBe(0);
+  expect(starts).toEqual([]);
+  await checkAccessibility(page);
+  const tools = page.getByText('Archive tools', { exact: true });
+  await expect(tools).toBeVisible();
+  await expect(page.getByRole('region', { name: 'SQLite header index' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Archive recent for ${group}`, exact: true })).toBeInViewport();
+  const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
+  await expect(continueOlder).toBeDisabled();
+  await expect(page.getByText('Save a batch with Archive recent or Archive all before continuing older.')).toBeVisible();
+  const positions = page.getByRole('combobox', { name: 'Article positions per run' });
+  await expect(positions).toHaveValue('10000');
+  await positions.selectOption('1000000');
+  await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
+  await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
+  await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
+  expect(starts).toEqual([{ positions: 1000000 }]);
+  await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
+  const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
+  const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
+  await expect(rate).toHaveText('Headers/min5,000');
+  await expect(estimate).toHaveText('Estimated time left20 min');
+  await expect(estimate).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('headers-active-archive.png'), fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
+  await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
+  await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
+  await expect(estimate).toHaveCount(0);
+  await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
+  await expect(retention.getByText('14,000 of 20,000 positions saved')).toBeVisible();
+  await expect(retention.getByText('(70%)', { exact: true })).toBeVisible();
+  await expect(retention.getByText('6,000 unsaved across 1 gap')).toBeVisible();
+  expect(await retention.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    const context = canvas.getContext('2d')!;
+    return [0.1, 0.35, 0.75, 0.9].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
+  })).toEqual([255, 255, 0, 255]);
+  expect(timelineRequests).toBe(0);
+  await tools.click();
+  await expect(page.getByRole('button', { name: `Run sample for ${group}`, exact: true })).toBeVisible();
+  expect(timelineRequests).toBe(0);
+  await tools.click();
+  const dates = page.getByRole('region', { name: 'Saved header dates' });
+  await dates.getByRole('button', { name: 'Show monthly counts', exact: true }).press('Enter');
+  const month = dates.getByRole('cell', { name: 'January 2013, 2,110 saved headers' });
+  await expect(month).toBeVisible();
+  const yearLabels = dates.locator('.year-label');
+  const savedMonths = dates.locator('.calendar-month.saved');
+  await expect(yearLabels).toHaveCount(18);
+  await expect(yearLabels.first()).toHaveText('2026');
+  await expect(yearLabels.last()).toHaveText('2009');
+  await expect(yearLabels.nth(1)).toHaveText('');
+  await expect(savedMonths).toHaveCount(2);
+  await expect(dates.locator('.calendar-year').nth(13).locator('.calendar-month.saved')).toHaveAttribute('title', 'January 2013, 2,110 saved headers');
+  expect(timelineRequests).toBe(2);
+
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await expect(yearLabels).toHaveText(Array.from({ length: 18 }, (_, index) => String(2026 - index)));
+  await dates.screenshot({ path: testInfo.outputPath('headers-saved-calendar.png'), animations: 'disabled' });
+  await dates.getByRole('button', { name: 'Hide monthly counts', exact: true }).click();
+  await expect(month).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await positions.selectOption('100000');
+  await expect(continueOlder).toBeEnabled();
+  await continueOlder.click();
+  await expect.poll(() => starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }]);
+  await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
+  const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });
+  const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
+  await archiveAll.click();
+  await expect(confirmation).toContainText('oldest available position to the newest');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(confirmation).not.toBeVisible();
+  expect(starts).toHaveLength(2);
+  await archiveAll.click();
+  await confirmation.getByRole('button', { name: 'Start full archive' }).click();
+  await expect(page.getByText('Checking saved batches…')).toBeVisible();
+  await expect(rate).toHaveCount(0);
+  await expect(estimate).toHaveCount(0);
+  await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
+  expect(starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }, { all: true }]);
+  await expect(positions).toHaveCount(0);
+  backfillSaved = true;
+  status = { ...status, scannedPositions: 1, checkingSaved: false };
+  // Advance the refresh throttle while keeping the archive running.
+  await page.clock.setSystemTime(Date.now() + 15000);
+  await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
+  await expect(page.getByText('Archiving headers…')).toBeVisible();
+  expect(await retention.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+    return canvas.getContext('2d')!.getImageData(Math.floor(canvas.width * 0.775), 1, 1, 1).data[3];
+  })).toBeGreaterThan(200);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  reportDates = false;
+  await page.getByRole('button', { name: `Check coverage for ${group}`, exact: true }).click();
+  await expect(retention.getByText('2026-04-12')).toHaveCount(0);
+  await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
+});
+
+test('Headers imports saved batches and searches individual indexed articles without a date', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  let started = false;
+  await page.route('**/api/v1/providers/primary/groups/index?*', (route) => {
+    if (route.request().method() === 'POST') {
+      started = true;
+      return route.fulfill({ status: 202, json: { state: 'running', indexedHeaders: 0, indexedBatches: 0, databaseBytes: 0, walBytes: 0, elapsedMs: 0 } });
+    }
+    return route.fulfill({ json: {
+      state: started ? 'complete' : 'idle', indexedHeaders: started ? 1000000 : 0,
+      indexedBatches: started ? 100 : 0, databaseBytes: started ? 140000000 : 0, walBytes: 0, elapsedMs: started ? 6200 : 0,
+    } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/search?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('group')).toBe('alt.binaries.mp3.abooks');
+    expect(query.get('q')).toBe('demo-token');
+    expect(query.has('date')).toBe(false);
+    return route.fulfill({ json: {
+      matches: [
+        { number: '126001', subject: 'demo-token one', postedAt: '2026-12-01T00:00:00Z', poster: 'Reader' },
+        { number: '126002', subject: 'demo-token two', postedAt: '2026-12-02T00:00:00Z', poster: 'Other Reader' },
+      ],
+      hasMore: false, durationMs: 23,
+    } });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/headers');
+  await page.getByText('Archive tools', { exact: true }).click();
+  const index = page.getByRole('region', { name: 'SQLite header index' });
+  await index.getByRole('button', { name: 'Import saved headers', exact: true }).press('Enter');
+  await expect(index.getByText('1,000,000', { exact: true })).toBeVisible();
+  await expect(index.getByText('140 MB', { exact: true })).toBeVisible();
+  await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
+  await index.getByRole('button', { name: 'Search index', exact: true }).press('Enter');
+  await expect(index.getByRole('list', { name: 'Matching articles' }).getByRole('listitem')).toHaveCount(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('Headers offers a legacy rebuild and keeps preview search enabled', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  const totals = { indexedHeaders: 1000000, indexedBatches: 100, databaseBytes: 140000000, walBytes: 0, elapsedMs: 6200 };
+  let rebuild = false;
+  let searched = false;
+  await page.route('**/api/v1/providers/primary/groups/index?*', (route) => {
+    if (!rebuild) {
+      return route.fulfill({ json: { ...totals, state: 'idle', formatVersion: 1 } });
+    }
+    if (!searched) {
+      return route.fulfill({ json: { ...totals, state: 'running', operation: 'rebuild', rebuildBatches: 40, rebuildTotalBatches: 100 } });
+    }
+    return route.fulfill({ json: { ...totals, state: 'complete', operation: 'rebuild', formatVersion: 2, databaseBytes: 80000000 } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/rebuild?*', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(new URL(route.request().url()).searchParams.get('group')).toBe('alt.binaries.mp3.abooks');
+    rebuild = true;
+    return route.fulfill({ status: 202, json: { ...totals, state: 'running', operation: 'rebuild', rebuildBatches: 40, rebuildTotalBatches: 100 } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/search?*', (route) => {
+    searched = true;
+    return route.fulfill({ json: { matches: [], hasMore: false, durationMs: 1 } });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/headers');
+  await page.getByText('Archive tools', { exact: true }).click();
+  const index = page.getByRole('region', { name: 'SQLite header index' });
+  await expect(index.getByText('Original', { exact: true })).toBeVisible();
+  await index.getByRole('button', { name: 'Rebuild compact index' }).click();
+  await expect(index.getByText('40 of 100 batches verified', { exact: false })).toBeVisible();
+  await expect(index.getByRole('button', { name: 'Import saved headers' })).toBeDisabled();
+  await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
+  await index.getByRole('button', { name: 'Search index', exact: true }).click();
+  await expect(index.getByText('Compact index ready', { exact: false })).toBeVisible();
+  await expect(index.getByText('80 MB', { exact: true })).toBeVisible();
+  await expect(index.getByRole('button', { name: 'Rebuild compact index' })).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('Headers navigation shows accessible progress for an active archive', async ({ page }) => {
+  await mockAPI(page);
+  await page.clock.install();
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  let progress: { processedPositions: number; targetPositions: number } | undefined;
+  let running = true;
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({
+    json: { enabled: true, running, progress },
+  }));
+  await page.goto('/history');
+  const tab = page.getByRole('link', { name: 'Headers', exact: true });
+  await expect(tab).toHaveAccessibleDescription('Archiving headers');
+  const spinner = tab.getByTitle('Archiving headers');
+  await expect(spinner).toBeVisible();
+  const spinnerAnimation = () => spinner.evaluate((element) => getComputedStyle(element, '::before').animationName);
+  expect(await spinnerAnimation()).not.toBe('none');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await spinnerAnimation()).toBe('none');
+
+  progress = { processedPositions: 23, targetPositions: 50 };
+  await page.clock.runFor(5000);
+  await expect(tab).toHaveAccessibleDescription('Archiving headers, 46% of positions processed');
+  await expect(tab.getByText('46%', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  expect(await tab.evaluate((link) => link.scrollWidth)).toBe(await tab.evaluate((link) => link.clientWidth));
+
+  running = false;
+  progress = undefined;
+  await page.clock.runFor(5000);
+  await expect(tab.getByText('46%', { exact: true })).toHaveCount(0);
+  await expect(tab).not.toHaveAttribute('aria-describedby');
+});
+
+test('Search uses a single configured Direct search group without exposing an editor', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
     { name: 'nzbindex', enabled: true, order: 1 },
@@ -564,44 +1405,162 @@ test('Search shows the active Direct search groups and accepts per-search overri
   ] }));
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('Direct search groups and post date', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
-  await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
-  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/limit the header scan/);
-  await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
+  await page.getByText('Search engine options', { exact: false }).click();
+  const groupField = page.getByRole('group', { name: 'Search groups', exact: true });
+  await expect(groupField.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
+  await expect(groupField.getByRole('textbox')).toHaveCount(0);
+  await expect(groupField.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeDisabled();
+  await page.screenshot({ path: testInfo.outputPath('search-engine-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
-  await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
-  await page.getByLabel('Search groups', { exact: true }).fill('alt.binaries.fixture');
-  await page.getByText('Search engine options', { exact: true }).click();
-  await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
-  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
-  expect(searches).toEqual([expect.objectContaining({ groups: ['alt.binaries.fixture'], date: '2026-12-07', engines: ['directsearch'] })]);
+  expect(searches).toEqual([expect.objectContaining({ groups: [] })]);
+  expect(searches[0]).not.toHaveProperty('date');
 });
 
-test('direct search displays the fraction of headers scanned', async ({ page }) => {
+test('Search keeps at least one configured group and submits choices in priority order', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const configured = ['alt.binaries.z', 'alt.binaries.a', 'alt.binaries.misc'];
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: configured } },
+  } }));
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/search');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  const choice = (name: string) => groups.getByRole('checkbox', { name, exact: true });
+  for (const name of configured) await expect(choice(name)).toBeChecked();
+  await choice(configured[0]).uncheck();
+  await choice(configured[1]).uncheck();
+  await expect(choice(configured[2])).toBeDisabled();
+  await expect(groups.getByText('1 of 3 selected.', { exact: false })).toBeVisible();
+
+  await choice(configured[0]).check();
+  await expect(choice(configured[2])).toBeEnabled();
+  await expect(groups.getByText('2 of 3 selected.', { exact: false })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
+  expect(new URL(page.url()).searchParams.getAll('group')).toEqual([configured[0], configured[2]]);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
+  expect(searches).toEqual([expect.objectContaining({ groups: [configured[0], configured[2]] })]);
+});
+
+test('Search points to Settings when no Direct search group is configured', async ({ page }) => {
   await mockAPI(page);
-  const directJob: Job = {
-    ...job, status: 'running', results: [],
-    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
-  };
-  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: directJob }));
-  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
-    contentType: 'text/event-stream', body: [
-      `event: snapshot\ndata: ${JSON.stringify(directJob)}\n\n`,
-      'event: progress\ndata: {"engine":"directsearch","scanned":861000,"total":2100000}\n\n',
-    ].join(''),
-  }));
-  await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*Scanning 41% of/ });
-  await expect(lane).toBeVisible();
-  await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: [] } },
+  } }));
+  await page.goto('/search');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  await expect(groups.getByRole('link', { name: 'Settings' })).toHaveAttribute('href', '/settings');
+  await expect(groups.getByRole('checkbox')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Limit indexers to search groups' })).toBeDisabled();
+  await expect(groups.getByRole('textbox')).toHaveCount(0);
 });
 
-test('a search with no matches can prepare a Direct search without submitting it', async ({ page }) => {
+test('Search preserves linked and saved group overrides until you return to Settings defaults', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const linked = ['alt.binaries.older', 'alt.binaries.another'];
+  const savedJob: Job = { ...job, query: { ...job.query, groups: linked } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: savedJob }));
+  const link = `nzblnk:?h=EXAMPLE123&g=${linked[0]}&g=${linked[1]}`;
+  await page.goto(`/nzblnk?auto=0&link=${encodeURIComponent(link)}`);
+  await page.getByText('Search engine options', { exact: false }).click();
+  const groups = page.getByRole('group', { name: 'Search groups', exact: true });
+  const imported = groups.getByRole('list', { name: 'Groups from this search' });
+  await expect(imported.getByRole('listitem')).toHaveText(linked);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
+  expect(searches).toEqual([expect.objectContaining({ groups: linked })]);
+
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(imported.getByRole('listitem')).toHaveText(linked);
+  await groups.getByRole('button', { name: 'Use configured groups' }).click();
+  await expect(groups.getByText('alt.binaries.mp3.abooks', { exact: true })).toBeVisible();
+  await expect(imported).toHaveCount(0);
+  await expect(page).not.toHaveURL(/group=/);
+});
+
+test('Search keeps a strict group limit in edited and repeated searches', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const group = 'alt.binaries.mp3.abooks';
+  const limitedJob: Job = { ...job, query: { ...job.query, groups: [group], limitGroups: true } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: limitedJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(limitedJob)}\n\n`,
+  }));
+  await page.route(/\/api\/v1\/history(?:\?|$)/, (route) => route.fulfill({
+    json: { items: [{ job: limitedJob, sends: [] }] },
+  }));
+
+  await page.goto('/search');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const limit = page.getByRole('checkbox', { name: 'Limit indexers to search groups' });
+  await expect(limit).not.toBeChecked();
+  await expect(limit).toHaveAccessibleDescription(/NZBIndex and BinSearch.*Easynews and NZBKing are skipped/);
+  await limit.check();
+  await expect(page).toHaveURL(/limit_groups=1/);
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.getByText(`Limited to ${group}`)).toBeVisible();
+  expect(searches).toEqual([expect.objectContaining({ limitGroups: true, groups: [] })]);
+
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(limit).toBeChecked();
+  await expect(page).toHaveURL(/limit_groups=1/);
+
+  await page.goto('/history');
+  const repeat = page.getByRole('link', { name: 'Search again', exact: true });
+  await expect(repeat).toHaveAttribute('href', /limit_groups=1/);
+  await repeat.click();
+  await expect.poll(() => searches.length).toBe(2);
+  expect(searches[1]).toMatchObject({ limitGroups: true, groups: [group] });
+  await page.goto('/search?header=EXAMPLE123&limit_groups=0&limit_groups=1');
+  await expect(page.getByText('Set limit_groups to 0 or 1.')).toBeVisible();
+  expect(searches).toHaveLength(2);
+});
+
+for (const date of ['2026-12-08', undefined]) {
+  test(`Direct search displays ${date ? 'live scan progress' : 'indexed header scope'}`, async ({ page }) => {
+    await mockAPI(page);
+    const directJob: Job = {
+      ...job, query: { ...job.query, date }, status: 'running', results: [],
+      engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+    };
+    await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: directJob }));
+    await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+      contentType: 'text/event-stream', body: [
+        `event: snapshot\ndata: ${JSON.stringify(directJob)}\n\n`,
+        `event: progress\ndata: ${JSON.stringify({ engine: 'directsearch', scanned: date ? 861000 : 0, total: 2100000 })}\n\n`,
+      ].join(''),
+    }));
+    await page.goto(`/jobs/${jobId}`);
+    const lane = page.getByRole('button', {
+      name: date ? /Direct search.*Scanning 41% of .*positions/ : /Direct search.*Searching .* indexed headers/,
+    });
+    await expect(lane).toBeVisible();
+    if (date) {
+      await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
+    } else {
+      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', /lookup$/);
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', 'none');
+    }
+  });
+}
+
+test('a search with no matches offers diagnostics without prompting for a date', async ({ page }) => {
   const { searches } = await mockAPI(page);
   const emptyJob: Job = {
     ...job, hit: undefined, results: [],
@@ -622,15 +1581,75 @@ test('a search with no matches can prepare a Direct search without submitting it
   await page.goto(`/jobs/${jobId}`);
   await expect(page.getByRole('heading', { name: 'No matching posts' })).toBeVisible();
   await page.getByText('Search engines', { exact: true }).click();
-  const lane = page.getByRole('button', { name: /Direct search.*Add a post date/ });
-  await lane.click();
-  const date = page.getByLabel('Post date', { exact: true });
-  await expect(date).toBeFocused();
-  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  await expect(page.getByRole('button', { name: /Direct search.*needs a post date/ })).toBeVisible();
+  await expect(page.getByText('Review the engine results or try another header.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Prepare Direct search' })).toHaveCount(0);
   expect(searches).toEqual([]);
-  await date.fill('2026-12-07');
+});
+
+test('Search enables undated Direct search for groups with indexed headers', async ({ page }) => {
+  const indexed = 'alt.binaries.indexed';
+  const unindexed = 'alt.binaries.unindexed';
+  const { searches } = await mockAPI(page, { sabConfigured: true, checksAvailable: true, directArchiveGroups: [indexed] });
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: [indexed, unindexed] } },
+  } }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+  await page.goto('/search');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const direct = page.getByRole('checkbox', { name: 'Direct search', exact: true });
+  const indexedGroup = page.getByRole('checkbox', { name: indexed, exact: true });
+  await expect(direct).toBeChecked();
+  await indexedGroup.uncheck();
+  await expect(direct).toBeDisabled();
+  await expect(page.getByText('Import saved headers for a selected group from Headers to use Direct search.')).toBeVisible();
+  await indexedGroup.check();
+  await expect(direct).toBeEnabled();
+  await expect(page.getByText('Direct search uses imported headers in the selected groups.')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE123');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  expect(searches).toEqual([expect.objectContaining({ date: '2026-12-07', engines: ['directsearch'] })]);
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ engines: ['directsearch'] })]);
+  expect(searches[0]).not.toHaveProperty('date');
+
+  let resolveCapabilities!: () => void;
+  const pendingCapabilities = new Promise<void>((resolve) => { resolveCapabilities = resolve; });
+  await page.route('**/api/v1/capabilities', async (route) => {
+    await pendingCapabilities;
+    await route.fulfill({ json: { sabConfigured: true, checksAvailable: true, directArchiveGroups: [indexed] } });
+  });
+  await page.goto('/search?header=EXAMPLE123&engines=directsearch');
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  expect(searches).toHaveLength(1);
+  resolveCapabilities();
+  await expect.poll(() => searches).toHaveLength(2);
+  expect(searches[1]).toMatchObject({ engines: ['directsearch'] });
+  expect(searches[1]).not.toHaveProperty('date');
+});
+
+test('dated links still support a live Direct search', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+
+  await page.goto('/search?header=EXAMPLE123&engines=directsearch');
+  await expect(page.getByRole('alert')).toContainText('Import saved headers for a selected group from Headers to use Direct search.');
+  expect(searches).toEqual([]);
+
+  const group = 'alt.binaries.fixture';
+  await page.goto(`/search?header=EXAMPLE123&engines=directsearch&date=2026-12-07&group=${group}&auto=0`);
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(page.getByText('Live search date 2026-12-07')).toBeVisible();
+  await expect(page.locator('input[type=date]')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ date: '2026-12-07', engines: ['directsearch'], groups: [group] })]);
 });
 
 test('sample and full checks show saved per-provider completeness', async ({ page }) => {
@@ -693,13 +1712,14 @@ test('Settings tests an enabled provider and shows why another is disabled', asy
   ] }));
   await page.route('**/api/v1/providers/example/test', (route) => {
     tested = route.request().method() === 'POST';
-    return route.fulfill({ json: { ok: true, latencyMs: 18 } });
+    expect(route.request().postDataJSON()).toEqual({ group: 'alt.binaries.mp3.abooks' });
+    return route.fulfill({ json: { ok: true, latencyMs: 18, overview: 'xhdr' } });
   });
   await page.goto('/settings');
   await expect(page.getByText('Missing NNTP credentials')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Test connection to backup' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Test connection to example' }).press('Enter');
-  await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms' })).toBeVisible();
+  await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms · overview: xhdr' })).toBeVisible();
   expect(tested).toBe(true);
 });
 
@@ -905,12 +1925,14 @@ test('search-only deployments export results and explain unavailable optional se
   expect(exports).toEqual(['', '1']);
   expect(sent).toEqual([]);
   await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByText('Not configured', { exact: true })).toBeVisible();
   expect(categoryRequests).toBe(0);
   await page.route('**/api/v1/capabilities', (route) => route.fulfill({
     json: { sabConfigured: true, checksAvailable: false },
   }));
   await page.reload();
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
   await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
   await expect(page.getByText('Could not reach the SABnzbd API.', { exact: true })).toBeVisible();
   expect(categoryRequests).toBe(1);

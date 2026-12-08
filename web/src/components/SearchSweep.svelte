@@ -1,4 +1,8 @@
 <script lang="ts">
+  import binsearchIcon from '../../../assets/search-engines/binsearch.png'
+  import easynewsIcon from '../../../assets/search-engines/easynews.png'
+  import nzbindexIcon from '../../../assets/search-engines/nzbindex.png'
+  import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -6,28 +10,26 @@
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let {
-    job, engines, filter, onFilter, scan, onPrepareDirect,
+    job, engines, filter, onFilter, scan,
   }: {
     job: Job
     engines: Engine[]
     filter: string
     onFilter: (name: string) => void
-    scan?: { scanned: number; total: number; group?: string }
-    onPrepareDirect?: () => void
+    scan?: { scanned: number; total: number }
   } = $props()
 
-  const names: Record<string, string> = {
-    nzbindex: 'NZBIndex',
-    binsearch: 'BinSearch',
-    nzbking: 'NZBKing',
-    easynews: 'Easynews',
-    directsearch: 'Direct search',
-  }
+  const favicons = new Map([
+    ['binsearch', binsearchIcon],
+    ['easynews', easynewsIcon],
+    ['nzbindex', nzbindexIcon],
+  ])
 
   let clock = $state(Date.now())
   let started = $state<Record<string, number>>({})
-  let longest = $derived(Math.max(0, ...Object.entries(job.engines).map(([name, engine]) =>
-    engine.status === 'searching' ? elapsed(name) : engine.durationMs / 1000)))
+  let longest = $derived(Math.max(0, ...Object.entries(job.engines)
+    .filter(([name, engine]) => name !== 'directsearch' || engine.status !== 'searching')
+    .map(([name, engine]) => engine.status === 'searching' ? elapsed(name) : engine.durationMs / 1000)))
   let scale = $derived([3, 10, 30, 120, 600].find((limit) => longest <= limit) ?? 600)
   let lanes = $derived([
     ...engines.map((engine) => ({
@@ -64,7 +66,7 @@
   }
 
   function scanPercent() {
-    return scan?.total ? Math.min(100, Math.round(100 * scan.scanned / scan.total)) : 0
+    return scan?.total ? Math.min(100, Math.floor(100 * scan.scanned / scan.total)) : 0
   }
 
   function label(name: string, state: EngineState | undefined, reason: string | undefined) {
@@ -72,9 +74,15 @@
     switch (state.status) {
       case 'queued': return 'Waiting'
       case 'searching':
-        if (name === 'directsearch' && scan?.total) {
-          const group = scan.group ? ` ${scan.group},` : ''
-          return `Scanning${group} ${scanPercent()}% of ${headers.format(scan.total)} headers`
+        if (name === 'directsearch') {
+          if (!job.query.date) {
+            const scope = scan?.total
+              ? `Searching ${headers.format(scan.total)} indexed headers`
+              : 'Searching indexed headers'
+            return `${scope}… ${duration(elapsed(name))}`
+          }
+          if (scan?.total) return `Scanning ${scanPercent()}% of ${headers.format(scan.total)} positions`
+          return `Locating the date range… ${duration(elapsed(name))}`
         }
         return `Searching… ${duration(elapsed(name))}`
       case 'found': return `Found ${state.count} in ${duration(state.durationMs / 1000)}`
@@ -88,7 +96,10 @@
 
   function width(name: string, state: EngineState | undefined) {
     if (!state || ['queued', 'disabled'].includes(state.status) || (state.status === 'skipped' && !state.durationMs)) return '0%'
-    if (name === 'directsearch' && scan?.total) return `${scanPercent()}%`
+    if (name === 'directsearch' && state.status === 'searching') {
+      if (job.query.date && scan?.total) return `${scanPercent()}%`
+      return '30%'
+    }
     const seconds = state.status === 'searching' ? elapsed(name) : state.durationMs / 1000
     return `${Math.min(100, Math.max(3, 100 * seconds / scale))}%`
   }
@@ -98,19 +109,23 @@
   <section class="sweep" aria-label="Search engine activity">
     <div class="sweep-lanes">
       {#each lanes as lane (lane.name)}
-        {@const prepare = lane.name === 'directsearch' ? onPrepareDirect : undefined}
+        {@const favicon = favicons.get(lane.name)}
+        {@const directActive = lane.name === 'directsearch' && lane.state?.status === 'searching'}
         <button
           type="button"
           class="lane"
           data-status={lane.state?.status || 'disabled'}
           data-lock={firstFound === lane.name ? 'true' : undefined}
           data-stopped={lane.state?.status === 'skipped' && lane.state.durationMs ? 'true' : undefined}
-          aria-pressed={prepare ? undefined : filter === lane.name}
-          onclick={() => prepare ? prepare() : onFilter(filter === lane.name ? '' : lane.name)}
+          aria-pressed={filter === lane.name}
+          onclick={() => onFilter(filter === lane.name ? '' : lane.name)}
         >
-          <span class="lane-name">{names[lane.name] || lane.name}</span>
-          <span class="lane-track" class:elapsed-track={lane.name !== 'directsearch' || !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
-          <span class="lane-status">{prepare ? 'Add a post date to run Direct search' : label(lane.name, lane.state, lane.reason)}</span>
+          <span class="lane-name">
+            {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
+            {engineName(lane.name)}
+          </span>
+          <span class="lane-track" class:elapsed-track={!directActive} class:indeterminate={directActive && !(job.query.date && scan?.total)} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
+          <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
     </div>
@@ -121,7 +136,7 @@
     </div>
     <div class="sr-update" aria-live="polite" aria-relevant="additions">
       {#each lanes.filter(({ state }) => state && !['queued', 'searching'].includes(state.status)) as { name, state, reason } (name)}
-        <p>{names[name] || name}. {label(name, state, reason)}</p>
+        <p>{engineName(name)}. {label(name, state, reason)}</p>
       {/each}
     </div>
   </section>
@@ -131,9 +146,17 @@
   .sweep {
     padding: 0 clamp(.625rem, 1.75vw, 1rem) .625rem;
   }
+  .lane-name { display: inline-flex; align-items: center; gap: .375rem; }
+  .lane-icon { flex: none; padding: 2px; border-radius: 4px; background: #fff; }
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
+  .indeterminate { overflow: hidden; }
+  .indeterminate .lane-fill { animation: lookup 1.4s ease-in-out infinite alternate; }
+  @keyframes lookup {
+    from { transform: translateX(0); }
+    to { transform: translateX(233.33%); }
+  }
   .lane-axis {
     display: grid;
     grid-template-columns: var(--lane-columns, minmax(7rem, .8fr) minmax(0, 2.2fr) minmax(13rem, 1.2fr));
@@ -147,6 +170,9 @@
   .axis-ticks span:nth-child(3) { grid-column: 4 / 6; justify-self: center; }
   .axis-ticks span:last-child { grid-column: 6; justify-self: end; }
   .sr-update { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+  @media (prefers-reduced-motion: reduce) {
+    .indeterminate .lane-fill { animation: none; left: 35%; }
+  }
   @media (max-width: 639px) {
     .lane-axis { display: none; }
   }

@@ -88,7 +88,6 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 │ │ ▌b7Kq2LmZx9Pw4T                                     (mono, --t-hero) │ │
 │ │──────────────────────────────────────────────────────────────────────│ │
 │ │ Title [                    ]  Password [          ◉]                  │ │
-│ │ Direct search groups and post date                                  │ │
 │ │ Search engine options                                                │ │
 │ │                                                   [ Search ]         │ │
 │ └──────────────────────────────────────────────────────────────────────┘ │
@@ -97,7 +96,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 ```
 
 ### Search results (lg)
-The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. When Direct search is available and a date is missing, **Prepare Direct search** opens the editable search with the date field focused and Direct search selected. It waits for the user to submit.
+Search result rows show one badge per contributing engine below the subject, including every source of a merged result. Explain that merged results share message IDs. Use the same names and accent colors as History and let badges wrap. The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. After a miss, keep the engine diagnostics available and offer a short fallback to review the results or try another header.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ nzb-scout       Search   History   Settings   User Script                │
@@ -135,10 +134,10 @@ The search summary leads with the title when supplied and shows the Usenet heade
 ```
 
 ## Sweep (engine board)
-This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary.
+This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary. Where a bundled favicon is available, show it decoratively beside the engine name. Serve these icons with the app and always show the text name.
 
-- **Time axis:** the track's x-axis is elapsed time, shared by every lane. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
-- **Direct search:** shows scan progress instead of time (`scanned / total` article positions across selected groups). Its summary reads "Scanning 41% of 2.1M headers".
+- **Time axis:** lanes that show elapsed time share the same x-axis. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
+- **Direct search:** while looking up archived headers, show an indeterminate track and the indexed header count for the selected groups when available. Live scans show a percentage of article positions once the date window is located. Use a steady indicator with reduced motion. When the search finishes, show its result and elapsed time.
 
 | State | Track | Summary text (examples) |
 |---|---|---|
@@ -148,7 +147,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | none | `--lichen` solid to the stop time | Nothing found in 2.1 s |
 | error | `--lichen` to the stop time, ending in a `--signal` cap | NZBIndex didn't respond in 30 s. Try again |
 | skipped (first hit) | solid `--line` if stopped, dotted `--line` before starting | Stopped, NZBIndex found it / Skipped, NZBIndex found it |
-| skipped (validation) | dotted `--line` | Needs a post date or at least one search group |
+| skipped (validation) | dotted `--line` | Needs a date for a live scan or indexed headers for a selected group |
 | disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
 
 - **Interaction:** clicking a lane filters results to that engine, and clicking again clears the filter. Lanes are buttons with `aria-pressed`.
@@ -159,42 +158,48 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Components
 | Component | Notes and states |
 |---|---|
-| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Direct search groups and post date** holds the group chip input (Enter or comma adds) and post date. **Search engine options** holds engine checkboxes and **Stop at first hit**. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Search engine options** holds engine checkboxes, **Stop at first hit**, and the group controls. Enable Direct search when a selected group has indexed headers or a supplied date enables a live scan. Show supplied dates read-only. Explain how to import headers when the selected groups have none indexed. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
 | **CheckBadge** | `Check availability` (a ghost button) → `Checking 34%` → `99.8%` (verdigris), `94.1%` (sodium with dashed outline), or `61.0%` (signal). Open a report to see the per-provider breakdown. |
-| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Fields: Name (default title), optional visible NZB password, Category (select from SAB), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**, with an **Include archive password in downloaded filename** option. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
+| **SendDrawer** | A right-side drawer on `lg`, a bottom sheet on `sm`/`md`. Show the abook.link board when known and an unchecked **Remember this category for this board** option when a live category can be remembered. Fields: Name (default title), optional visible NZB password, Category (live SABnzbd choices, optionally limited in Downloads), Priority (Default, Low, Normal, High, Force), Start paused (switch). Primary: **Send to SABnzbd**. Secondary: **Download NZB**, with an **Include archive password in downloaded filename** option. `Esc` closes it. Focus is trapped while open and returns to the row on close. |
 | **SabStatusPill** | Sits on the row after a send. It shows Queued, Downloading 34%, Paused, Completed (verdigris) or Failed (signal), polling every 3 s and stopping at a final state. Clicking it opens SABnzbd in a new tab, if `sabnzbd.url` is browser-reachable (a config flag). |
 | **Toasts** | Bottom-left on desktop, top on phones. They auto-dismiss after 5 s, but errors stay until dismissed. At most three are shown. |
 | **EmptyState** | Text and one action, with no illustrations. |
 
 ## Pages
-- **Search:** keep the required header and the primary Search action prominent. Explain NZBLNK pasting next to the header and mark the archive name and password as optional. Offer expandable URL examples in a nearby panel with a URL-encoded title, optional NZB password, and `auto=0` for reviewing the filled form.
-- **History:** lead each saved job with the title and show its monospaced header below when it differs. Keep the date, search outcome, SABnzbd status, and row actions in view. Use text and distinct colors for search outcomes. Keep the filter near the list and require confirmation before clearing finished searches.
+- **Search:** show the [first-visit guide](onboarding.md) on plain Search and keep the form usable. Keep **Getting started** available in Settings. Keep the required header and the primary Search action prominent. Explain NZBLNK pasting next to the header and mark the archive name and password as optional. Offer expandable URL examples in a nearby panel with a URL-encoded title, optional NZB password, and `auto=0` for reviewing the filled form. Show links to the original abook.link post and its board when they are part of the search. Show the links in both the form and the result summary; validate incoming links before rendering them.
+- **History:** lead each saved job with the title and show its monospaced header below when it differs. Keep the date, search outcome, SABnzbd status, and row actions in view. If the saved query has an abook.link permalink, show an **Original post** link below the search details and preserve the permalink when searching again. Add a separate abook.link forum link when a board slug is saved. Show one labeled badge per engine that found results in a completed search. Use saved result sources and successful engine counts, then fall back to the selected engine for older entries. Use a distinct accent for each known engine and a red Failed badge. Keep Searching, Cancelled, and Nothing found for their corresponding outcomes. Let badges wrap on narrow screens. Keep the filter near the list and require confirmation before clearing finished searches.
   - **Clear history** confirms permanent deletion of all finished searches across filters and explains that the old job links will stop working. Already queued SABnzbd downloads stay in SABnzbd. After success, reload the unfiltered history. If work is still active, show the retryable API error.
-- **Settings:** shows the effective configuration and lets you edit YAML-backed, non-secret fields. Each field shows its source. Environment and flag overrides are locked and labeled. Credentials show whether they are set. After saving, show which changes are pending restart and keep the active values visible until restart.
+- **Settings:** shows the effective configuration and lets you edit YAML-backed, non-secret fields. Each field shows its source. Environment and flag overrides are locked and labeled. Credentials show whether they are set. Keep Save changes and Discard edits in a bar below the app navigation while there are drafts. Show save feedback in the same bar. After saving, show which changes are pending restart and keep the active values visible until restart.
   - **Connection setup:** searching and exporting are available immediately. Offer optional SABnzbd, Easynews and NNTP setup from Settings. An administrator enters the setup key to check a selected SABnzbd address, test credentials before saving, or import server details after saving a connection. Suggest Docker service and host addresses while accepting a manually entered address. Show exact YAML paths and environment variable names for locked and missing deployment-managed fields. Keep saved credentials out of form values.
   - **Build information:** the shared app bar shows the version and the Settings footer shows the commit and build date from `GET /version`.
   - **Engines:** order, on/off with `disabledReason`, health (last success, median time), and **Test** buttons.
   - **Providers:** host, connections, **Test connection**.
   - **SABnzbd:** URL, reachable yes/no, categories.
   - **Shortcuts:** the bookmarklet as a draggable link, a **Register nzblnk handler** button, and copyable example URLs for `/search?…` and `/api/v1/search?…` built from `server.base_url`.
-- **User Script** (`/user-script`). Show the nzb-scout destination and provide a ready-to-install abook.link userscript. Use the configured public origin when present and the current request origin otherwise. After you manually thank a post, the script adds an amber **Search in nzb-scout** button with the radar icon beside **Unlocked**. Allow the button to wrap on narrow screens. If an unlocked release has a recognized Search or Code field and no status row, place the button under that field. Clicking the link starts a search in a new tab. Sending a result to SABnzbd requires a separate action. Pass the optional NZB password when present. Read labeled title and author lines in the release's General Information first and use the existing discussion heading and author metadata for missing fields. Detect release blocks that render after navigation or unlock.
+- **User Script** (`/user-script`). Show the nzb-scout destination and provide a ready-to-install abook.link userscript. Use the configured public origin when present and the current request origin otherwise. After you manually thank a post, the script adds an amber **Search in nzb-scout** button with the radar icon beside **Unlocked**. Allow the button to wrap on narrow screens. If an unlocked release has a recognized Search or Code field and no status row, place the button under that field. Clicking the link starts a search in a new tab. Sending a result to SABnzbd requires a separate action. Pass the optional NZB password when present. Read labeled title and author lines in the release's General Information first and use the existing discussion heading and author metadata for missing fields. Detect release blocks that render after navigation or unlock. Attach a canonical discussion URL, using the containing post’s number when available. All books from a shared post use that post’s permalink. Attach the exact assigned board when the current discussion identifies one.
 
 Use a distinct installation panel on the User Script page, with the destination next to the install link. Show the steps for using the script and explain updates in a short disclosure.
 
+When an unlocked block contains several releases, put a search button beside each release's own search key. For a series layout with per-book tables, use the book heading and associate a password only with its own release. Treat a **Code** box introduced by **Password** as the password field.
+
 Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABnzbd** is the primary action. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
 
-Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
+Settings shows one section at a time. **Connections** covers NNTP, Easynews and connection setup. **Downloads** covers SABnzbd status, defaults and visible categories. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Direct search**, show **Search groups** first. In the search form, show the active defaults beside the per-search **Search groups** input and explain that the post date narrows the Direct search scan.
+Under **Settings → Direct search**, show **Search groups** first. In the search form, show a single configured group as read-only. For multiple configured groups, show ordered checkboxes with all groups selected by default. Keep at least one selected. If no groups are configured, link to Settings. A link or saved search with groups outside the configured selection can still use its original groups. Show those groups read-only with an action to return to the configured defaults. Make Direct search selectable when the selected groups include imported headers, or when a dated link or saved search enables a live scan. Offer **Limit indexers to search groups** as an opt-in in Search engine options. Describe that NZBIndex and BinSearch are restricted and Easynews and NZBKing are skipped. Guard enabling the limit when no group is available and show the saved group limit on the results page.
 
-Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, provider, enable control and post-date window when Direct search opens. Put scan tuning behind **Advanced tuning**. The settings finder can still surface each tuning field while the disclosure is closed.
+Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, a provider selector with server hostnames, and the enable control when Direct search opens. Put the date window for live scans and other scan tuning behind **Advanced tuning**. Show the deployment-managed header archive directory under **Advanced → Storage**. The settings finder can still surface each tuning field while the disclosure is closed.
 
-Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Color environment variable names distinctly from YAML keys.
+On Headers, show each group’s archive actions, progress, and coverage without opening a disclosure. Put sampling and SQLite index controls under **Archive tools**. Above it, offer an explicit action to load the saved-date calendar and monthly counts for a group with saved batches. When the archive is ready, show groups before storage inventory. Use a near-white group surface in the light theme and reserve the lavender tint for the group heading and metrics.
 
-Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
+Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Across the web UI, display environment variable names with the action color. Use the blue accent for YAML keys and entry names in settings and connection setup.
+
+In Settings, show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. Once a provider's overview method is known, show it alongside the provider in Connections and in the connection test result. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
+
+Offer **Sample headers** on each configured Direct search group. Let users choose a bounded recent sample of 1,000, 5,000, or 10,000 article positions. Show usable rows, scan size, elapsed time, measured size and an estimated uncompressed size for the group when the sample contains usable rows.
 
 When browser connection editing is disabled, show **Setup key required** and put the instructions under **Configure a setup key**. Keep the disclosure and option information buttons usable by keyboard and touch.
 
@@ -208,8 +213,8 @@ Plain verbs, sentence case, and an action keeps its name throughout the flow.
 |---|---|
 | Primary search button | Search |
 | Send button / toast / pill | Send to SABnzbd / Sent to SABnzbd as "<name>" / Queued |
-| No results, direct search unused | Nothing found on the indexers. Add a post date to scan your search groups directly. |
-| No results, everything ran | Nothing found anywhere. Check the header for typos, or widen the post-date window in settings. |
+| No results, direct search unused | Review the engine results or try another header. |
+| No results, everything ran | Nothing found. Check the header for typos. Direct search can only find indexed headers or articles inside the supplied date window. |
 | SAB unreachable | Can't reach SABnzbd at <url>. Check that it's running and that this host is on its host whitelist. |
 | SAB rejected | SABnzbd refused the NZB: "<sab message>". |
 | Check incomplete | Only 61% of articles are on primary. It will likely fail to repair. |
@@ -235,3 +240,5 @@ This is a check of the plan against generic defaults.
 ## M8 visual overhaul
 
 Keep the existing radar logo and build the workspace around deep green and warm ivory surfaces. Give each screen one clear heading and align its main actions to the same responsive grid. Use stronger panel and table hierarchy for Search and History, a clearer connection and configuration hierarchy in Settings, and a dedicated action area in the send drawer. Capture the idle search, running or completed search, send drawer, History, and Settings at 320px and 1440px in both themes. Compare the matched fixture screenshots before and after. Keep the search-to-send workflow and keyboard, contrast, and reduced-motion checks working throughout the redesign.
+
+**Settings → Downloads** contains the SABnzbd summary, defaults, and category visibility. Show checkboxes for live categories and keep unavailable saved choices visible to the operator until removed. Leave connections and credentials in the connection setup panel. In the Send drawer, describe a default fallback or an unavailable link category before submitting the form.

@@ -1,17 +1,30 @@
 // Package domain defines shared search, result, and handoff data.
 package domain
 
-import "time"
+import (
+	"regexp"
+	"time"
+)
+
+var sourceBoardSlug = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
+
+// ValidSourceBoard checks that a value is safe to use in an abook.link forum URL.
+func ValidSourceBoard(slug string) bool {
+	return len(slug) <= 128 && sourceBoardSlug.MatchString(slug)
+}
 
 // Query specifies a header search. The archive password is private to the job.
 type Query struct {
-	Header   string   `json:"header"`
-	Title    string   `json:"title"`
-	Password string   `json:"-"`
-	Groups   []string `json:"groups,omitempty"`
-	Date     string   `json:"date,omitempty"`
-	Engines  []string `json:"engines,omitempty"`
-	FirstHit bool     `json:"firstHit"`
+	Header      string   `json:"header"`
+	Title       string   `json:"title"`
+	Password    string   `json:"-"`
+	Groups      []string `json:"groups,omitempty"`
+	Date        string   `json:"date,omitempty"`
+	Engines     []string `json:"engines,omitempty"`
+	FirstHit    bool     `json:"firstHit"`
+	SourceURL   string   `json:"sourceUrl,omitempty"`
+	SourceBoard string   `json:"sourceBoard,omitempty"`
+	LimitGroups bool     `json:"limitGroups,omitempty"`
 }
 
 // Result is an indexer candidate. Its reference and cache hashes are internal.

@@ -1,8 +1,11 @@
 <script lang="ts">
+  import EngineBadges from '../components/EngineBadges.svelte'
+  import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
   import SearchSweep from '../components/SearchSweep.svelte'
   import { post, request } from '../lib/api'
+  import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -19,21 +22,29 @@
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
 
-  const engineNames: Record<string, string> = {
-    nzbindex: 'NZBIndex', easynews: 'Easynews', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
-  }
   const statusNames: Record<string, string> = {
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
+
+  const guideKey = 'nzb-scout.getting-started.dismissed'
+  const publicEngines = new Set(['nzbindex', 'binsearch', 'nzbking'])
+  let guideOpen = $state(false)
 
   let header = $state('')
   let title = $state('')
   let password = $state('')
   let groups = $state<string[]>([])
-  let groupDraft = $state('')
-  let defaultGroups = $state<string[]>()
+  let configuredGroups = $state<string[]>()
+  let groupConfigError = $state(false)
+  let limitGroups = $state(false)
+  const hasGroupChoices = $derived(groups.length > 0 || !!configuredGroups?.length)
+  const selectedGroups = $derived(configuredGroups?.filter((group) => !groups.length || groups.includes(group)) ?? [])
+  const groupsFromSearch = $derived(groups.some((group, index) => group !== selectedGroups[index]))
   let date = $state('')
+  let sourceUrl = $state('')
+  let sourceBoard = $state('')
   let engines = $state<Engine[]>([])
+  const enabledEngines = $derived(engines.filter(({ enabled }) => enabled))
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
   let firstHit = $state(true)
@@ -50,7 +61,7 @@
   let expanded = $state('')
   let sent = $state<Record<string, Send>>({})
   let status = $state<Record<string, SABStatus>>({})
-  let scan = $state<{ scanned: number; total: number; group?: string }>()
+  let scan = $state<{ scanned: number; total: number }>()
   let checks = $state<Record<string, CheckReport>>({})
   let activeChecks = $state<Record<string, string>>({})
   let startingChecks = $state<Record<string, boolean>>({})
@@ -63,13 +74,15 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
-  let postDateInput = $state<HTMLInputElement>()
-  let directOptions = $state<HTMLDetailsElement>()
   const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
-  const canPrepareDirect = $derived(noMatches && !job?.query.date && engines.some(({ name, enabled }) => name === 'directsearch' && enabled))
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
+  const hasIndexedGroup = $derived((groups.length ? groups : configuredGroups ?? [])
+    .some((group) => capabilities?.directArchiveGroups?.includes(group)))
+  const directAvailable = $derived(!!date || hasIndexedGroup)
+  const applicableEngines = $derived(selectedEngines.filter((name) => name !== 'directsearch' || directAvailable))
+  const needsIndexedHeaders = 'Import saved headers for a selected group from Headers to use Direct search.'
 
   let shown = $derived((job?.results ?? []).filter((result) => !filter || result.engines.includes(filter))
     .sort((left, right) => {
@@ -80,29 +93,40 @@
     }))
 
   onMount(() => {
+    const searchPage = url.pathname === '/' || url.pathname === '/search'
+    const reopen = url.pathname === '/getting-started' || (searchPage && url.search === '?getting-started=1')
+    if (reopen || (searchPage && !url.hash && !url.search)) {
+      guideOpen = true
+      if (!reopen) {
+        try {
+          guideOpen = localStorage.getItem(guideKey) !== '1'
+        } catch {
+          // Show the guide for this visit if browser storage is unavailable.
+        }
+      }
+    }
     mounted = true
     const lifetime = new AbortController()
     request<Engine[]>('/api/v1/engines', { signal: lifetime.signal }).then((available) => {
       engines = available
       if (!enginesPicked) selectedEngines = available.filter((engine) => engine.enabled).map((engine) => engine.name)
     }).catch(() => {})
-    request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
+    const groupSettings = request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
       const configured = config.fields['engines.directsearch.groups']?.value
-      if (Array.isArray(configured)) defaultGroups = configured.filter((group): group is string => typeof group === 'string')
-    }).catch(() => {})
-    const activeServices = request<Capabilities>('/api/v1/capabilities', { signal: lifetime.signal })
-      .then((available) => { capabilities = available; return available })
-      .catch(() => {
-        if (!lifetime.signal.aborted) capabilities = null
-        return null
-      })
+      configuredGroups = Array.isArray(configured)
+        ? [...new Set(configured.filter((group): group is string => typeof group === 'string'))]
+        : []
+    }).catch(() => {
+      if (!lifetime.signal.aborted) groupConfigError = true
+    })
+    const activeServices = refreshCapabilities(lifetime.signal)
     const poll = setInterval(() => {
       void refreshSABStatus()
       for (const id of Object.keys(activeChecks)) void refreshCheck(id)
     }, 3000)
-    void initialise(activeServices)
+    void initialise(activeServices, groupSettings)
     return () => {
       mounted = false
       lifetime.abort()
@@ -112,6 +136,19 @@
       clearTimeout(noticeTimer)
     }
   })
+
+  function dismissGuide() {
+    guideOpen = false
+    try {
+      localStorage.setItem(guideKey, '1')
+    } catch {
+      // The guide still closes for the current visit.
+    }
+    if (location.pathname === '/getting-started' || location.search === '?getting-started=1') {
+      history.replaceState(null, '', '/search')
+    }
+    headerInput?.focus()
+  }
 
   function linkQuery(link: string) {
     const match = /^(?:web\+)?nzblnk:(?:\/\/)?\?([^#]*)$/i.exec(link.trim())
@@ -135,7 +172,7 @@
     }
   }
 
-  async function initialise(activeServices: Promise<Capabilities | null>) {
+  async function initialise(activeServices: Promise<Capabilities | null>, groupSettings: Promise<void>) {
     const id = /^\/jobs\/([^/]+)\/?$/.exec(url.pathname)?.[1]
     if (id) {
       busy = true
@@ -146,7 +183,10 @@
         header = query.header
         title = query.title
         groups = query.groups ?? []
+        limitGroups = query.limitGroups ?? false
         date = query.date ?? ''
+        sourceUrl = query.sourceUrl ?? ''
+        sourceBoard = query.sourceBoard ?? ''
         firstHit = query.firstHit
         firstHitPicked = true
         if (query.engines?.length) {
@@ -163,23 +203,35 @@
       return
     }
     const outer = url.searchParams
+    sourceUrl = outer.get('source_url') ?? ''
+    sourceBoard = outer.get('source_board') ?? ''
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
     fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
+    const limits = outer.getAll('limit_groups')
+    if (limits.length > 1 || (limits.length === 1 && limits[0] !== '0' && limits[0] !== '1')) {
+      error = 'Set limit_groups to 0 or 1.'
+      return
+    }
+    limitGroups = limits[0] === '1'
     category = outer.get('cat') ?? ''
     const wantsSend = outer.get('send') === '1'
     confirmSend = wantsSend && !canAutoSend
     if ((header || link) && outer.get('auto') !== '0') {
       const plainLink = link?.replace(/^web\+/i, '')
-      if (wantsSend && canAutoSend && header) {
+      const needsArchiveReadiness = !date && enginesPicked && selectedEngines.includes('directsearch')
+      if (needsArchiveReadiness || (wantsSend && canAutoSend && header)) {
         const originalQuery = JSON.stringify(makeQuery())
         const available = await activeServices
+        if (needsArchiveReadiness) await groupSettings
         // Only the original link can authorize an automatic send.
         if (!mounted || busy || job || originalQuery !== JSON.stringify(makeQuery())) return
-        if (available?.sabConfigured) {
-          await start(undefined, true)
-          return
+        if (wantsSend && canAutoSend && header) {
+          if (available?.sabConfigured) {
+            await start(undefined, true)
+            return
+          }
+          confirmSend = true
         }
-        confirmSend = true
       }
       await start(plainLink)
     } else {
@@ -202,8 +254,11 @@
       header: header.trim(),
       title: title.trim() || undefined,
       password: password || undefined,
-      groups: [...new Set([...groups, ...groupDraft.split(',').map((value) => value.trim()).filter(Boolean)])],
+      groups: [...new Set(groups)],
+      limitGroups: limitGroups || undefined,
       date: date || undefined,
+      sourceUrl: sourceUrl || undefined,
+      sourceBoard: sourceBoard || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
     }
@@ -215,6 +270,9 @@
     if (query.title) params.set('title', query.title)
     if (query.password) params.set('password', query.password)
     if (query.date) params.set('date', query.date)
+    if (query.sourceUrl) params.set('source_url', query.sourceUrl)
+    if (query.sourceBoard) params.set('source_board', query.sourceBoard)
+    if (query.limitGroups) params.set('limit_groups', '1')
     for (const item of query.groups ?? []) params.append('group', item)
     if (query.engines?.length) params.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) params.set('first_hit', String(query.firstHit))
@@ -238,8 +296,10 @@
       headerInput?.focus()
       return
     }
-    if (!link && enginesPicked && !selectedEngines.length) {
-      error = 'Select a search engine.'
+    if (!link && !applicableEngines.length && (enginesPicked || selectedEngines.length)) {
+      error = selectedEngines.includes('directsearch') && !directAvailable
+        ? needsIndexedHeaders
+        : 'Select a search engine.'
       return
     }
     error = ''
@@ -247,13 +307,12 @@
     try {
       const next = automaticSend
         ? await startAutomaticSend(query)
-        : await post<Job>('/api/v1/jobs', link ? { nzblnk: link } : query)
+        : await post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard ? { nzblnk: link } : query)
       if (!mounted) return
       sent = {}
       status = {}
       filter = ''
       expanded = ''
-      groupDraft = ''
       attach(next)
       history.replaceState(null, '', `/jobs/${encodeURIComponent(next.id)}`)
     } catch (failure) {
@@ -320,7 +379,7 @@
     listen<EngineState & { engine: string }>('engine', ({ engine, ...state }) => {
       if (job) job.engines = { ...job.engines, [engine]: state }
     })
-    listen<{ engine: string; scanned: number; total: number; group?: string }>('progress', ({ engine, ...progress }) => {
+    listen<{ engine: string; scanned: number; total: number }>('progress', ({ engine, ...progress }) => {
       if (engine === 'directsearch') scan = progress
     })
     listen<{ checkId: string; resultId: string }>('check', ({ checkId, resultId }) => {
@@ -432,37 +491,27 @@
     const values = clipboard && linkQuery(clipboard)
     if (!clipboard || !values || busy || target) return
     event.preventDefault()
+    sourceUrl = ''
+    sourceBoard = ''
     fillFromURL(values)
     confirmSend = false
     flash('Filled from nzblnk link')
     void start(clipboard.replace(/^web\+/i, ''))
   }
 
-  function groupEntry(event: KeyboardEvent) {
-    if (event.key !== 'Enter' && event.key !== ',') return
-    event.preventDefault()
-    const items = groupDraft.split(',').map((value) => value.trim()).filter(Boolean)
-    groups = [...new Set([...groups, ...items])]
-    groupDraft = ''
+  function selectGroup(group: string, checked: boolean) {
+    if (!configuredGroups) return
+    const chosen = configuredGroups.filter((name) => name === group ? checked : selectedGroups.includes(name))
+    if (!chosen.length) return
+    groups = chosen.length === configuredGroups.length ? [] : chosen
     syncURL()
   }
 
-  function edit(prepareDirect = false) {
-    if (prepareDirect) {
-      enginesPicked = true
-      selectedEngines = ['directsearch']
-    }
+  function edit() {
     editing = true
     confirmSend = false
     syncURL()
-    requestAnimationFrame(() => {
-      if (prepareDirect && directOptions) {
-        directOptions.open = true
-        postDateInput?.focus()
-      } else {
-        headerInput?.focus()
-      }
-    })
+    requestAnimationFrame(() => headerInput?.focus())
   }
 
   function keydown(event: KeyboardEvent) {
@@ -532,6 +581,23 @@
   function openSend(result: Result) {
     confirmSend = false
     target = result
+  }
+
+  async function refreshCapabilities(signal: AbortSignal) {
+    try {
+      const available = await request<Capabilities>('/api/v1/capabilities', { signal })
+      if (!signal.aborted) capabilities = available
+      return available
+    } catch {
+      return null
+    }
+  }
+
+  function rememberBoardCategory(board: string, category: string) {
+    if (!capabilities) return
+    const prefix = board + '='
+    const remaining = capabilities.sabAbookCategoryMappings?.filter((rule) => !rule.startsWith(prefix)) ?? []
+    capabilities = { ...capabilities, sabAbookCategoryMappings: [...remaining, prefix + category] }
   }
 
   function showSend(record: Send) {
@@ -610,6 +676,17 @@
   {/if}
 {/snippet}
 
+{#snippet forumSource(post?: string, board?: string)}
+  {#if post && /^https:\/\/abook\.link\/d\/[1-9][0-9]{0,19}(\/[1-9][0-9]{0,19})?$/.test(post)}
+    <div class="forum-source" role="group" aria-label="Forum source">
+      <a href={post} target="_blank" rel="noopener noreferrer">Original post on abook.link</a>
+      {#if board && board.length <= 128 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(board)}
+        <a href={`https://abook.link/t/${board}`} target="_blank" rel="noopener noreferrer"><span>Board</span> <code>{board}</code></a>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet engineDetails(current: Job)}
   {#key current.id}
     {#if engines.length || Object.keys(current.engines).length}
@@ -618,7 +695,6 @@
         <SearchSweep
           job={current} {engines} {filter} {scan}
           onFilter={(value) => { filter = value }}
-          onPrepareDirect={canPrepareDirect ? () => edit(true) : undefined}
         />
       </details>
     {/if}
@@ -630,6 +706,25 @@
     <div class="search-intro">
       <h1>Search Usenet</h1>
     </div>
+    {#if guideOpen && !job}
+      <section class="getting-started" aria-labelledby="getting-started">
+        <div>
+          <h2 id="getting-started">Get started</h2>
+          <p>Paste a Usenet header or NZBLNK to search. Add connections when you want to send downloads or search your provider.</p>
+          {#if enabledEngines.length}
+            <p class="muted">
+              <strong>{enabledEngines.every(({ name }) => publicEngines.has(name)) ? 'Public search engines' : 'Enabled search engines'}</strong>
+              <span>{enabledEngines.map(({ name }) => engineName(name)).join(', ')}</span>
+            </p>
+          {/if}
+        </div>
+        <div class="guide-actions">
+          <button type="button" onclick={dismissGuide}>Start searching</button>
+          <a class="button-ghost" href="/settings">Add a connection</a>
+          <button class="button-ghost" type="button" onclick={dismissGuide}>Dismiss</button>
+        </div>
+      </section>
+    {/if}
     <div class="search-workspace">
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
       <div class="header-entry">
@@ -643,45 +738,21 @@
         <label><span>Title <small>Optional</small></span> <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
         <label><span>Archive password <small>Optional</small></span> <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
-      <details class="query-options" bind:this={directOptions}>
-        <summary>Direct search groups and post date</summary>
-        <div class="query-fields">
-          <div>
-            <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
-            {#if defaultGroups}
-              <p id="search-group-defaults" class="muted query-note">
-                {#if defaultGroups.length}Direct search uses {defaultGroups.join(', ')} by default.
-                {:else}Choose groups for each direct search.
-                {/if}
-              </p>
-            {/if}
-            {#if groups.length}
-              <ul class="group-list">
-                {#each groups as group}
-                  <li><button type="button" class="mono" aria-label={`Remove ${group}`} onclick={() => { groups = groups.filter((entry) => entry !== group); syncURL() }}>{group} ×</button></li>
-                {/each}
-              </ul>
-            {/if}
-          </div>
-          <div>
-            <label>Post date <input type="date" bind:this={postDateInput} value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
-            <p id="direct-search-date" class="muted query-note">Direct search uses this date to limit the header scan. Indexers can search without a date.</p>
-          </div>
-        </div>
-      </details>
+      {@render forumSource(sourceUrl, sourceBoard)}
       <details class="query-options">
         <summary>Search engine options
-          {#if enginesPicked}<span class="selected-count">{selectedEngines.length} selected</span>{/if}
+          {#if enginesPicked}<span class="selected-count">{applicableEngines.length} selected</span>{/if}
         </summary>
         {#if engines.length}
           <fieldset>
             <legend>Search engines</legend>
             {#each engines as engine (engine.name)}
+              {@const needsIndexOrDate = engine.name === 'directsearch' && !directAvailable}
               <label class="inline-checkbox">
                 <input
                   type="checkbox"
-                  checked={selectedEngines.includes(engine.name)}
-                  disabled={!engine.enabled}
+                  checked={!needsIndexOrDate && selectedEngines.includes(engine.name)}
+                  disabled={!engine.enabled || needsIndexOrDate}
                   onchange={(event) => {
                     enginesPicked = true
                     selectedEngines = event.currentTarget.checked
@@ -690,12 +761,64 @@
                     syncURL()
                   }}
                 />
-                {engineNames[engine.name] || engine.name}
+                {engineName(engine.name)}
               </label>
             {/each}
           </fieldset>
         {/if}
+        {#if date}
+          <p class="muted query-note">Live search date <code>{displayDate(date)}</code></p>
+        {:else if engines.some(({ name, enabled }) => name === 'directsearch' && enabled)}
+          <p class="muted query-note">{hasIndexedGroup ? 'Direct search uses imported headers in the selected groups.' : needsIndexedHeaders}</p>
+        {/if}
         <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
+        <div class="group-options">
+          <fieldset class="search-group-options">
+            <legend>Search groups</legend>
+            {#if groupsFromSearch}
+              <ul class="group-list" role="list" aria-label="Groups from this search">
+                {#each groups as group}
+                  <li><code>{group}</code></li>
+                {/each}
+              </ul>
+              {#if configuredGroups}
+                <button type="button" class="button-ghost" onclick={() => { groups = []; syncURL() }}>
+                  {configuredGroups.length ? 'Use configured groups' : 'Clear group override'}
+                </button>
+              {/if}
+            {:else if groupConfigError}
+              <p class="muted query-note">Could not load search groups. <a href="/settings">Open Settings</a>.</p>
+            {:else if !configuredGroups}
+              <p class="muted query-note">Loading search groups…</p>
+            {:else if configuredGroups.length > 1}
+              {#each configuredGroups as group (group)}
+                <label class="inline-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={selectedGroups.includes(group)}
+                    disabled={selectedGroups.length === 1 && selectedGroups[0] === group}
+                    onchange={(event) => selectGroup(group, event.currentTarget.checked)}
+                  />
+                  <code>{group}</code>
+                </label>
+              {/each}
+              <p class="muted query-note">{selectedGroups.length} of {configuredGroups.length} selected. Keep at least one group.</p>
+            {:else if configuredGroups.length === 1}
+              <p class="query-note"><code>{configuredGroups[0]}</code></p>
+            {:else}
+              <p class="muted query-note">Add search groups under <a href="/settings">Settings</a> → Direct search.</p>
+            {/if}
+          </fieldset>
+          <label class="inline-checkbox">
+            <input type="checkbox" bind:checked={limitGroups} disabled={!hasGroupChoices && !limitGroups} onchange={syncURL} aria-describedby="limit-groups-note" />
+            Limit indexers to search groups
+          </label>
+          <p class="muted query-note group-limit-note" id="limit-groups-note">
+            {#if hasGroupChoices}Limits NZBIndex and BinSearch to your search groups. Easynews and NZBKing are skipped.
+            {:else}Choose or configure a search group to use this limit.
+            {/if}
+          </p>
+        </div>
       </details>
       <div class="form-actions">
         <button class="button-action" type="submit" disabled={busy}>{busy ? 'Starting search…' : 'Search'}</button>
@@ -728,6 +851,10 @@
       <div>
         <h1 class:mono={!hasTitle}>{hasTitle ? job.query.title : job.query.header}</h1>
         {#if hasTitle}<p>Usenet header <code>{job.query.header}</code></p>{/if}
+        {@render forumSource(job.query.sourceUrl, job.query.sourceBoard)}
+        {#if job.query.limitGroups}
+          <p>Limited to <code>{job.query.groups?.join(', ')}</code></p>
+        {/if}
       </div>
       <div class="form-actions">
         <button type="button" class="button-ghost" onclick={() => edit()}>Edit</button>
@@ -739,7 +866,7 @@
 
   {#if error || job?.error || job?.send?.error}
     <div class="search-error" role="alert">
-      {error || job?.error?.message || job?.send?.error?.message}
+      <EnvironmentText text={error || job?.error?.message || job?.send?.error?.message || ''} />
       {#if error}<button type="button" class="button-ghost" onclick={() => { error = '' }}>Dismiss</button>{/if}
     </div>
   {/if}
@@ -769,7 +896,7 @@
           <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
           <div class="results-tools">
             {#if filter && shown.length}
-              <button type="button" class="button-ghost" aria-label={`Clear ${engineNames[filter] || filter} filter`} onclick={() => { filter = '' }}>{engineNames[filter] || filter} ×</button>
+              <button type="button" class="button-ghost" aria-label={`Clear ${engineName(filter)} filter`} onclick={() => { filter = '' }}>{engineName(filter)} ×</button>
             {/if}
             <label>Sort
               <select bind:value={sort}>
@@ -797,6 +924,12 @@
                     <button class="result-subject mono" type="button" aria-expanded={expanded === result.id} onclick={() => toggleResult(result.id)}>
                       {parts[0]}{#if parts[1]}<mark>{parts[1]}</mark>{/if}{parts[2]}
                     </button>
+                    {#if result.engines.length}
+                      <div class="result-sources">
+                        <EngineBadges engines={result.engines} label="Engines that found this result" />
+                        {#if result.engines.length > 1}<p class="merged-result muted">Combined using matching message IDs</p>{/if}
+                      </div>
+                    {/if}
                     <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}{result.complete === undefined ? '' : `, ${result.complete}% complete`}</p>
                   </td>
                   <td class="desktop-result-meta">{size(result.size)}</td>
@@ -827,7 +960,6 @@
                       <div>
                         <span>{result.poster || 'Poster unavailable'}</span>
                         {#if result.groups?.length}<span class="mono">{result.groups.join(', ')}</span>{/if}
-                        <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
                         {#if !sabConfigured}
                           <button type="button" class="button-ghost" onclick={() => saveResult(result.id, true)}>Download with password in filename</button>
                         {/if}
@@ -845,7 +977,7 @@
                             {/each}
                           </ul>
                         {/if}
-                        {#if checkErrors[result.id]}<p class="check-failed" role="alert">{checkErrors[result.id]}</p>{/if}
+                        {#if checkErrors[result.id]}<p class="check-failed" role="alert"><EnvironmentText text={checkErrors[result.id]} /></p>{/if}
                         {#if checksAvailable}
                           <div>
                             <button type="button" class="button-ghost" onclick={() => runCheck(result.id, false)} disabled={running}>Check sample</button>
@@ -870,15 +1002,8 @@
         <div class="empty-outcome">
           <div>
             <h2>No matching posts</h2>
-            {#if canPrepareDirect}
-              <p>Direct search can scan your provider’s headers around the post date.</p>
-            {:else}
-              <p>Review the engine results or try another header.</p>
-            {/if}
+            <p>Review the engine results or try another header.</p>
           </div>
-          {#if canPrepareDirect && !editing}
-            <button type="button" class="button-action" onclick={() => edit(true)}>Prepare Direct search</button>
-          {/if}
         </div>
       {/if}
     </section>
@@ -886,11 +1011,21 @@
   {#if !editing && noMatches && job}{@render engineDetails(job)}{/if}
 
   {#if target}
+    {@const board = job?.query.sourceBoard}
     <SendDrawer
       result={target}
       initialName={job?.query.title || title || header}
       initialPassword={password}
       initialCategory={category}
+      {board}
+      mappedCategory={board
+        ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(board + '='))?.slice(board.length + 1)
+        : undefined}
+      canRememberBoard={capabilities?.sabCanRememberBoard}
+      {refreshCapabilities}
+      onRemember={rememberBoardCategory}
+      defaultCategory={capabilities?.sabDefaultCategory}
+      visibleCategories={capabilities?.sabVisibleCategories}
       onClose={() => { target = null }}
       onSent={showSend}
       {download}
@@ -903,6 +1038,21 @@
   .search-page { min-width: 0; gap: clamp(1rem, 3vw, 1.75rem); }
   .search-intro { padding-block: clamp(.25rem, 1vw, .75rem) 0; }
   .search-intro h1 { margin: 0; font-size: var(--t-mark, 2.3rem); }
+  .getting-started {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: .75rem 1.5rem;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+  }
+  .getting-started h2 { margin-block: 0 .375rem; }
+  .getting-started p { margin-block: .25rem 0; }
+  .getting-started p strong { margin-inline-end: .375rem; }
+  .guide-actions { display: flex; flex-wrap: wrap; gap: .375rem; }
   .search-workspace { display: grid; align-items: start; gap: clamp(1rem, 2vw, 1.5rem); }
   .search-form { border-block-start: .22rem solid var(--action); }
   .search-shortcuts { min-inline-size: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--panel-radius); background: linear-gradient(155deg, color-mix(in oklch, var(--action) 9%, var(--petrol-raised)), var(--petrol-raised) 75%); }
@@ -922,18 +1072,28 @@
   .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
   .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
   .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .forum-source { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: var(--t-small); }
+  .forum-source a { overflow-wrap: anywhere; }
+  .forum-source span { color: var(--lichen); }
+  .query-summary .forum-source { margin-block-start: .5rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
   .query-fields small { margin-inline-start: .25rem; font-weight: 400; }
   .query-note { margin: .375rem 0 0; font-size: var(--t-small); overflow-wrap: anywhere; }
   .query-options { padding-inline: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .query-options[open] { padding-block-end: .5rem; }
-  .query-options[open] .query-fields { margin-block: .25rem .75rem; }
   .selected-count { margin-inline-start: .375rem; padding: .125rem .4rem; border-radius: 1rem; background: var(--action-wash); color: var(--action); font-size: var(--t-small); }
   summary { padding-block: .5rem; font-weight: 600; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-end: .25rem; }
   .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
-  .group-list { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0; margin: .5rem 0 0; list-style: none; }
-  .group-list button { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
+  .group-options { border-block-start: 1px solid var(--line); padding-block-start: .5rem; }
+  .search-group-options { display: grid; gap: .25rem; }
+  .search-group-options legend { font-weight: 600; }
+  .search-group-options .inline-checkbox { display: flex; padding-inline: .25rem; }
+  .search-group-options input[type='checkbox'] { width: auto; flex: none; }
+  .search-group-options code { overflow-wrap: anywhere; }
+  .search-group-options button { justify-self: start; }
+  .group-limit-note { margin-block: 0 .5rem; }
+  .group-list { display: grid; gap: .25rem; padding: 0; margin: .375rem 0; list-style: none; }
   .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: clamp(1rem, 2vw, 1.5rem); }
   .query-summary > div { min-width: 0; }
   .query-summary h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
@@ -957,6 +1117,8 @@
   .result-table .desktop-result-meta { white-space: nowrap; }
   .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
   .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
+  .result-sources { margin-block-end: .25rem; }
+  .merged-result { margin: .25rem 0 0; font-size: var(--t-small); }
   .result-details { background: var(--surface-subtle); }
   .result-details div { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .875rem; overflow-wrap: anywhere; }
   .result-check { margin-block-start: .5rem; }

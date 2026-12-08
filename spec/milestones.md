@@ -30,5 +30,68 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M24 | **Search-first setup and optional services** (ui.md, api.md, container.md). Start Compose with public search and export, show which optional actions are available, and guide administrators through testing and saving a SABnzbd connection. | Verify fresh Compose and existing SABnzbd deployments, readiness during a SABnzbd outage, search and export without credentials, draft connection tests and redaction, and the result actions with and without providers. |
 | M25 | **Grouped Settings and Direct search defaults** (engines.md, config.md, ui.md). Organize Settings by task, let users find settings by name, and expose the ordered Direct search group defaults. | Verify section navigation and filtering, saved and environment overrides, default and explicit groups, date requirements, and engine-specific fields on desktop and mobile. |
 | M26 | **Direct search group coverage** (api.md, engines.md, ui.md). Edit the ordered group list and probe coverage using a configured NNTP provider. | Verify list edits and unsaved group probes, bounded sampling, empty and sparse groups, provider errors, and mobile and keyboard operation. |
+| M27 | **NNTP overview compatibility** (api.md, engines.md, ui.md). Detect an overview method and use it for Direct search and group coverage. | Verify the provider diagnostic, command and field fallback, bounded XHDR batches, and uninterrupted article ordering with fixture servers. Exercise coverage and Direct search on the deployed provider for live acceptance. |
+| M28 | **Header sampling** (api.md, engines.md, ui.md). Measure a bounded recent header sample from a Direct search group in Settings. | Verify sparse-group counts, serialized size, selected-provider routing, and rendered estimates without an archive write. |
+| M31 | **Header archive pilot** (header-archive-pilot.md). Write one bounded recent scan to reusable compressed overview batches. | Verify the mount marker, bounded ranges, duplicate avoidance after retries and tail growth, and UI progress and cancellation. Measure a live run before sizing a full archive. |
+| M32 | **Headers archive visibility** (header-archive-pilot.md, ui.md). Show saved months, elapsed time, automatic totals refresh, and background archive activity. | Verify existing chunks supply dates without NNTP requests, run status stays accurate, and the UI works in both themes and at phone width. |
+| M33 | **Direct search settings** (ui.md). Expose the configured provider list and archive directory, and move the live scan date window to Advanced tuning. | Verify saved and unset providers, deployment-managed storage, image-neutral defaults, and per-search group overrides on desktop and mobile. |
+| M34 | **Local SQLite header index** (header-index-pilot.md). Import saved NAS batches and preview matches without a date. | Verify two matches, transactional retries, corrupt or changed files, empty index, SQLite metrics, and browser import and lookup. |
 
-Deploy commit-specific images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
+| M35 | **Continue older header archiving** (header-archive-pilot.md). Extend the saved archive by a bounded range toward the provider’s retention limit and organize storage by group and provider. | Verify continuation after cancellation and restart, reuse across gaps, empty and exhausted groups, archive controls, and SQLite import after a same-filesystem archive move. |
+
+| M36 | **Archive all retained headers** (header-archive-pilot.md). Confirm and archive the provider’s full retained range at start. | Verify ranges larger than one million, cancellation and rerun without duplicate downloads, moving provider bounds, and the confirmation and progress UI. |
+| M37 | **Scheduled header catch-up** (header-archive-pilot.md). Offer an opt-in cadence for saving new positions after a group’s archive. | Verify the cadence, disabled defaults, sequential use of the archive writer, missing baselines, cancellation, retention gaps and continuation without duplicates. |
+
+| M38 | **History engine outcome badges** (ui.md). Show every engine that found results, with red for search failures. | Verify multi-engine hits, deduplicated results, legacy hits, other outcomes, contrast in both themes, and wrapping at phone width. |
+
+| M39 | **Search group picker** (ui.md). Choose from configured Direct search groups in the Search form. | Verify zero, one, and multiple configured groups, priority order, the minimum selection, and preserved group overrides from links and History. |
+
+| M40 | **Strict indexer group filtering** (api.md, engines.md, ui.md). Opt in to group-limited NZBIndex and BinSearch queries. | Verify repeated group parameters, explicit skips, omitted or configured groups, strict result and NZB validation, and UI/History preservation. |
+
+| M41 | **Automatic SQLite header import** (header-index-pilot.md). Opt in to background indexing of completed archive batches. | Verify restart recovery, imports during an active archive, batch deduplication, bounded retry and manual recovery, missing mounts, safe failures and cancellation. |
+
+| M42 | **Retention timeline on Headers** (header-archive-pilot.md). Show saved positions and gaps within provider retention, and load diagnostics on arrival. | Verify retained coverage, sparse ranges, optional monthly counts, automatic reads, and phone-width layout. |
+
+| M43 | **Engine sources in Search** (ui.md). Show engine badges under each result and bundle available timeline favicons. | Verify per-result badges, merged sources, local icons, and both themes at phone width. |
+
+| M44 | **Download category visibility** (sabnzbd.md, ui.md). Move SABnzbd defaults to Downloads and let the operator choose which categories the Send drawer offers. | Verify live choices, empty settings, wildcard/default behavior, stale categories, link overrides, temporary connection failures, and saved settings. |
+
+| M45 | **Compact local header index** (header-index-pilot.md). Store equivalent data in a narrower SQLite schema and explicitly rebuild an existing index from its archive. | Verify identical literal lookup and article metadata, legacy ledger reconciliation, safe publication, interrupted or failed rebuilds, queued automatic imports, and compare index size on a scratch sample. |
+
+| M46 | **Simpler search and retention display** (ui.md, header-archive-pilot.md). Keep dates out of the standard Search form and display the retention timeline newest first. | Verify undated form behavior, dated link and History compatibility, group controls, and unchanged coverage totals. |
+
+| M47 | **Original post links in History** (ui.md, api.md). Save the abook.link post or discussion that launched a search. | Verify reply and shared-release URLs, URL validation, persistence, search again, and existing entries without an originating link. |
+
+| M48 | **Live archive coverage** (header-archive-pilot.md). Refresh saved coverage during archive runs and clarify the run-size control. | Verify the oldest edge fills before backfill stops, counts stay exact, and the run-size selector is available between runs. |
+
+| M49 | **Local header archive schedules** (header-archive-pilot.md, config.md). Schedule nightly or weekly catch-up at a selected time and show the current time in that zone. | Verify existing schedules, local calendar and daylight saving behavior, and saved Settings controls. |
+
+| M50 | **abook.link board categories** (ui.md, api.md, sabnzbd.md). Carry the source forum to History and let operators prefill the Send drawer by exact board slug. | Verify assigned board selection, navigation between discussions, configured category prefill, explicit overrides, and unavailable categories. |
+
+| M51 | **Archive-backed Direct search** (header-index-pilot.md, engines.md, ui.md). Find complete or partial posts in imported headers from Search without a date. | Verify the legacy and compact indexes, actual NZB segments, group overrides, readiness, limits, cancellation, and dated live searches. |
+
+| M52 | **Forum links on Search** (ui.md). Show the original abook.link post and board with a search. | Verify both form and result views, older links with only a post, and hidden links for untrusted URL values. |
+
+| M53 | **Default automatic header imports** (header-index-pilot.md, config.md). Index saved batches automatically for configured archives and simplify Settings. | Verify default import, explicit opt-out compatibility, and a clean startup without an archive. |
+
+| M54 | **Archive throughput and ETA** (header-archive-pilot.md). Show newly saved headers per minute and estimated time remaining. | Verify estimates ignore saved batches, tolerate sparse ranges, and disappear when a run stops or has no work left. |
+
+| M55 | **Persistent Settings actions** (ui.md). Keep save, discard, and save feedback in view while Settings scrolls. | Verify the actions remain reachable at phone width when adding a download mapping and after navigating between settings sections. |
+
+| M56 | **Remember board categories from Send** (ui.md, api.md, sabnzbd.md). Show the board and save an explicit category choice for it. | Verify known and missing boards, live category eligibility, immediate mapping changes, locked settings, and independent send failure behavior. |
+
+| M57 | **First-visit Search guide** (onboarding.md, ui.md). Introduce public search, show enabled engines, and link to optional connections. | Verify dismissal and reopening, keyboard focus, browsing without storage, links that bypass the guide, and searching without setup. |
+
+| M58 | **Direct Getting started link** (onboarding.md). Open the Search guide from a shareable URL. | Verify the path in the production UI, reopening after dismissal, and compatibility with the previous link. |
+
+| M59 | **Simpler Headers workspace** (header-archive-pilot.md, ui.md). Put archive actions, progress, and coverage first. Group occasional diagnostics together. | Verify archive actions and status are visible at phone and desktop widths, archive protections hold, and samples, index maintenance, and monthly counts remain available. |
+
+| M60 | **Synthetic integration screenshots** (integration.md). Exercise the first-visit setup and real SABnzbd with local NNTP fixtures. | Verify connection discovery, archived Direct search, downloaded bytes, and uploaded screenshot artifacts independently of publication. |
+
+| M61 | **Retention calendar ticks** (header-archive-pilot.md). Show the observed year span alongside the article coverage bar. | Verify newest-first annual ticks, tight layouts, missing endpoint dates, and unchanged article counts. |
+
+| M62 | **Direct search progress** (ui.md, header-index-pilot.md). Show how many indexed headers are in scope for an archive search and a distinct live scan percentage. | Verify archive and live indicators, late subscribers, reduced motion, and terminal results. |
+
+| M63 | **Saved header calendar** (header-archive-pilot.md). Align year labels with the actual posting months. | Verify the calendar matches monthly counts even when article positions and dates diverge. |
+
+Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

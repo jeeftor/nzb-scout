@@ -19,11 +19,13 @@ type EngineHealth struct {
 
 // EngineTest reports the outcome of one diagnostic search.
 type EngineTest struct {
-	OK         bool   `json:"ok"`
-	LatencyMs  int64  `json:"latencyMs"`
-	Error      string `json:"error,omitempty"`
-	Code       string `json:"code,omitempty"`
-	HTTPStatus int    `json:"httpStatus,omitempty"`
+	OK            bool   `json:"ok"`
+	LatencyMs     int64  `json:"latencyMs"`
+	Error         string `json:"error,omitempty"`
+	Code          string `json:"code,omitempty"`
+	HTTPStatus    int    `json:"httpStatus,omitempty"`
+	Overview      string `json:"overview,omitempty"`
+	OverviewError string `json:"overviewError,omitempty"`
 }
 
 const engineHealthWindow = 50

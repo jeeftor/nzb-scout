@@ -16,6 +16,7 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/engines"
+	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
@@ -63,19 +64,29 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err != nil {
 		return err
 	}
+	var archive *headerarchive.Pilot
+	var index *headerarchive.IndexPilot
+	if cfg.HeaderArchiveDir != "" {
+		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
+		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
+	}
 	var adapters []search.Registration
+	var directGroups []string
 	userAgent := "nzb-scout/" + version
 	providers := make(map[string]*nntp.Provider, len(cfg.Providers))
-	directProviders := make(map[string]*nntp.Provider, len(cfg.Providers))
+	providerNames := make(map[string]string, len(cfg.Providers))
 	for _, provider := range cfg.Providers {
 		var connection *nntp.Provider
 		if provider.DisabledReason == "" {
 			connection = nntp.New(provider)
 		}
 		providers[provider.Name] = connection
-		directProviders[strings.ToLower(provider.Name)] = connection
+		providerNames[strings.ToLower(provider.Name)] = provider.Name
 	}
 	for _, item := range cfg.Engines {
+		if item.Name == "directsearch" {
+			directGroups = item.Groups
+		}
 		if !item.Enabled || item.DisabledReason != "" {
 			continue
 		}
@@ -90,25 +101,28 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 			adapter := engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
 			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 1})
 		case "directsearch":
-			adapter := engines.NewDirect(directProviders[strings.ToLower(item.Provider)], item, cache)
+			item.Provider = providerNames[strings.ToLower(item.Provider)]
+			adapter := engines.NewDirect(providers[item.Provider], item, cache, index)
 			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 2})
 		}
 	}
 	jobs := search.New(database, adapters, downloader, search.Options{
 		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
 		Limit: cfg.Search.Concurrency, Logger: logger,
-		Check: cfg.Check, CheckProviders: providers,
+		Check: cfg.Check, CheckProviders: providers, DefaultGroups: directGroups,
 	})
 
 	listener, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Server.Listen, err)
 	}
+	startAutomaticHeaderIndex(cfg, archive, index, logger)
+	startArchiveSchedule(cfg, archive, providers, logger)
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
-			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers,
+			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive, HeaderIndex: index,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -134,6 +148,50 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	return errors.Join(serverErr, <-jobShutdown)
 }
 
+func startAutomaticHeaderIndex(cfg *config.Config, archive *headerarchive.Pilot, index *headerarchive.IndexPilot, logger *slog.Logger) {
+	if index == nil || !cfg.HeaderIndexAutoImport {
+		return
+	}
+	for _, engine := range cfg.Engines {
+		if engine.Name == "directsearch" && len(engine.Groups) > 0 {
+			var providers []string
+			for _, provider := range cfg.Providers {
+				providers = append(providers, provider.Name)
+			}
+			index.EnableAutomaticImport(archive, providers, engine.Groups)
+			return
+		}
+	}
+	logger.Warn("Automatic SQLite header import needs saved Direct search groups")
+}
+
+func startArchiveSchedule(cfg *config.Config, archive *headerarchive.Pilot, providers map[string]*nntp.Provider, logger *slog.Logger) {
+	schedule, err := cfg.ArchiveSchedule()
+	if err != nil {
+		logger.Warn("Scheduled header archiving has invalid settings", "error", err)
+		return
+	}
+	if schedule.Cadence == "off" {
+		return
+	}
+	if archive == nil {
+		logger.Warn("Scheduled header archiving needs an archive directory")
+		return
+	}
+	for _, engine := range cfg.Engines {
+		if engine.Name != "directsearch" || len(engine.Groups) == 0 {
+			continue
+		}
+		for name, provider := range providers {
+			if provider != nil && strings.EqualFold(name, engine.Provider) {
+				go archive.RunSchedule(schedule, name, engine.Groups, provider)
+				return
+			}
+		}
+	}
+	logger.Warn("Scheduled header archiving needs a Direct search provider and saved groups")
+}
+
 func newServeLogger(stdout io.Writer, format string, level slog.Level) *slog.Logger {
 	var filter slog.LevelVar // Start at Info so the build is always reported first.
 	options := &slog.HandlerOptions{Level: &filter}
@@ -143,7 +201,8 @@ func newServeLogger(stdout io.Writer, format string, level slog.Level) *slog.Log
 	}
 	logger := slog.New(handler)
 	build := buildInfo()
-	logger.Info("Starting nzb-scout", "version", build.Version, "commit", build.Commit, "buildDate", build.BuildDate)
+	logger.Info("VERSION "+build.Version+" | Starting nzb-scout",
+		"version", build.Version, "commit", build.Commit, "buildDate", build.BuildDate)
 	filter.Set(level)
 	return logger
 }

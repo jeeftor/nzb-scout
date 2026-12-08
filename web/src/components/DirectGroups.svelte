@@ -1,28 +1,105 @@
 <script lang="ts">
-  import { HTTPError, post } from '../lib/api'
+  import EnvironmentText from './EnvironmentText.svelte'
+  import ArchiveTimeline from './ArchiveTimeline.svelte'
+  import ArchiveCoverage from './ArchiveCoverage.svelte'
+  import ArchiveIndex from './ArchiveIndex.svelte'
+  import { onDestroy } from 'svelte'
+  import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
 
+  type ArchiveDataset = components['schemas']['HeaderArchiveInventory']['datasets'][number]
   type Provider = components['schemas']['ProviderInfo']
   type Coverage = components['schemas']['GroupCoverage']
+  type HeaderSample = components['schemas']['GroupHeaderSample']
   type Check = { state: 'checking' } | { state: 'ready'; coverage: Coverage } | { state: 'failed'; message: string }
+  type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
+
+  type ArchiveProgress = components['schemas']['GroupArchiveStatus']
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange,
+    id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
   }: {
     id: string
     groups: string[]
     editable: boolean
+    workspace?: boolean
     entry: string
     provider: Provider | undefined
     providerProblem: string
+    archiveAvailable?: boolean
+    archiveDatasets?: ArchiveDataset[]
+    indexAvailable?: boolean
+    autoIndex?: boolean
+    onArchiveInventoryChange?: (finished: boolean) => void
     onChange: (groups: string[]) => void
   } = $props()
 
   const maxGroups = 32
   const groupName = /^[A-Za-z0-9_+-]+(?:\.[A-Za-z0-9_+-]+)*$/
   const articleCount = new Intl.NumberFormat()
+  const runPercentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
+  const measurement = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
+  const sampleSizes = [1000, 5000, 10000]
   let checks = $state<Record<string, Check>>({})
+  let samples = $state<Record<string, Sample>>({})
+  let sampleSizesByGroup = $state<Record<string, number>>({})
+  const archiveSizes = [10000, 100000, 1000000]
+  const lifetime = new AbortController()
+  const archivePolls = new Map<string, symbol>()
+  let archives = $state<Record<string, ArchiveProgress>>({})
+  let archiveSizesByGroup = $state<Record<string, number>>({})
+  let timelineRefreshes = $state<Record<string, number>>({})
+  let archiveActions = $state<Record<string, ArchiveAction>>({})
+  let archiveErrors = $state<Record<string, string>>({})
+  let archiveStatusErrors = $state<Record<string, string>>({})
   let inputError = $state('')
+  let archiveAllDialog = $state<HTMLDialogElement>()
+  let archiveAllGroup = $state('')
+
+  onDestroy(() => lifetime.abort())
+
+  const savedGroupKey = $derived([...new Set(groups)].join(','))
+  const archiveRunning = $derived.by(() => {
+    const providerName = provider?.name
+    return !!providerName && groups.some((group) => archives[checkKey(providerName, group)]?.state === 'running')
+  })
+
+  $effect(() => {
+    if ((!workspace && editable) || !provider?.name || providerProblem || !savedGroupKey) return
+    const names = savedGroupKey.split(',')
+    const controller = new AbortController()
+    queueMicrotask(async () => {
+      for (const name of names) {
+        if (controller.signal.aborted) return
+        await checkCoverage(name, controller.signal)
+      }
+    })
+    return () => controller.abort()
+  })
+
+  $effect(() => {
+    if (!archiveAvailable || !provider?.name || providerProblem || !savedGroupKey) return
+    const providerName = provider.name
+    const names = savedGroupKey.split(',')
+    const interval = archiveRunning ? 1500 : 5000
+    const controller = new AbortController()
+    let timer: ReturnType<typeof setTimeout>
+    async function poll(initial = false) {
+      if (initial || !document.hidden) {
+        for (const group of names) {
+          if (controller.signal.aborted) return
+          await refreshArchive(providerName, group, controller.signal)
+        }
+      }
+      if (!controller.signal.aborted) timer = setTimeout(poll, interval)
+    }
+    queueMicrotask(() => { void poll(true) })
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  })
 
   const rows = $derived.by(() => {
     const occurrences = new Map<string, number>()
@@ -62,15 +139,25 @@
     return JSON.stringify([name, group])
   }
 
-  async function checkCoverage(group: string) {
-    if (!provider || providerProblem) return
+  async function checkCoverage(group: string, signal = lifetime.signal) {
+    if (!provider || providerProblem || signal.aborted) return
     const name = provider.name
     const key = checkKey(name, group)
+    if (checks[key]?.state === 'checking') return
     checks[key] = { state: 'checking' }
     try {
-      const coverage = await post<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, { group })
-      checks[key] = { state: 'ready', coverage }
+      const coverage = await request<Coverage>(`/api/v1/providers/${encodeURIComponent(name)}/groups/coverage`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ group }),
+        signal,
+      })
+      if (!signal.aborted) checks[key] = { state: 'ready', coverage }
     } catch (error) {
+      if (signal.aborted) {
+        delete checks[key]
+        return
+      }
       let message = error instanceof Error ? error.message : 'Could not check group coverage.'
       if (error instanceof HTTPError && !error.problem && [502, 504].includes(error.status)) {
         message = `The coverage request returned HTTP ${error.status} without details. Check the nzb-scout and reverse proxy logs.`
@@ -78,9 +165,178 @@
       checks[key] = { state: 'failed', message }
     }
   }
+
+  async function sampleHeaders(group: string, positions: number) {
+    if (!provider || providerProblem) return
+    const name = provider.name
+    const key = checkKey(name, group)
+    samples[key] = { state: 'sampling' }
+    try {
+      const result = await post<HeaderSample>(`/api/v1/providers/${encodeURIComponent(name)}/groups/sample`, { group, positions })
+      samples[key] = { state: 'ready', result }
+    } catch (error) {
+      let message = error instanceof Error ? error.message : 'Could not sample group headers.'
+      if (error instanceof HTTPError && !error.problem && [502, 504].includes(error.status)) {
+        message = `The sampling request returned HTTP ${error.status} without details. Check the nzb-scout and reverse proxy logs.`
+      }
+      samples[key] = { state: 'failed', message }
+    }
+  }
+
+  function archivePath(providerName: string, group: string) {
+    return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive?${new URLSearchParams({ group })}`
+  }
+
+  function applyArchiveStatus(key: string, result: ArchiveProgress) {
+    const previous = archives[key]?.state
+    archives[key] = result
+    if (previous === 'running' && result.state !== 'running') {
+      timelineRefreshes[key] = (timelineRefreshes[key] ?? 0) + 1
+      onArchiveInventoryChange?.(true)
+    } else if (result.state === 'running' && result.scannedPositions > 0) {
+      onArchiveInventoryChange?.(false)
+    }
+  }
+
+  async function refreshArchive(providerName: string, group: string, signal: AbortSignal) {
+    const key = checkKey(providerName, group)
+    if (signal.aborted || archiveActions[key] || archivePolls.has(key)) return
+    const poll = Symbol()
+    archivePolls.set(key, poll)
+    try {
+      const result = await request<ArchiveProgress>(archivePath(providerName, group), { signal })
+      if (signal.aborted || archivePolls.get(key) !== poll) return
+      applyArchiveStatus(key, result)
+      delete archiveStatusErrors[key]
+    } catch (error) {
+      if (signal.aborted || archivePolls.get(key) !== poll) return
+      archiveStatusErrors[key] = error instanceof Error ? error.message : 'Could not read archive status.'
+    } finally {
+      if (archivePolls.get(key) === poll) archivePolls.delete(key)
+    }
+  }
+
+  async function changeArchive(group: string, action: ArchiveAction, positions?: number) {
+    if (!archiveAvailable || !provider || providerProblem) return
+    const providerName = provider.name
+    const key = checkKey(providerName, group)
+    if (archiveActions[key]) return
+    if (action !== 'cancel' && archives[key]?.state === 'running') return
+
+    // A status response started before the action must not replace its result.
+    archivePolls.delete(key)
+    archiveActions[key] = action
+    delete archiveErrors[key]
+    try {
+      const result = await request<ArchiveProgress>(archivePath(providerName, group), {
+        method: action === 'cancel' ? 'DELETE' : 'POST',
+        signal: lifetime.signal,
+        ...(action !== 'cancel' ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(action === 'all' ? { all: true } : { positions, ...(action === 'older' ? { older: true } : {}) }),
+        } : {}),
+      })
+      applyArchiveStatus(key, result)
+      delete archiveStatusErrors[key]
+    } catch (error) {
+      if (lifetime.signal.aborted) return
+      archiveErrors[key] = error instanceof Error ? error.message : 'Could not update the header archive.'
+    } finally {
+      delete archiveActions[key]
+    }
+  }
+
+  function confirmArchiveAll(group: string) {
+    archiveAllGroup = group
+    archiveAllDialog?.showModal()
+  }
+
+  function startArchiveAll(event: SubmitEvent) {
+    event.preventDefault()
+    archiveAllDialog?.close()
+    void changeArchive(archiveAllGroup, 'all')
+  }
+
+  function formatArchiveElapsed(milliseconds: number) {
+    const seconds = Math.floor(milliseconds / 1000)
+    if (seconds < 60) return measurement.format(milliseconds / 1000) + ' s'
+    const minutes = Math.floor(seconds / 60)
+    return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  }
+
+  function formatArchiveEstimate(milliseconds: number) {
+    if (milliseconds < 60_000) return '<1 min'
+    const minutes = Math.ceil(milliseconds / 60_000)
+    if (minutes < 60) return `${articleCount.format(minutes)} min`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h ${minutes % 60}m`
+    return `${articleCount.format(Math.floor(hours / 24))}d ${hours % 24}h`
+  }
+
+  function formatSampleSize(bytes: number) {
+    const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB']
+    let unit = 0
+    while (bytes >= 1000 && unit < units.length - 1) {
+      bytes /= 1000
+      unit += 1
+    }
+    return `${measurement.format(bytes)} ${units[unit]}`
+  }
 </script>
 
-<div class="group-editor">
+{#snippet sampleControls(name: string, providerGroup: string, sample: Sample | undefined, positions: number)}
+  <p class="muted">Measure headers from the most recent article positions. The sample saves no headers.</p>
+  <div class="sample-controls">
+    <label>
+      Article positions
+      <select
+        value={positions}
+        disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+        onchange={(event) => { sampleSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+      >
+        {#each sampleSizes as size (size)}
+          <option value={size}>{articleCount.format(size)}</option>
+        {/each}
+      </select>
+    </label>
+    <button
+      type="button"
+      class="button-ghost"
+      aria-label={`Run sample for ${name}`}
+      disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+      onclick={() => { void sampleHeaders(name, positions) }}
+    >Run sample</button>
+  </div>
+  <div class:check-result={!!sample} aria-live="polite">
+    {#if sample?.state === 'sampling'}
+      <p class="muted">Sampling recent headers…</p>
+    {:else if sample?.state === 'failed'}
+      <p class="failed"><EnvironmentText text={sample.message} /></p>
+    {:else if sample?.state === 'ready'}
+      {@const { estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs } = sample.result}
+      {@const bytesPerRow = headerCount > 0 ? serializedBytes / headerCount : 0}
+      <dl>
+        <div><dt>Positions scanned</dt><dd>{articleCount.format(sampledPositions)}</dd></div>
+        <div><dt>Usable headers</dt><dd>{articleCount.format(headerCount)}</dd></div>
+        <div><dt>Sample size</dt><dd>{formatSampleSize(serializedBytes)}</dd></div>
+        {#if headerCount > 0}
+          <div><dt>Average per header</dt><dd>{measurement.format(bytesPerRow)} B</dd></div>
+          {#if estimatedArticles > 0}
+            <div><dt>Estimated group size</dt><dd>≈ {formatSampleSize(bytesPerRow * estimatedArticles)}</dd></div>
+          {/if}
+        {/if}
+        <div><dt>Elapsed time</dt><dd>{durationMs < 1000 ? `${articleCount.format(durationMs)} ms` : `${measurement.format(durationMs / 1000)} s`}</dd></div>
+      </dl>
+      {#if headerCount === 0}
+        <p class="muted">The sample contained no usable headers.</p>
+      {:else}
+        <p class="muted">Sizes use uncompressed JSONL and exclude search indexes.</p>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
+<div class="group-editor" class:archive-workspace={!editable}>
   {#if editable}
     <div class="entry">
       <input
@@ -109,12 +365,22 @@
   {#if rows.length}
     <p class="provider-note muted">
       {#if providerProblem}{providerProblem}
-      {:else if provider}Check coverage on <strong>{provider.name}</strong>.
+      {:else if provider}
+        {#if workspace}Provider <strong>{provider.name}</strong>
+        {:else}Check coverage or sample headers on <strong>{provider.name}</strong>.{/if}
       {/if}
     </p>
     <ol class="group-list" role="list" aria-label="Direct search groups">
       {#each rows as { name, key }, index (key)}
-        {@const check = provider && checks[checkKey(provider.name, name)]}
+        {@const providerGroup = checkKey(provider?.name ?? '', name)}
+        {@const check = checks[providerGroup]}
+        {@const sample = samples[providerGroup]}
+        {@const positions = sampleSizesByGroup[providerGroup] ?? sampleSizes[0]}
+        {@const archive = archives[providerGroup]}
+        {@const archivePositions = archiveSizesByGroup[providerGroup] ?? archiveSizes[0]}
+        {@const archiveAction = archiveActions[providerGroup]}
+        {@const archiveDataset = archiveDatasets.find((dataset) => dataset.group === name)}
+        {@const canContinueOlder = !!archiveDataset?.chunkCount}
         <li>
           <div class="group-row">
             <div class="group-name">
@@ -138,12 +404,111 @@
               >{check?.state === 'checking' ? 'Checking…' : 'Check coverage'}</button>
             </div>
           </div>
+          {#if archiveAvailable}
+            <section class="archive-run" aria-label={`Header archive for ${name}`}>
+              <div class="archive-toolbar">
+                <strong>Archive headers</strong>
+                {#if archive?.state === 'running'}
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Cancel archive for ${name}`}
+                    disabled={!!archiveAction}
+                    onclick={() => { void changeArchive(name, 'cancel') }}
+                  >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
+                {/if}
+              </div>
+              {#if archive?.state !== 'running'}
+                <div class="sample-controls">
+                  <label>
+                    Article positions per run
+                    <select
+                      value={archivePositions}
+                      disabled={!provider || !!providerProblem || !!archiveAction}
+                      onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+                    >
+                      {#each archiveSizes as size (size)}
+                        <option value={size}>{articleCount.format(size)}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    class="button-action"
+                    aria-label={`Archive recent for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
+                  >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Continue older for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder}
+                    onclick={() => { void changeArchive(name, 'older', archivePositions) }}
+                  >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Archive all for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    onclick={() => confirmArchiveAll(name)}
+                  >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
+                </div>
+              {/if}
+              {#if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
+                <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
+              {/if}
+              <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
+                {#if archiveErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
+                {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
+                {#if archive && archive.state !== 'idle'}
+                  {@const fetchElapsed = archive.fetchElapsedMs ?? 0}
+                  {@const hasRate = fetchElapsed >= 1_000 && archive.scannedPositions > 0}
+                  {@const remaining = archive.targetPositions - archive.scannedPositions - archive.reusedPositions}
+                  {#if archive.state === 'running'}
+                    <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
+                  {:else if archive.state === 'complete'}
+                    {#if archive.targetPositions > 0}
+                      <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                    {:else if !archive.note}
+                      <p>{archive.scheduled ? 'No new positions to archive.' : 'No article positions to archive.'}</p>
+                    {/if}
+                  {:else if archive.state === 'cancelled'}
+                    <p>Archive run cancelled. Completed batches remain available.</p>
+                  {:else}
+                    <p class="failed">{archive.error ?? 'The archive run failed.'}</p>
+                  {/if}
+                  {#if archive.note}<p>{archive.note}</p>{/if}
+                  {#if archive.targetPositions > 0}
+                    {@const processed = archive.scannedPositions + archive.reusedPositions}
+                    <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>
+                    {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
+                    <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed ({processed > 0 && !share ? '<0.01%' : runPercentage.format(share)})</p>
+                  {/if}
+                  <dl class="archive-totals">
+                    <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
+                    <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
+                    <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
+                    <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
+                    {#if hasRate}
+                      <div><dt>Headers/min</dt><dd>{articleCount.format(Math.round(archive.fetchedHeaders * 60_000 / fetchElapsed))}</dd></div>
+                      {#if archive.state === 'running' && remaining > 0}
+                        <div><dt>Estimated time left</dt><dd>{formatArchiveEstimate(remaining * fetchElapsed / archive.scannedPositions)}</dd></div>
+                      {/if}
+                    {/if}
+                  </dl>
+                {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
+                  <p class="muted">Checking archive status…</p>
+                {/if}
+              </div>
+            </section>
+          {/if}
           {#if check}
             <div class="check-result" aria-live="polite">
               {#if check.state === 'checking'}
                 <p class="muted">Checking article coverage…</p>
               {:else if check.state === 'failed'}
-                <p class="failed">{check.message}</p>
+                <p class="failed"><EnvironmentText text={check.message} /></p>
               {:else}
                 {@const { estimatedArticles, oldestObservedAt, newestObservedAt, sampleIncomplete } = check.coverage}
                 <dl>
@@ -165,6 +530,39 @@
               {/if}
             </div>
           {/if}
+          {#if archiveAvailable && provider && !providerProblem}
+            <ArchiveCoverage
+              coverage={check?.state === 'ready' ? check.coverage : undefined}
+              savedRanges={archiveDataset?.savedRanges ?? []}
+              checking={!check || check.state === 'checking'}
+            />
+          {/if}
+          {#if workspace && archiveAvailable && provider && !providerProblem && canContinueOlder}
+            <ArchiveTimeline
+              provider={provider.name}
+              group={name}
+              oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
+              newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
+              refreshToken={timelineRefreshes[providerGroup]}
+            />
+          {/if}
+          {#if workspace}
+            <details class="header-sample archive-tools">
+              <summary aria-label={`Archive tools for ${name}`}>Archive tools</summary>
+              <div class="sample-section">
+                <strong>Sample headers</strong>
+                {@render sampleControls(name, providerGroup, sample, positions)}
+              </div>
+              {#if indexAvailable && provider}
+                <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
+              {/if}
+            </details>
+          {:else}
+            <details class="header-sample">
+              <summary aria-label={`Sample headers for ${name}`}>Sample headers</summary>
+              {@render sampleControls(name, providerGroup, sample, positions)}
+            </details>
+          {/if}
         </li>
       {/each}
     </ol>
@@ -173,7 +571,35 @@
   {/if}
 </div>
 
+{#if archiveAvailable}
+  <dialog
+    class="archive-all-dialog"
+    bind:this={archiveAllDialog}
+    aria-labelledby={`${id}-archive-all-heading`}
+    aria-describedby={`${id}-archive-all-description`}
+  >
+    <h2 id={`${id}-archive-all-heading`}>Archive all retained headers</h2>
+    <p id={`${id}-archive-all-description`}>Archive headers from the oldest available position to the newest for <strong>{archiveAllGroup}</strong>. This can take hours and use significant storage. You can cancel and rerun to reuse saved batches.</p>
+    <form class="archive-all-actions" onsubmit={startArchiveAll}>
+      <button type="button" class="button-ghost" onclick={() => archiveAllDialog?.close()}>Cancel</button>
+      <button type="submit">Start full archive</button>
+    </form>
+  </dialog>
+{/if}
+
 <style>
+  .archive-all-dialog {
+    inline-size: min(28rem, calc(100% - 2rem));
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    color: var(--bone);
+    box-shadow: 0 12px 32px var(--drawer-shadow);
+    overflow-wrap: anywhere;
+  }
+  .archive-all-dialog::backdrop { background: var(--overlay); }
+  .archive-all-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
   .group-editor { min-inline-size: 0; }
   .entry { display: flex; flex-wrap: wrap; gap: .5rem; }
   .entry input { flex: 1 1 9rem; min-inline-size: 0; }
@@ -181,6 +607,12 @@
   .group-list { list-style: none; display: grid; gap: .375rem; padding: 0; margin: 0; }
   .group-list li { min-inline-size: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .group-row { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .75rem; justify-content: space-between; }
+  .archive-workspace .group-list > li { background: light-dark(#fcfbff, var(--surface-subtle)); }
+  .archive-workspace .group-row {
+    padding: .375rem .5rem;
+    border-radius: .375rem;
+    background: light-dark(var(--surface-subtle), transparent);
+  }
   .group-name, .group-actions { display: flex; align-items: center; gap: .375rem; }
   .group-name { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--t-small); }
   .group-position { flex: none; color: var(--lichen); padding-inline-end: .25rem; font-variant-numeric: tabular-nums; }
@@ -194,6 +626,19 @@
   .check-result dl + p { margin-block-start: .25rem; }
   .check-result dt { color: var(--lichen); }
   .check-result dd { margin: 0; font-weight: 600; }
+  .header-sample { margin-block-start: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); font-size: var(--t-small); }
+  .header-sample summary { inline-size: fit-content; cursor: pointer; font-weight: 600; }
+  .archive-run { margin-block-start: .75rem; padding: .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); font-size: var(--t-small); }
+  .archive-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .375rem; }
+  .archive-toolbar button { font-size: inherit; }
+  .archive-run > p, .header-sample > p, .sample-section > p { margin: .375rem 0; }
+  .archive-run .sample-controls { padding-block: .25rem; }
+  .archive-tools .sample-section { margin-block-start: .625rem; }
+  .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
+  .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
+  .sample-controls button { font-size: inherit; }
+  .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--lichen); }
+  .check-result .archive-totals { margin-block-start: .375rem; }
   .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }
 </style>

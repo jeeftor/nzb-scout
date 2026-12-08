@@ -279,6 +279,166 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Measure a recent sample of headers on a configured NNTP provider */
+        post: operations["sampleGroupHeaders"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/header-archive/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Report archive activity and progress when a target is known */
+        get: operations["headerArchiveActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/header-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read mount health, disk space and saved range counts */
+        get: operations["headerArchiveInventory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/index": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Get local index and import status */
+        get: operations["groupArchiveIndexStatus"];
+        put?: never;
+        /** Import saved archive chunks into the local index */
+        post: operations["startArchiveIndexImport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/index/rebuild": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Rebuild a legacy local index from all saved archive chunks */
+        post: operations["rebuildArchiveIndex"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/index/search": {
+        parameters: {
+            query: {
+                group: string;
+                q: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Preview literal subject matches from the index */
+        get: operations["searchGroupArchiveIndex"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/archive/dates": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Read the UTC dates from saved chunks for this group */
+        get: operations["groupArchiveTimeline"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/providers/{name}/groups/archive": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        /** Read the archive pilot status */
+        get: operations["groupArchiveStatus"];
+        put?: never;
+        /** Archive a selected window or the entire retained range */
+        post: operations["startGroupArchive"];
+        /** Request cancellation of the active archive pilot */
+        delete: operations["cancelGroupArchive"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -350,6 +510,25 @@ export interface paths {
         put?: never;
         /** Queue the result in SABnzbd */
         post: operations["sendResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/results/{id}/board-category": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save a live SABnzbd category for the result's saved abook.link board */
+        post: operations["rememberBoardCategory"];
         delete?: never;
         options?: never;
         head?: never;
@@ -496,25 +675,37 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @description A canonical abook.link discussion or post URL. The server never fetches it. */
+        SourceURL: string;
+        /** @description Originating abook.link forum board slug. Requires a source URL. */
+        SourceBoard: string;
         QueryInput: {
             header: string;
             title?: string;
             /** @description Optional archive password. */
             password?: string;
-            /** @description Explicit groups override the configured defaults for Direct search. */
+            sourceUrl?: components["schemas"]["SourceURL"];
+            sourceBoard?: components["schemas"]["SourceBoard"];
+            /** @description Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch. */
             groups?: string[];
             /** @description A post date is required for Direct search. */
             date?: string;
             engines?: string[];
             firstHit?: boolean;
+            /** @description Limit supported engines to explicit groups or configured defaults. */
+            limitGroups?: boolean;
         };
         Query: {
+            sourceUrl?: components["schemas"]["SourceURL"];
+            sourceBoard?: components["schemas"]["SourceBoard"];
             header: string;
             title: string;
             groups?: string[];
             date?: string;
             engines?: string[];
             firstHit: boolean;
+            /** @description Limit supported engines to explicit groups or configured defaults. */
+            limitGroups?: boolean;
         };
         Result: {
             id: string;
@@ -575,6 +766,16 @@ export interface components {
         Capabilities: {
             sabConfigured: boolean;
             checksAvailable: boolean;
+            /** @description Default category configured in nzb-scout. */
+            sabDefaultCategory?: string;
+            /** @description Category names allowed as explicit choices in the Send drawer. Empty means all live choices. */
+            sabVisibleCategories?: string[];
+            /** @description Active board-slug=category mappings used to preselect a Send drawer category. */
+            sabAbookCategoryMappings?: string[];
+            /** @description The drawer can save a category mapping for a known board. */
+            sabCanRememberBoard?: boolean;
+            /** @description Groups with committed articles in the local index for the active Direct search provider. */
+            directArchiveGroups?: string[];
         };
         EngineInfo: {
             name: string;
@@ -598,12 +799,18 @@ export interface components {
             code?: string;
             /** @description Upstream HTTP status when available. */
             httpStatus?: number;
+            /** @description Detected NNTP overview method (over, xhdr, or xover) when a group probe ran. */
+            overview?: string;
+            /** @description Safe reason an overview probe could not run. */
+            overviewError?: string;
         };
         ProviderInfo: {
             name: string;
             host: string;
             connections: number;
             disabledReason?: string;
+            /** @description Detected NNTP overview method once known. */
+            overview?: string;
         };
         GroupCoverage: {
             /** Format: int64 */
@@ -615,6 +822,118 @@ export interface components {
             /** Format: date-time */
             newestObservedAt?: string;
             sampleIncomplete?: boolean;
+        };
+        HeaderArchiveInventory: {
+            /** @enum {string} */
+            state: "disabled" | "unavailable" | "ready";
+            /** Format: int64 */
+            availableBytes?: number;
+            /** Format: int64 */
+            totalBytes?: number;
+            datasets: {
+                provider: string;
+                group: string;
+                chunkCount: number;
+                coveredPositions: number;
+                /** Format: int64 */
+                storedBytes: number;
+                /** @description Sorted nonadjacent inclusive ranges covered by completed batch filenames. */
+                savedRanges: {
+                    first: string;
+                    last: string;
+                }[];
+            }[];
+        };
+        GroupIndexStatus: {
+            /** @enum {string} */
+            state: "idle" | "running" | "complete" | "failed";
+            /** Format: int64 */
+            indexedHeaders: number;
+            /** Format: int64 */
+            indexedBatches: number;
+            /** Format: int64 */
+            databaseBytes: number;
+            /** Format: int64 */
+            walBytes: number;
+            /** Format: int64 */
+            elapsedMs: number;
+            error?: string;
+            /** @description Automatic imports paused after a failure. Successful manual import resumes them. */
+            automaticPaused?: boolean;
+            /**
+             * @description Version of the active local index.
+             * @enum {integer}
+             */
+            formatVersion?: 1 | 2;
+            /** @enum {string} */
+            operation?: "rebuild";
+            /** Format: int64 */
+            rebuildBatches?: number;
+            /** Format: int64 */
+            rebuildTotalBatches?: number;
+        };
+        GroupIndexMatches: {
+            hasMore: boolean;
+            /** Format: int64 */
+            durationMs: number;
+            matches: {
+                number: string;
+                subject: string;
+                /** Format: date-time */
+                postedAt: string;
+                poster: string;
+            }[];
+        };
+        GroupArchiveTimeline: {
+            /** Format: date-time */
+            earliestObservedAt?: string;
+            /** Format: date-time */
+            newestObservedAt?: string;
+            indexedChunks: number;
+            totalChunks: number;
+            months: {
+                month: string;
+                /** Format: int64 */
+                headerCount: number;
+            }[];
+        };
+        GroupArchiveStatus: {
+            /** @enum {string} */
+            state: "idle" | "running" | "complete" | "cancelled" | "failed";
+            /** Format: int64 */
+            elapsedMs: number;
+            /** @description This run is a scheduled catch-up. */
+            scheduled?: boolean;
+            /** @description User-facing information about the range or skipped work. */
+            note?: string;
+            scannedPositions: number;
+            targetPositions: number;
+            fetchedHeaders: number;
+            reusedPositions: number;
+            /** @description The archive is verifying existing batches before fetching uncovered positions. */
+            checkingSaved?: boolean;
+            /**
+             * Format: int64
+             * @description Time through the latest new batch, excluding initial planning and reuse verification.
+             */
+            fetchElapsedMs?: number;
+            /** Format: int64 */
+            storedBytes: number;
+            error?: string;
+        };
+        GroupHeaderSample: {
+            /** Format: int64 */
+            estimatedArticles: number;
+            sampledPositions: number;
+            headerCount: number;
+            /**
+             * Format: int64
+             * @description Size of usable rows encoded as uncompressed JSON Lines.
+             */
+            serializedBytes: number;
+            /** Format: int64 */
+            durationMs: number;
+            overview?: string;
         };
         SABServerInfo: {
             name: string;
@@ -740,6 +1059,24 @@ export interface components {
                 "application/json": components["schemas"]["ErrorReply"];
             };
         };
+        /** @description Status of the bounded header archive pilot. */
+        GroupArchiveStatus: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["GroupArchiveStatus"];
+            };
+        };
+        /** @description An archive pilot run is already active. */
+        ArchiveConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Problem"];
+            };
+        };
         /** @description Invalid request body or parameters. */
         InvalidRequest: {
             headers: {
@@ -838,6 +1175,10 @@ export interface operations {
                 /** @description Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP. */
                 engines?: string[];
                 first_hit?: boolean;
+                source_url?: components["schemas"]["SourceURL"];
+                source_board?: components["schemas"]["SourceBoard"];
+                /** @description Limit supported engines to explicit groups or configured defaults. */
+                limit_groups?: 0 | 1;
                 send?: 0 | 1;
                 /** @description SABnzbd category override. */
                 cat?: string;
@@ -1333,7 +1674,14 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Newsgroup used to probe overview command support. */
+                    group?: string;
+                };
+            };
+        };
         responses: {
             /** @description Outcome and latency of the test. */
             200: {
@@ -1382,6 +1730,325 @@ export interface operations {
             502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
+        };
+    };
+    sampleGroupHeaders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    group: string;
+                    positions: number;
+                };
+            };
+        };
+        responses: {
+            /** @description Size measurements for the recent sample. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupHeaderSample"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            502: components["responses"]["UpstreamError"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    headerArchiveActivity: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description In-memory archive activity for the main navigation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        enabled: boolean;
+                        running: boolean;
+                        /** @description Present during an active run with a known target. */
+                        progress?: {
+                            /** Format: int64 */
+                            processedPositions: number;
+                            /** Format: int64 */
+                            targetPositions: number;
+                        };
+                    };
+                };
+            };
+        };
+    };
+    headerArchiveInventory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Inventory of completed header archive chunks. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HeaderArchiveInventory"];
+                };
+            };
+        };
+    };
+    groupArchiveIndexStatus: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current local SQLite index and import status. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startArchiveIndexImport: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Import started. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description An index job is already active. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    rebuildArchiveIndex: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Rebuild started. The original index remains active during the rebuild. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexStatus"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description An index job is already active. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Problem"];
+                };
+            };
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    searchGroupArchiveIndex: {
+        parameters: {
+            query: {
+                group: string;
+                q: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description At most 50 individual matching article rows. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupIndexMatches"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    groupArchiveTimeline: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Saved-date timeline and scan progress. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupArchiveTimeline"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    groupArchiveStatus: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    startGroupArchive: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    positions: number;
+                    /** @description Continue below the newest continuous saved range. Defaults to archiving recent positions. */
+                    older?: boolean;
+                    /** @enum {boolean} */
+                    all?: false;
+                } | {
+                    /**
+                     * @description Archive the full retained range from the oldest position to the newest at start.
+                     * @enum {boolean}
+                     */
+                    all: true;
+                    /** @enum {boolean} */
+                    older?: false;
+                };
+            };
+        };
+        responses: {
+            202: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ArchiveConflict"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    cancelGroupArchive: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
         };
     };
     getResult: {
@@ -1557,6 +2224,40 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            413: components["responses"]["BodyTooLarge"];
+            502: components["responses"]["UpstreamError"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    rememberBoardCategory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    category: string;
+                };
+            };
+        };
+        responses: {
+            /** @description The mapping was saved and applies immediately. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
             413: components["responses"]["BodyTooLarge"];
             502: components["responses"]["UpstreamError"];
             503: components["responses"]["Unavailable"];

@@ -44,6 +44,16 @@ paths:
         - name: first_hit
           in: query
           schema: {type: boolean}
+        - name: source_url
+          in: query
+          schema: {$ref: '#/components/schemas/SourceURL'}
+        - name: source_board
+          in: query
+          schema: {$ref: '#/components/schemas/SourceBoard'}
+        - name: limit_groups
+          in: query
+          description: Limit supported engines to explicit groups or configured defaults.
+          schema: {type: integer, enum: [0, 1], default: 0}
         - name: send
           in: query
           schema: {type: integer, enum: [0, 1], default: 0}
@@ -418,6 +428,15 @@ paths:
           in: path
           required: true
           schema: {type: string}
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                group: {type: string, description: Newsgroup used to probe overview command support.}
       responses:
         '200':
           description: Outcome and latency of the test.
@@ -459,6 +478,214 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers/{name}/groups/sample:
+    post:
+      operationId: sampleGroupHeaders
+      summary: Measure a recent sample of headers on a configured NNTP provider
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [group, positions]
+              properties:
+                group: {type: string, minLength: 1, maxLength: 255}
+                positions: {type: integer, minimum: 1, maximum: 10000}
+      responses:
+        '200':
+          description: Size measurements for the recent sample.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupHeaderSample'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/header-archive/activity:
+    get:
+      operationId: headerArchiveActivity
+      summary: Report archive activity and progress when a target is known
+      responses:
+        '200':
+          description: In-memory archive activity for the main navigation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, running]
+                properties:
+                  enabled: {type: boolean}
+                  running: {type: boolean}
+                  progress:
+                    type: object
+                    description: Present during an active run with a known target.
+                    required: [processedPositions, targetPositions]
+                    properties:
+                      processedPositions: {type: integer, format: int64, minimum: 0}
+                      targetPositions: {type: integer, format: int64, minimum: 1}
+  /api/v1/header-archive:
+    get:
+      operationId: headerArchiveInventory
+      summary: Read mount health, disk space and saved range counts
+      responses:
+        '200':
+          description: Inventory of completed header archive chunks.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/HeaderArchiveInventory'}
+  /api/v1/providers/{name}/groups/index:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveIndexStatus
+      summary: Get local index and import status
+      responses:
+        '200':
+          description: Current local SQLite index and import status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: startArchiveIndexImport
+      summary: Import saved archive chunks into the local index
+      responses:
+        '202':
+          description: Import started.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409':
+          description: An index job is already active.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/providers/{name}/groups/index/rebuild:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    post:
+      operationId: rebuildArchiveIndex
+      summary: Rebuild a legacy local index from all saved archive chunks
+      responses:
+        '202':
+          description: Rebuild started. The original index remains active during the rebuild.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409':
+          description: An index job is already active.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/providers/{name}/groups/index/search:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+      - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 512}}
+    get:
+      operationId: searchGroupArchiveIndex
+      summary: Preview literal subject matches from the index
+      responses:
+        '200':
+          description: At most 50 individual matching article rows.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexMatches'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/providers/{name}/groups/archive/dates:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveTimeline
+      summary: Read the UTC dates from saved chunks for this group
+      responses:
+        '200':
+          description: Saved-date timeline and scan progress.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupArchiveTimeline'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/providers/{name}/groups/archive:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveStatus
+      summary: Read the archive pilot status
+      responses:
+        '200': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: startGroupArchive
+      summary: Archive a selected window or the entire retained range
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [positions]
+                  properties:
+                    positions: {type: integer, minimum: 1, maximum: 1000000}
+                    older:
+                      type: boolean
+                      description: Continue below the newest continuous saved range. Defaults to archiving recent positions.
+                    all: {type: boolean, enum: [false]}
+                - type: object
+                  additionalProperties: false
+                  required: [all]
+                  properties:
+                    all:
+                      type: boolean
+                      enum: [true]
+                      description: Archive the full retained range from the oldest position to the newest at start.
+                    older: {type: boolean, enum: [false]}
+      responses:
+        '202': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/ArchiveConflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    delete:
+      operationId: cancelGroupArchive
+      summary: Request cancellation of the active archive pilot
+      responses:
+        '200': {$ref: '#/components/responses/GroupArchiveStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -583,6 +810,32 @@ paths:
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '404': {$ref: '#/components/responses/NotFound'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/results/{id}/board-category:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: rememberBoardCategory
+      summary: Save a live SABnzbd category for the result's saved abook.link board
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [category]
+              properties:
+                category: {type: string, minLength: 1, maxLength: 128}
+      responses:
+        '204': {description: The mapping was saved and applies immediately.}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
@@ -725,6 +978,16 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
+    GroupArchiveStatus:
+      description: Status of the bounded header archive pilot.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/GroupArchiveStatus'}
+    ArchiveConflict:
+      description: An archive pilot run is already active.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Problem'}
     InvalidRequest:
       description: Invalid request body or parameters.
       content:
@@ -766,6 +1029,15 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
   schemas:
+    SourceURL:
+      type: string
+      pattern: '^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$'
+      description: A canonical abook.link discussion or post URL. The server never fetches it.
+    SourceBoard:
+      type: string
+      maxLength: 128
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      description: Originating abook.link forum board slug. Requires a source URL.
     QueryInput:
       type: object
       additionalProperties: false
@@ -774,21 +1046,27 @@ components:
         header: {type: string, minLength: 1}
         title: {type: string}
         password: {type: string, description: Optional archive password.}
-        groups: {type: array, items: {type: string}, description: Explicit groups override the configured defaults for Direct search.}
+        sourceUrl: {$ref: '#/components/schemas/SourceURL'}
+        sourceBoard: {$ref: '#/components/schemas/SourceBoard'}
+        groups: {type: array, items: {type: string}, description: Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch.}
         date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Query:
       type: object
       additionalProperties: false
       required: [header, title, firstHit]
       properties:
+        sourceUrl: {$ref: '#/components/schemas/SourceURL'}
+        sourceBoard: {$ref: '#/components/schemas/SourceBoard'}
         header: {type: string}
         title: {type: string}
         groups: {type: array, items: {type: string}}
         date: {type: string}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Result:
       type: object
       additionalProperties: false
@@ -861,6 +1139,20 @@ components:
       properties:
         sabConfigured: {type: boolean}
         checksAvailable: {type: boolean}
+        sabDefaultCategory: {type: string, description: Default category configured in nzb-scout.}
+        sabVisibleCategories:
+          type: array
+          description: Category names allowed as explicit choices in the Send drawer. Empty means all live choices.
+          items: {type: string}
+        sabAbookCategoryMappings:
+          type: array
+          description: Active board-slug=category mappings used to preselect a Send drawer category.
+          items: {type: string}
+        sabCanRememberBoard: {type: boolean, description: The drawer can save a category mapping for a known board.}
+        directArchiveGroups:
+          type: array
+          description: Groups with committed articles in the local index for the active Direct search provider.
+          items: {type: string}
     EngineInfo:
       type: object
       required: [name, enabled, order]
@@ -882,6 +1174,8 @@ components:
         error: {type: string}
         code: {type: string, description: Safe diagnostic failure code.}
         httpStatus: {type: integer, description: Upstream HTTP status when available.}
+        overview: {type: string, description: 'Detected NNTP overview method (over, xhdr, or xover) when a group probe ran.'}
+        overviewError: {type: string, description: Safe reason an overview probe could not run.}
     ProviderInfo:
       type: object
       additionalProperties: false
@@ -891,6 +1185,7 @@ components:
         host: {type: string}
         connections: {type: integer}
         disabledReason: {type: string}
+        overview: {type: string, description: Detected NNTP overview method once known.}
     GroupCoverage:
       type: object
       additionalProperties: false
@@ -902,6 +1197,109 @@ components:
         oldestObservedAt: {type: string, format: date-time}
         newestObservedAt: {type: string, format: date-time}
         sampleIncomplete: {type: boolean}
+    HeaderArchiveInventory:
+      type: object
+      required: [state, datasets]
+      properties:
+        state: {type: string, enum: [disabled, unavailable, ready]}
+        availableBytes: {type: integer, format: int64, minimum: 0}
+        totalBytes: {type: integer, format: int64, minimum: 0}
+        datasets:
+          type: array
+          items:
+            type: object
+            required: [provider, group, chunkCount, coveredPositions, storedBytes, savedRanges]
+            properties:
+              provider: {type: string}
+              group: {type: string}
+              chunkCount: {type: integer, minimum: 0}
+              coveredPositions: {type: integer, minimum: 0}
+              storedBytes: {type: integer, format: int64, minimum: 0}
+              savedRanges:
+                type: array
+                description: Sorted nonadjacent inclusive ranges covered by completed batch filenames.
+                items:
+                  type: object
+                  required: [first, last]
+                  properties:
+                    first: {type: string, pattern: '^[1-9][0-9]*$'}
+                    last: {type: string, pattern: '^[1-9][0-9]*$'}
+    GroupIndexStatus:
+      type: object
+      required: [state, indexedHeaders, indexedBatches, databaseBytes, walBytes, elapsedMs]
+      properties:
+        state: {type: string, enum: [idle, running, complete, failed]}
+        indexedHeaders: {type: integer, format: int64, minimum: 0}
+        indexedBatches: {type: integer, format: int64, minimum: 0}
+        databaseBytes: {type: integer, format: int64, minimum: 0}
+        walBytes: {type: integer, format: int64, minimum: 0}
+        elapsedMs: {type: integer, format: int64, minimum: 0}
+        error: {type: string}
+        automaticPaused: {type: boolean, description: Automatic imports paused after a failure. Successful manual import resumes them.}
+        formatVersion: {type: integer, enum: [1, 2], description: Version of the active local index.}
+        operation: {type: string, enum: [rebuild]}
+        rebuildBatches: {type: integer, format: int64, minimum: 0}
+        rebuildTotalBatches: {type: integer, format: int64, minimum: 0}
+    GroupIndexMatches:
+      type: object
+      required: [matches, hasMore, durationMs]
+      properties:
+        hasMore: {type: boolean}
+        durationMs: {type: integer, format: int64, minimum: 0}
+        matches:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [number, subject, postedAt, poster]
+            properties:
+              number: {type: string, pattern: '^[0-9]+$'}
+              subject: {type: string}
+              postedAt: {type: string, format: date-time}
+              poster: {type: string}
+    GroupArchiveTimeline:
+      type: object
+      required: [months, indexedChunks, totalChunks]
+      properties:
+        earliestObservedAt: {type: string, format: date-time}
+        newestObservedAt: {type: string, format: date-time}
+        indexedChunks: {type: integer, minimum: 0}
+        totalChunks: {type: integer, minimum: 0}
+        months:
+          type: array
+          items:
+            type: object
+            required: [month, headerCount]
+            properties:
+              month: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
+              headerCount: {type: integer, format: int64, minimum: 0}
+    GroupArchiveStatus:
+      type: object
+      required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes, elapsedMs]
+      properties:
+        state: {type: string, enum: [idle, running, complete, cancelled, failed]}
+        elapsedMs: {type: integer, format: int64, minimum: 0}
+        scheduled: {type: boolean, description: This run is a scheduled catch-up.}
+        note: {type: string, description: User-facing information about the range or skipped work.}
+        scannedPositions: {type: integer, minimum: 0}
+        targetPositions: {type: integer, minimum: 0}
+        fetchedHeaders: {type: integer, minimum: 0}
+        reusedPositions: {type: integer, minimum: 0}
+        checkingSaved: {type: boolean, description: The archive is verifying existing batches before fetching uncovered positions.}
+        fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
+        storedBytes: {type: integer, format: int64, minimum: 0}
+        error: {type: string}
+    GroupHeaderSample:
+      type: object
+      additionalProperties: false
+      required: [estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs]
+      properties:
+        estimatedArticles: {type: integer, format: int64, minimum: 0}
+        sampledPositions: {type: integer, minimum: 0, maximum: 10000}
+        headerCount: {type: integer, minimum: 0, maximum: 10000}
+        serializedBytes: {type: integer, format: int64, minimum: 0, description: Size of usable rows encoded as uncompressed JSON Lines.}
+        durationMs: {type: integer, format: int64, minimum: 0}
+        overview: {type: string}
     SABServerInfo:
       type: object
       additionalProperties: false

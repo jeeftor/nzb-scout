@@ -40,6 +40,7 @@ test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}} {{.Config.User}}
 test "$(get /healthz)" = 'ok'
 get /readyz | jq -e '.status == "ready"' >/dev/null
 get /api/v1/capabilities | jq -e '.sabConfigured == false and .checksAvailable == false' >/dev/null
+get /api/v1/engines | jq -e 'map(select(.enabled) | .name) | sort == ["binsearch", "nzbindex"]' >/dev/null
 docker cp "$container:/config/config.yaml" "$fixture/config.yaml"
 docker cp "$container:/data/nzb-scout.db" "$fixture/nzb-scout.db"
 test -s "$fixture/config.yaml"

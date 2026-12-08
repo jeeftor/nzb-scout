@@ -3,13 +3,13 @@
 ## Query-string entry points
 These are first-class features: links built by hand, by bookmarklets or by scripts must keep working across versions.
 
-Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=1` with an optional title and NZB password. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
+Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=1` with an optional title and NZB password, and include `source_url` for the originating discussion or post. When known, `source_board` identifies the assigned board. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
 
 | URL | Behaviour |
 |---|---|
-| `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
+| `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&limit_groups=1&source_url=…&source_board=…&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
 | `GET /nzblnk?link=nzblnk://…` (or raw `t,h,p,g,d` params) | Same as `/search`, filled in from an NZBLNK. Intended as the browser's `nzblnk` protocol handler (`navigator.registerProtocolHandler` requires the `web+` prefix, so the UI registers `web+nzblnk` and documents that limitation). |
-| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&first_hit=true&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
+| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&first_hit=true&limit_groups=1&source_url=…&source_board=…&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
 
 Example from a trusted LAN:
 
@@ -22,9 +22,15 @@ curl --get 'http://nzb.example.net:8080/api/v1/search' \
 
 The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
+Set `limit_groups=1` on a search URL or `limitGroups: true` in a JSON job request to require the selected newsgroups. Use the explicit groups when supplied and configured groups otherwise. A strict search with neither returns `400 invalid_query`. Disabling the option keeps existing engine behavior, including how NZBIndex uses explicit groups. The existing NZBLNK format still carries its group list independently.
+
+Set `source_url` on a search URL or `sourceUrl` in a JSON query to save an abook.link permalink with the job. Supply `https://abook.link/d/<discussion-id>` or `https://abook.link/d/<discussion-id>/<post-number>` using positive decimal identifiers. Invalid URLs return `400 invalid_query`. This metadata is included in job and History responses. The server makes no request to the forum.
+
+With that permalink, use `source_board` on a search URL or `sourceBoard` in a JSON query to save the originating forum board slug. Use up to 128 lower-case ASCII letters and digits with single hyphens between words. The userscript uses the current discussion's assigned board when it can identify one. If both a parent and child board are assigned, use the child. The API returns the field with the query. History constructs the forum link at `https://abook.link/t/<slug>`.
+
 Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
 
-By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a post date and uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
+By default the search tries public indexers, then Easynews, then Direct search, stopping at the first hit. Direct search uses the local header index without a date and scans live NNTP with a date. It uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
 
@@ -58,9 +64,10 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/results/{id}/check` | `{ full?, providers? }` | `202 { checkId }` |
 | GET | `/results/{id}/check` | | `CheckReport` (latest) |
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
+| POST | `/results/{id}/board-category` | `{ category }` | `204` after saving the selected live, visible category for the result’s saved abook.link board. Does not send the result. |
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/health` | | `{ status, message? }` with status `not_configured`, `available` or `unavailable`. Verifies access with the configured key. |
-| GET | `/capabilities` | | `{ sabConfigured, checksAvailable }` from active configuration, without contacting external services. |
+| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories?, sabAbookCategoryMappings?, sabCanRememberBoard?, directArchiveGroups? }` from active configuration and the local index, without contacting external services. |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |
@@ -72,9 +79,10 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
-| GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
-| POST | `/providers/{name}/test` | | `{ ok, latencyMs, error? }` |
+| GET | `/providers` | | `[{ name, host, connections, overview? }]` (secrets never included; `overview` is the detected method once known) |
+| POST | `/providers/{name}/test` | optional `{ group }` | `{ ok, latencyMs, error?, overview?, overviewError? }`. With a group, also probes overview support and reports the detected method. |
 | POST | `/providers/{name}/groups/coverage` | `{ group }` | Provider-estimated article count, first and last article positions as decimal strings when available, optional oldest and newest observed dates, and `sampleIncomplete: true` if date sampling failed after GROUP succeeded. |
+| POST | `/providers/{name}/groups/sample` | `{ group, positions }` | Measure the newest 1–10,000 article positions. Return the group estimate, sampled positions, usable header count, uncompressed JSON Lines bytes, duration and optional overview method. |
 | GET | `/openapi.json` | | the spec |
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
@@ -107,6 +115,7 @@ event: check     data: { checkId, resultId, provider, checked, present, total, d
 event: sent      data: SendRecord
 event: done      data: { status }
 ```
+- For a live Direct search, `progress` counts visited article positions. For archive Direct search, `total` is the indexed header count in scope and `scanned` is zero. The latest progress for an active engine follows the snapshot for late or reconnecting clients.
 - A keepalive comment is sent every 15 s.
 - The stream stays open after `done`, so later check and send events still arrive. The client closes it.
 - `results` replaces the result list after exact deduplication. On reconnect, the client gets a fresh snapshot. A slow client can reconnect if it falls behind the event buffer.

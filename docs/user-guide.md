@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.4/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.6.4
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.5
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.6.4/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -70,34 +70,67 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 ## Search and send
 
+The first time you open Search, **Get started** explains how to search and links to optional connections. Select **Start searching** to focus the header field, or reopen the guide later from **Settings → Getting started** or go directly to `/getting-started`.
+
 1. Open **Search**, enter a known header, and optionally add a title and archive password. Pasting an NZBLNK into **Header** fills the form and starts searching. Open **Search from a URL** under **Search shortcuts** for examples. Use `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching, `%20` for a space, and `%2B` for a literal plus sign.
-2. Select **Search**. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
+2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
-When the search finds no matches and Direct search needs a date, choose **Prepare Direct search**. Review the group and enter the date before selecting **Search**.
+To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
+
+Under **abook.link board mappings**, enter a board slug and select its SABnzbd category. For example, use `kids-children-12` to choose the category you use for children’s audiobooks. Use **Save changes** in the bar that stays visible while you scroll. The mapping takes effect immediately. Use userscript 1.0.6 or newer to carry the board into new searches. A new search from that forum preselects the category when it is available in the Send drawer. You can also open the Send drawer for a result with a known board, select a category, and check **Remember this category for this board** before sending.
 
 **Download NZB** saves the descriptor for manual import. **Include archive password in downloaded filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
 **Check availability** samples Usenet articles if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
 
-Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. You can paste multiple group names separated by commas and reorder them before saving. Open **Advanced tuning** for limits such as the timeout and connections. Save the changes and restart nzb-scout.
+Use **Settings → Direct search** to set your default **Search groups** and choose an NNTP provider. You can paste multiple group names separated by commas and reorder them before saving. Open **Advanced tuning** for the live scan date window, timeout, and connection limits. Save the changes and restart nzb-scout.
 
 Choose **Check coverage** on a group to see the selected NNTP provider's article estimate and dates sampled at the edges of its article range. You can check a group before saving it. The oldest date is an observation from a small sample. An article header at that date does not establish that all parts of a post remain available.
 
 If date sampling is interrupted, you can still see the provider's article estimate. If the check fails, use **Settings → Connections → Test connection** for that provider and look for `NNTP group coverage check failed` in the container logs. If you use a reverse proxy and receive an HTTP 502 or 504 without details, compare its logs with the app logs.
 
+**Test connection** checks sign-in and, when a Direct search group is configured, probes overview support using the first group. **Check coverage** tests an individual group on the selected provider.
+
+At the default log level, `docker compose logs --since 10m nzb-scout` shows the outcome and duration of explicit engine, provider, and coverage tests.
+
+Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
+
+To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Choose a run size in the archive controls beneath a saved group. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. For a full backfill, choose **Archive all** and confirm. It works from the oldest to the newest position reported by the provider at the start. A full run may take hours and use significant space. Choose **Archive all** again to resume using your saved batches. The run shows elapsed time, progress, headers saved per minute, and estimated time remaining. The rate and estimate come from newly processed batches. Storage totals and the retention timeline refresh while batches are saved and again when the run stops. The run-size selector applies to Archive recent and Continue older. Each saved batch covers up to 10,000 positions. The **Article position coverage** loads automatically and shows where batches cover the provider’s retained range, with newest positions on the left and oldest on the right. Choose **Show monthly counts** to see a calendar and table of saved headers by month. Open **Archive tools** to sample headers or manage the SQLite index. **Search saved subjects** shows matching indexed articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
+
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
-On the Search page, open **Direct search groups and post date** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
+On the Search page, open **Search engine options** to select engines or adjust the search groups. After you import headers, select **Direct search** to search your local index without a date. Results can be downloaded as NZBs or sent to SABnzbd. A result can contain only the parts already indexed, so use **Check availability** to see which listed parts your provider has. Links or saved searches that carry a post date use live Direct search. The default window covers the selected day, plus 12 hours before and after. Under **Search groups**, one configured group is used automatically. If you configured several, uncheck any group you want to skip for this search. Groups are searched in the order set under **Settings → Direct search**. If a link or saved search contains its own group list, you can keep it or return to the configured defaults. Enable **Limit indexers to search groups** to limit NZBIndex and BinSearch to those groups. Easynews and NZBKing are skipped during a group-limited search. To try Direct search on its own, leave it selected and uncheck the other engines.
 
-Open **History** to filter past searches by title or header, see the outcome and SABnzbd status, or repeat a search. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
+Open **History** to filter past searches by title or header, see which engines found results and check SABnzbd status, or repeat a search. A red **Failed** badge indicates that the search failed. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
+
+### Keep the archive current
+
+Save at least one batch for each group you want to keep current. In **Settings → Direct search → Header archive schedule**, choose **Every 30 minutes**, **Nightly**, or **Weekly**. For a nightly or weekly schedule, choose a run time and time zone, and for weekly runs select a day. Select **Use browser time zone** to copy your browser’s zone, and check the current-time readout beside it. Save your changes and restart nzb-scout. The first pass starts at the next scheduled time. It waits for an active archive run and then checks the groups in the order you saved them. Each run saves up to one million new positions from oldest to newest. If you cancel or restart, the next pass continues from the latest batch. The SQLite index follows the saved batches.
+
+### Import saved headers automatically
+
+When an archive is configured, nzb-scout imports batches already on disk at startup and follows new batches during archive runs. Keep space available in the local data directory because the SQLite index can use tens of GB. Existing deployments with an explicit `header_index_auto_import: false` or `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=false` keep automatic imports off. **Import saved headers** is still available for an immediate full check or to resume an automatic import after you resolve an error.
+
+On **Headers**, choose **Rebuild compact index** if the index format shows **Original**. The rebuild uses saved gzip batches for every provider and group. Keep enough free space in the local data directory for the original database and the new compact database during the rebuild. Search continues to use the original index until the compact one is verified and ready. If the rebuild fails or the app stops before publishing the compact index, the original remains active. Fix the problem and retry. The original database remains on disk after success for rollback. An abrupt server stop can leave a hidden `.header-index-build-*` directory. nzb-scout ignores it. If you need to reclaim space before retrying, stop the app and move that staging directory to another filesystem.
+
+New installs use `header-index-v2.sqlite`. If you need to roll back a successful rebuild, stop nzb-scout and move `header-index-v2.sqlite` and its WAL and SHM files, if present, together out of the data directory. Retain those files. Start nzb-scout to use `header-index.sqlite` again, and import any batches saved after the original index last ran.
+
+### Move an existing header archive
+
+Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to the archive mount. Fresh archives use this layout automatically. To keep batches saved by an earlier release:
+
+1. Stop every nzb-scout instance that has the archive mounted.
+2. On the archive filesystem, create the top-level group directory. Verify that the destination provider directory does not exist.
+3. Move each whole `pilot-v1/<provider>/<group>` directory to `<group>/<provider>` on that same filesystem. For example, move `pilot-v1/primary/alt.binaries.mp3.abooks` to `alt.binaries.mp3.abooks/primary`. Keep the provider and group names, batch filenames, and file modification times. A same-filesystem move preserves the timestamps used by the SQLite import ledger.
+4. Leave `.nzb-scout-header-archive` at the root and keep your existing local data directory. Restart nzb-scout and check the group’s saved batch count on **Headers** before starting another run.
 
 ## Install the abook.link userscript
 
 ![The User Script tab shows the configured destination and installer](screenshots/user-script.webp)
 
 1. Install a userscript manager in the browser you use for abook.link. Open the **User Script** tab on the nzb-scout address you plan to use and choose **Install abook.link script**.
-2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked**.
+2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked** or beside a specific search key when the block contains several books. The search will have an **Original post** link in **History** when launched with userscript 1.0.5 or later. Userscript 1.0.6 adds a separate forum link when it can read the assigned board. Search shows the original post and board links when the script provides them.
 3. nzb-scout starts the search in a new tab using the post's search string, release metadata and archive password when available. Choose a result and send it separately.
 
 Open **How updates work** on the **User Script** tab for update details. The userscript manager checks the original installation URL. After deploying a newer nzb-scout image, use the manager's update check or reopen the installer from the same tab. If you move to a different server address, install the script from that address so its search and update links point to the right server.

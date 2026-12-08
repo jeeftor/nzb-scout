@@ -11,7 +11,7 @@
 | SAB client | addfile multipart shape, optional password and its precedence, title without password, error passthrough, status mapping | `httptest` |
 | API | Handlers match `api/openapi.yaml`; one-shot search accepts URL-encoded input without credentials; cross-origin sends are refused | kin-openapi request/response validation and HTTP handler tests |
 | Store | Migrations from an empty DB, interrupted-job recovery, resend and export with a saved archive password after restart | temp-dir SQLite and NZB cache |
-| Web | Types check, URL ⇄ form sync, NZBLNK paste, send drawer focus, engine progress, and userscript fixtures | `svelte-check` and Playwright |
+| Web | Types check, URL ⇄ form sync, NZBLNK paste, send drawer focus, engine progress, and userscript fixtures | `svelte-check` and Playwright. CI installs Chromium's headless shell, checks that it launches, and installs system dependencies if needed. |
 | Visual / a11y | Contrast of every token pair, axe scan of each page in both themes | Playwright + axe against `make dev` in CI |
 | Container | The image boots read-only as an arbitrary UID, the healthcheck passes, and the image is under 25 MB | CI runs with `--read-only --user 12345:12345` and writable `/config` and `/data`. It checks that `docker logs` reads the startup version with the journald driver and the app log level set to error. |
 | Runtime security and notices | Both Linux image binaries pass vulnerability checks and ship with dependency license notices | CI extracts the amd64 and arm64 binaries for `govulncheck` and verifies `/licenses` in both images |

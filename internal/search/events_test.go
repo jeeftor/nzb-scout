@@ -145,6 +145,29 @@ func TestDedupePublishesCanonicalResultReplacement(t *testing.T) {
 	}
 }
 
+func TestLateSubscriberReceivesCurrentScanProgress(t *testing.T) {
+	service := New(nil, nil, nil, Options{})
+	hub := &service.events
+	initial := progressEvent{Engine: "directsearch", Total: 20}
+	latest := progressEvent{Engine: "directsearch", Scanned: 12, Total: 20}
+	hub.publish("lookup", Event{Name: "progress", Data: initial})
+	hub.publish("lookup", Event{Name: "progress", Data: latest})
+	stream, stop := hub.subscribe("lookup")
+	defer stop()
+	if event := nextEvent(t, stream); event.Name != "progress" || event.Data != latest {
+		t.Fatalf("progress replay = %+v, want %+v", event, latest)
+	}
+
+	hub.publish("lookup", engineTransition("directsearch", domain.EngineState{Status: "none"}))
+	after, stopAfter := hub.subscribe("lookup")
+	defer stopAfter()
+	select {
+	case event := <-after:
+		t.Fatalf("completed search replayed %+v", event)
+	default:
+	}
+}
+
 func TestSlowSubscriberIsDisconnectedWithoutBlockingOtherJobs(t *testing.T) {
 	service := New(nil, nil, nil, Options{})
 	lagging, unsubscribe := service.Subscribe("busy")

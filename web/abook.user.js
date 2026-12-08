@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.3
+// @version      1.0.6
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -16,6 +16,8 @@
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
+  const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+  const releaseRows = new WeakMap();
   const style = document.createElement('style');
   style.textContent = `
     .abook-gate-lbl:has(> [data-nzb-scout-search]) {
@@ -55,24 +57,40 @@
   `;
   document.head.append(style);
 
-  function readRelease(body) {
-    let header = '';
-    let password = '';
-    let searchField;
-    for (const paragraph of body.querySelectorAll('p')) {
-      const label = /^(search|code|password)[\s\u200b]*(?::\s*(.*))?$/i.exec(paragraph.textContent.trim());
+  function readReleases(body) {
+    const releases = [];
+    let current;
+    let bookTitle = '';
+    let passwordPending = false;
+    for (const element of body.querySelectorAll('table, p')) {
+      if (element.closest('.abook-gate-body') !== body) continue;
+      if (element.matches('table')) {
+        if (element.parentElement === body) {
+          bookTitle = element.querySelector('td strong')?.textContent.trim() ?? '';
+          current = undefined;
+          passwordPending = false;
+        }
+        continue;
+      }
+      const label = /^(search(?:\s+key)?|code|password)[\s\u200b]*(?::\s*(.*))?$/i.exec(element.textContent.trim());
       if (!label) continue;
-      const next = paragraph.nextElementSibling;
+      const kind = label[1].toLowerCase();
+      if (kind === 'password') passwordPending = true;
+      else if (kind.startsWith('search')) passwordPending = false;
+      const next = element.nextElementSibling;
       const code = next?.matches('pre') ? next.querySelector('code')?.textContent.trim() : '';
       const inline = label[2]?.trim();
       const value = inline || code;
-      if (label[1].toLowerCase() === 'password') password ||= value || '';
-      else if (!header && value) {
-        header = value;
-        searchField = inline ? paragraph : next;
+      if (!value) continue;
+      if (passwordPending) {
+        if (current) current.password ||= value;
+        passwordPending = false;
+      } else {
+        current = { header: value, password: '', bookTitle, searchField: inline ? element : next };
+        releases.push(current);
       }
     }
-    return { header, password, searchField };
+    return releases;
   }
 
   function postMetadata(body) {
@@ -106,58 +124,106 @@
     return '';
   }
 
-  function releaseTitle(body) {
+  function releaseTitle(body, bookTitle) {
     const metadata = postMetadata(body);
     const heading = document.querySelector('.DiscussionHero-title')?.textContent.trim();
-    const title = metadata.title || heading || document.title.replace(/\s+-\s+abook\.link$/i, '').trim();
-    const author = metadata.author || ((metadata.title || heading) ? discussionAuthor() : '');
+    const title = bookTitle || metadata.title || heading || document.title.replace(/\s+-\s+abook\.link$/i, '').trim();
+    const author = metadata.author || ((bookTitle || metadata.title || heading) ? discussionAuthor() : '');
     return author && title && !title.startsWith(`${author} - `) ? `${author} - ${title}` : title || author;
   }
 
-  function scan() {
-    if (!/^\/d\/\d+(?:[-/]|$)/.test(location.pathname)) {
-      document.querySelectorAll(rowSelector).forEach(row => row.remove());
-      return;
-    }
-    for (const body of document.querySelectorAll('.abook-gate .abook-gate-body')) {
-      const gate = body.closest('.abook-gate');
-      const label = gate.querySelector(':scope > .abook-gate-lbl');
-      let row = label?.querySelector(rowSelector) ?? body.querySelector(rowSelector);
-      const release = gate.classList.contains('abook-gate-open') && readRelease(body);
-      if (!release?.searchField) {
-        row?.remove();
-        continue;
-      }
-      const destination = new URL('/search', scoutOrigin);
-      const title = releaseTitle(body);
-      destination.searchParams.set('header', release.header);
-      if (title) destination.searchParams.set('title', title);
-      if (release.password) destination.searchParams.set('password', release.password);
-      destination.searchParams.set('auto', '1');
+  function assignedBoard(tags) {
+    if (!Array.isArray(tags) || tags.some(tag => !tag?.attributes)) return '';
+    const boards = tags.filter(({ attributes, relationships }) => !attributes.isHidden &&
+      (attributes.isPrimary || attributes.isChild || relationships?.parent?.data?.id));
+    const parents = new Set(boards.map(tag => tag.relationships?.parent?.data?.id));
+    const leaves = boards.filter(tag => !parents.has(tag.id));
+    const slug = leaves.length === 1 ? leaves[0].attributes.slug : '';
+    return typeof slug === 'string' && slug.length <= 128 && boardSlug.test(slug) ? slug : '';
+  }
 
-      if (!row) {
-        row = document.createElement('div');
-        row.dataset.nzbScoutSearch = '';
-        const link = document.createElement('a');
-        link.className = 'abook-btn ghost sm';
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        const icon = document.createElement('img');
-        icon.src = logoURL;
-        icon.alt = '';
-        icon.width = 20;
-        icon.height = 20;
-        link.append(icon, 'Search in nzb-scout');
-        row.append(link);
-      }
-      row.firstElementChild.href = destination.href;
-      if (label?.querySelector('.abook-gate-badge--open')) {
-        if (row.parentElement !== label) label.append(row);
-        continue;
-      }
+  function initialDiscussion() {
+    try {
+      return JSON.parse(document.querySelector('#flarum-json-payload')?.textContent ?? '{}').apiDocument;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const initial = initialDiscussion();
+
+  function discussionBoard(id) {
+    // Flarum keeps the current model in its page state after client-side navigation.
+    const model = typeof app === 'undefined' ? undefined : app?.current?.get?.('discussion');
+    if (model?.id?.() === id && typeof model.tags === 'function') {
+      const tags = model.tags();
+      if (Array.isArray(tags)) return assignedBoard(tags.map(tag => tag?.data));
+    }
+    if (initial?.data?.type !== 'discussions' || initial.data.id !== id) return '';
+    const links = initial.data.relationships?.tags?.data;
+    if (!Array.isArray(links) || !Array.isArray(initial.included)) return '';
+    return assignedBoard(links.map(({ type, id }) =>
+      type === 'tags' ? initial.included.find(tag => tag.type === type && tag.id === id) : undefined));
+  }
+
+  function renderRelease(body, label, release, sourceURL, sourceBoard, row) {
+    const destination = new URL('/search', scoutOrigin);
+    const title = releaseTitle(body, release.bookTitle);
+    destination.searchParams.set('header', release.header);
+    if (title) destination.searchParams.set('title', title);
+    if (release.password) destination.searchParams.set('password', release.password);
+    destination.searchParams.set('auto', '1');
+    destination.searchParams.set('source_url', sourceURL);
+    if (sourceBoard) destination.searchParams.set('source_board', sourceBoard);
+
+    if (!row) {
+      row = document.createElement('div');
+      row.dataset.nzbScoutSearch = '';
+      const link = document.createElement('a');
+      link.className = 'abook-btn ghost sm';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      const icon = document.createElement('img');
+      icon.src = logoURL;
+      icon.alt = '';
+      icon.width = 20;
+      icon.height = 20;
+      link.append(icon, 'Search in nzb-scout');
+      row.append(link);
+    }
+    row.firstElementChild.href = destination.href;
+    if (label?.querySelector('.abook-gate-badge--open')) {
+      if (row.parentElement !== label) label.append(row);
+    } else {
       const next = release.searchField.nextElementSibling;
       const anchor = next?.matches('button.abook-copy-btn') ? next : release.searchField;
       if (anchor.nextElementSibling !== row) anchor.after(row);
+    }
+    return row;
+  }
+
+  function scan() {
+    const discussion = /^\/d\/([1-9][0-9]{0,19})(?:[-/]|$)/.exec(location.pathname);
+    if (location.origin !== 'https://abook.link' || !discussion) {
+      document.querySelectorAll(rowSelector).forEach(row => row.remove());
+      return;
+    }
+    const sourceBoard = discussionBoard(discussion[1]);
+    for (const gate of document.querySelectorAll('.abook-gate')) {
+      const body = gate.querySelector('.abook-gate-body');
+      const releases = body?.closest('.abook-gate') === gate && gate.classList.contains('abook-gate-open') ? readReleases(body) : [];
+      const label = releases.length === 1 ? gate.querySelector(':scope > .abook-gate-lbl') : null;
+      const post = gate.closest('.PostStream-item[data-number]')?.dataset.number;
+      const postPath = /^[1-9][0-9]{0,19}$/.test(post ?? '') ? `/${post}` : '';
+      const sourceURL = `${location.origin}/d/${discussion[1]}${postPath}`;
+      const previous = releaseRows.get(gate) ?? new Map();
+      const rows = new Map();
+      for (const release of releases) {
+        const field = release.searchField;
+        rows.set(field, renderRelease(body, label, release, sourceURL, sourceBoard, previous.get(field)));
+      }
+      for (const [field, row] of previous) if (!rows.has(field)) row.remove();
+      releaseRows.set(gate, rows);
     }
   }
 

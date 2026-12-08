@@ -1,4 +1,6 @@
 <script lang="ts">
+  import EngineBadges from '../components/EngineBadges.svelte'
+  import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -9,8 +11,8 @@
   type Page = components['schemas']['HistoryPage']
   type HistoryItem = Page['items'][number]
 
-  const labels: Record<string, string> = {
-    easynews: 'Easynews', nzbindex: 'NZBIndex', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
+  const outcomeLabels = {
+    running: 'Searching', cancelled: 'Cancelled', failed: 'Failed', done: 'Nothing found',
   }
   const statusLabels: Record<SendState, string> = {
     queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
@@ -139,17 +141,21 @@
       : { day: dayFormat.format(date), time: timeFormat.format(date) }
   }
 
-  function outcome(job: HistoryItem['job']) {
-    if (job.status === 'running') return 'Searching'
-    if (job.status === 'cancelled') return 'Cancelled'
-    if (job.status === 'failed') return 'Failed'
-    if (job.hit) return `Found by ${labels[job.hit.engine] ?? job.hit.engine}`
-    return 'Nothing found'
+  function contributingEngines(job: HistoryItem['job']) {
+    const found = new Set((job.results ?? []).flatMap(({ engines }) => engines ?? []))
+    for (const [engine, state] of Object.entries(job.engines ?? {})) {
+      if (state.status === 'found' && state.count > 0) found.add(engine)
+    }
+    if (!found.size && job.hit?.engine) found.add(job.hit.engine)
+    return [...found].sort()
   }
 
   function repeatSearch(query: HistoryItem['job']['query']) {
     const values = new URLSearchParams({ header: query.header, title: query.title, auto: '1' })
     if (query.date) values.set('date', query.date)
+    if (query.sourceUrl) values.set('source_url', query.sourceUrl)
+    if (query.sourceBoard) values.set('source_board', query.sourceBoard)
+    if (query.limitGroups) values.set('limit_groups', '1')
     if (query.engines?.length) values.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) values.set('first_hit', String(query.firstHit))
     for (const group of query.groups ?? []) values.append('group', group)
@@ -193,7 +199,7 @@
   <h2 id="clear-history-heading">Clear history</h2>
   <p id="clear-history-description">This permanently deletes all finished searches across all filters. Old job links will stop working. Downloads already queued in SABnzbd will stay there.</p>
   <form onsubmit={clearHistory}>
-    {#if clearError}<p class="clear-history-error" role="alert">{clearError}</p>{/if}
+    {#if clearError}<p class="clear-history-error" role="alert"><EnvironmentText text={clearError} /></p>{/if}
     <div class="clear-history-actions">
       <button type="button" class="button-ghost" onclick={() => clearDialog.close()} disabled={clearing}>Cancel</button>
       <button type="submit" class="clear-history-confirm" disabled={clearing}>{clearing ? 'Clearing…' : 'Clear history'}</button>
@@ -203,7 +209,7 @@
 
 {#if failure}
   <div class="history-error" role="alert">
-    <p>{failure}</p>
+    <p><EnvironmentText text={failure} /></p>
     <button type="button" class="button-ghost" onclick={() => loadPage(retryCursor)}>Try again</button>
   </div>
 {/if}
@@ -221,11 +227,18 @@
           {@const titleId = `history-title-${job.id}`}
           {@const jobLink = `/jobs/${encodeURIComponent(job.id)}`}
           {@const date = dateParts(job.createdAt)}
+          {@const engines = job.status === 'done' ? contributingEngines(job) : []}
           <!-- svelte-ignore a11y_no_redundant_roles (Keep row semantics with grid layout.) -->
           <tr role="row">
             <td class="history-search" role="cell">
               <a id={titleId} class="history-title" class:mono={!hasTitle} href={jobLink}>{hasTitle ? title : job.query.header}</a>
               {#if hasTitle}<code class="history-header muted">{job.query.header}</code>{/if}
+              {#if job.query.sourceUrl}
+                <a class="history-source" href={job.query.sourceUrl} target="_blank" rel="noopener noreferrer" aria-describedby={titleId}>Original post · abook.link</a>
+              {/if}
+              {#if job.query.sourceBoard}
+                <a class="history-source" href={`https://abook.link/t/${encodeURIComponent(job.query.sourceBoard)}`} target="_blank" rel="noopener noreferrer" aria-describedby={titleId}>Forum · abook.link</a>
+              {/if}
             </td>
             <td class="history-date" role="cell">
               <time datetime={job.createdAt}>
@@ -234,7 +247,11 @@
               </time>
             </td>
             <td class="history-outcome" role="cell">
-              <span class="outcome-badge" data-outcome={job.status === 'done' && job.hit ? 'found' : job.status}>{outcome(job)}</span>
+              {#if engines.length}
+                <EngineBadges {engines} label="Engines that found results" />
+              {:else}
+                <span class="outcome-badge" data-outcome={job.status}>{outcomeLabels[job.status]}</span>
+              {/if}
             </td>
             <td class="history-sends" role="cell">
               {#if sends.length}
@@ -313,26 +330,12 @@
   .history-title:hover, .history-title:focus-visible { text-decoration-color: currentColor; }
   .history-header, .history-date small { display: block; }
   .history-header { margin-block-start: 4px; font-size: var(--t-small); }
+  .history-source { display: block; width: fit-content; margin-block-start: .25rem; font-size: var(--t-small); }
   .history-date time { display: block; }
   .history-sends { color: var(--lichen); }
-  .outcome-badge {
-    --outcome-color: var(--lichen);
-    display: inline-flex;
-    align-items: center;
-    gap: .375rem;
-    padding: .2rem .5rem;
-    border: 1px solid color-mix(in oklch, var(--outcome-color) 32%, var(--line));
-    border-radius: 999px;
-    background: color-mix(in oklch, var(--outcome-color) 12%, var(--petrol-raised));
-    color: var(--outcome-color);
-    font-size: var(--t-small);
-    font-weight: 650;
-  }
-  .outcome-badge::before { flex: none; inline-size: .375rem; block-size: .375rem; border-radius: 50%; background: currentColor; content: ''; }
-  .outcome-badge[data-outcome='found'] { --outcome-color: var(--sodium-text); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
   .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
-  .outcome-badge[data-outcome='failed'] { --outcome-color: var(--signal-text); }
+  .outcome-badge[data-outcome='failed'] { --outcome-color: light-dark(#b4232d, #ff99a2); }
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
   .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
@@ -351,7 +354,7 @@
     .history-search, .history-sends, .history-actions { grid-column: 1 / -1; }
     .history-search { margin-block-end: 4px; }
     .history-date { font-size: var(--t-small); }
-    .history-outcome { justify-self: end; }
+    .history-outcome { --engine-badges-align: flex-end; justify-self: end; }
     .history-actions { margin-block-start: 4px; }
   }
   @media (max-width: 639px) {

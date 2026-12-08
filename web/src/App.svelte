@@ -5,15 +5,18 @@
   import type { paths } from './lib/schema';
   import Search from './routes/Search.svelte';
   import History from './routes/History.svelte';
+  import Headers from './routes/Headers.svelte';
   import Settings from './routes/Settings.svelte';
   import UserScript from './routes/UserScript.svelte';
 
   type Theme = 'light' | 'dark';
   type Version = paths['/version']['get']['responses'][200]['content']['application/json'];
+  type ArchiveActivity = paths['/api/v1/header-archive/activity']['get']['responses'][200]['content']['application/json'];
   const url = new URL(window.location.href);
   const tabs = [
     { path: '/search', label: 'Search' },
     { path: '/history', label: 'History' },
+    { path: '/headers', label: 'Headers' },
     { path: '/settings', label: 'Settings' },
     { path: '/user-script', label: 'User Script' },
   ];
@@ -34,6 +37,16 @@
   let preference = $state<Theme | undefined>(savedTheme());
   let systemTheme = $state<Theme>(system.matches ? 'light' : 'dark');
   let version = $state<Version | null>();
+  let archiveActivity = $state<ArchiveActivity>();
+  const archiveRunning = $derived(archiveActivity?.enabled && archiveActivity.running);
+  const archivePercent = $derived.by(() => {
+    const progress = archiveActivity?.progress;
+    if (!archiveRunning || !progress || progress.targetPositions <= 0) return;
+    return Math.min(100, Math.floor(100 * (progress.processedPositions / progress.targetPositions)));
+  });
+  const archiveDescription = $derived(archivePercent === undefined
+    ? 'Archiving headers'
+    : `Archiving headers, ${archivePercent}% of positions processed`);
   const theme = $derived(preference ?? systemTheme);
 
   $effect(() => {
@@ -45,10 +58,26 @@
     const signal = pending.signal;
     void request<Version>('/version', { signal }).then((info) => { version = info; })
       .catch(() => { if (!signal.aborted) version = null; });
+    let archiveTimer: ReturnType<typeof setTimeout>;
+    let archiveEnabled = false;
+    async function readArchiveActivity() {
+      try {
+        const activity = await request<ArchiveActivity>('/api/v1/header-archive/activity', { signal });
+        if (signal.aborted) return;
+        archiveActivity = activity;
+        archiveEnabled = activity.enabled;
+      } catch {
+        if (!signal.aborted) archiveActivity = undefined;
+      } finally {
+        if (!signal.aborted && archiveEnabled) archiveTimer = setTimeout(readArchiveActivity, 5000);
+      }
+    }
+    void readArchiveActivity();
     const update = (event: MediaQueryListEvent) => { systemTheme = event.matches ? 'light' : 'dark'; };
     system.addEventListener('change', update);
     return () => {
       pending.abort();
+      clearTimeout(archiveTimer);
       system.removeEventListener('change', update);
     };
   });
@@ -81,9 +110,22 @@
     </a>
     <nav class="app-nav" aria-label="Main navigation">
       {#each tabs as { path, label } (path)}
-        <a href={path} aria-current={page === path ? 'page' : undefined}>{label}</a>
+        {@const archiving = path === '/headers' && !!archiveRunning}
+        <a href={path} aria-current={page === path ? 'page' : undefined}
+          class:archiving aria-describedby={archiving ? 'archive-active' : undefined}>
+          {label}
+          {#if archiving}
+            <span class="archive-ring" class:indeterminate={archivePercent === undefined}
+              style:--header-archive-progress={archivePercent === undefined ? '28%' : archivePercent + '%'}
+              title={archiveDescription} aria-hidden="true">
+              {#if archivePercent !== undefined}{archivePercent}%{/if}
+            </span>
+          {/if}
+        </a>
       {/each}
     </nav>
+    <span id="archive-active" class="archive-announcement">{archiveRunning ? archiveDescription : ''}</span>
+    <span class="archive-announcement" role="status">{archiveRunning ? 'Archiving headers' : ''}</span>
     <button class="theme-toggle" type="button" onclick={toggleTheme}>
       {theme === 'dark' ? 'Light theme' : 'Dark theme'}
     </button>
@@ -93,6 +135,8 @@
 <main class="app-main" id="main-content" tabindex="-1">
   {#if page === '/history'}
     <History />
+  {:else if page === '/headers'}
+    <Headers />
   {:else if page === '/settings'}
     <Settings {version} />
   {:else if page === '/user-script'}
@@ -104,15 +148,64 @@
 
 <style>
   .app-brand { min-inline-size: 0; }
+  @property --header-archive-progress {
+    syntax: '<percentage>';
+    inherits: true;
+    initial-value: 0%;
+  }
+  .app-nav a.archiving { gap: .375rem; }
+  .archive-ring {
+    position: relative;
+    flex: none;
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.75rem;
+    block-size: 1.75rem;
+    color: var(--bone);
+    font-size: .5625rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .archive-ring::before {
+    position: absolute;
+    inset: 0;
+    content: '';
+    border-radius: 50%;
+    background: conic-gradient(var(--sodium-text) var(--header-archive-progress), var(--line) 0);
+    mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black 0);
+  }
+  @media (max-width: 47rem) {
+    .app-nav a.archiving { flex-direction: column; gap: .0625rem; padding-block: .125rem; }
+  }
+
+  @media (max-width: 639px) {
+    .app-nav a.archiving { padding-inline: 0; font-size: .875rem; }
+  }
+
+  .archive-announcement {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
   .app-brand-icon :global(svg) { display: block; }
   .brand-copy { display: grid; min-inline-size: 0; gap: .1875rem; line-height: 1.1; }
   .brand-version { color: var(--bone); font-size: .75rem; font-weight: 650; letter-spacing: normal; white-space: normal; overflow-wrap: anywhere; }
 
   @media (prefers-reduced-motion: no-preference) {
+    .archive-ring { transition: --header-archive-progress .4s ease-out; }
+    .archive-ring.indeterminate::before { animation: archive-turn 1.1s linear infinite; }
     .app-brand:is(:hover, :focus-visible) .app-brand-icon :global(.radar-sweep) {
       transform-origin: 50% 50%;
       animation: radar-turn 1s ease-in-out;
     }
+  }
+
+  @keyframes archive-turn {
+    to { transform: rotate(360deg); }
   }
 
   @keyframes radar-turn {

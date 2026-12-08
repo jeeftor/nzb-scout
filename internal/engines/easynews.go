@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
@@ -74,8 +75,9 @@ type easynewsFile struct {
 
 type easynewsRow struct {
 	easynewsFile
-	Poster string `json:"7"`
-	Set    string `json:"19"`
+	Poster    string          `json:"7"`
+	Set       string          `json:"19"`
+	Timestamp json.RawMessage `json:"ts"`
 }
 
 // Search returns one result for the first nonempty set in the Easynews result order.
@@ -132,12 +134,22 @@ func (easy *Easynews) Search(ctx context.Context, query domain.Query, _ func(int
 		subject += "." + strings.TrimPrefix(first.Extension, ".")
 	}
 	return []domain.Result{{
-		Engines: []string{easy.Name()},
-		Subject: subject,
-		Poster:  first.Poster,
-		Files:   len(files),
-		Ref:     string(reference),
+		Engines:  []string{easy.Name()},
+		Subject:  subject,
+		Poster:   first.Poster,
+		PostedAt: easynewsPostTime(first.Timestamp),
+		Files:    len(files),
+		Ref:      string(reference),
 	}}, nil
+}
+
+func easynewsPostTime(value json.RawMessage) time.Time {
+	var seconds int64
+	// Keep the date within the RFC 3339 range accepted by Go's JSON encoder.
+	if err := json.Unmarshal(value, &seconds); err != nil || seconds <= 0 || seconds > 253402300799 {
+		return time.Time{}
+	}
+	return time.Unix(seconds, 0).UTC()
 }
 
 func (file easynewsFile) valid() bool {

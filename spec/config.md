@@ -51,6 +51,8 @@ sabnzbd:
   url: http://sabnzbd:8080
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
+  visible_categories: []       # empty = show every live category in the Send drawer
+  abook_category_mappings: [] # optional list of board-slug=category mappings
   priority: -100
   timeout: 15s
 
@@ -125,3 +127,13 @@ history:
 | `nzb-scout config print` | Effective config as YAML, redacted, with source comments | 0 / 2 |
 | `nzb-scout config example` | Print the embedded `config.example.yaml` | 0 |
 | `nzb-scout version` | Version, commit, build date (ldflags) | 0 |
+
+## Header archive schedule
+
+`header_archive_schedule` accepts `off` (default), `30m`, `nightly`, or `weekly`. Nightly and weekly use `header_archive_schedule_time` in 24-hour `HH:MM` format (default `00:00`) and `header_archive_schedule_timezone` as an IANA time zone such as `America/Denver` (default `UTC`). Weekly uses `header_archive_schedule_weekday` as a lowercase weekday name (default `sunday`). Set these in **Settings → Direct search**, in YAML, or with the corresponding `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE`, `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_TIME`, `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_TIMEZONE`, and `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_WEEKDAY` variables. The schedule uses the active Direct search groups and provider after restart. It needs the header archive mount and at least one saved batch per group. [Scheduling behavior](header-archive-pilot.md#scheduled-catch-up)
+
+A configured archive imports into SQLite automatically. Set `header_index_auto_import: false` in YAML or `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=false` to opt out after restart. [Automatic SQLite import](header-index-pilot.md#automatic-import)
+
+Set `sabnzbd.visible_categories` in **Settings → Downloads**, in YAML, or with the comma-separated `NZBSCOUT_SABNZBD_VISIBLE_CATEGORIES` environment variable. The setting applies after restart and only changes which explicit choices appear in the Send drawer. Choose **Edit connection in Connections** from Downloads to set the SABnzbd connection.
+
+Set `sabnzbd.abook_category_mappings` in Downloads, in YAML as a list of `board-slug=category` strings, or with the comma-separated `NZBSCOUT_SABNZBD_ABOOK_CATEGORY_MAPPINGS` environment variable. Each board slug can appear once. An empty list keeps the standard category defaults. Saved board mapping changes apply immediately. Other settings retain their restart behavior.

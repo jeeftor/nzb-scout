@@ -1,0 +1,72 @@
+package headerarchive
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/nntp"
+)
+
+func TestVisitMatchingOverviewReadsCommittedLegacyAndCompactHeaders(t *testing.T) {
+	for _, format := range []struct {
+		name    string
+		file    string
+		version int
+	}{
+		{"legacy", legacyIndexFilename, legacyIndexFormat},
+		{"compact", compactIndexFilename, compactIndexFormat},
+	} {
+		t.Run(format.name, func(t *testing.T) {
+			pilot, dataset := timelineFixture(t)
+			dir := t.TempDir()
+			ctx := t.Context()
+			index := NewIndexPilot(ctx, pilot.root, dir, nil)
+			if groups, err := index.SearchableGroups(ctx, indexTestProvider); err != nil || len(groups) != 0 {
+				t.Fatalf("searchability without an index = %v, %v", groups, err)
+			}
+
+			db, err := openIndex(ctx, filepath.Join(dir, format.file), format.version, true, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			when := time.Date(2026, 12, 8, 16, 0, 0, 0, time.UTC)
+			newer := indexArticle(2, when, "café %_ followup")
+			older := indexArticle(3, when.Add(-time.Hour), "=?UTF-8?Q?CAF=C3=89_=25=5F?=")
+			unmatched := indexArticle(1, when, "café but no wildcard characters")
+			writeTimelineChunk(t, dataset, bounds{1, 3}, unmatched, newer, older)
+			if err := index.index.Import(ctx, indexTestProvider, indexTestGroup, nil); err != nil {
+				t.Fatal(err)
+			}
+			if groups, err := index.SearchableGroups(ctx, indexTestProvider); err != nil || !slices.Equal(groups, []string{indexTestGroup}) {
+				t.Fatalf("searchable groups = %v, %v", groups, err)
+			}
+			var matches []nntp.Overview
+			add := func(item nntp.Overview) error { matches = append(matches, item); return nil }
+			count, err := index.VisitMatchingOverview(ctx, indexTestProvider, indexTestGroup, "CAFÉ %_", 2, add)
+			if err != nil || count != 2 || !slices.Equal(matches, []nntp.Overview{older, newer}) {
+				t.Fatalf("full overview = %+v, %d, %v", matches, count, err)
+			}
+			matches = nil
+			count, err = index.VisitMatchingOverview(ctx, indexTestProvider, indexTestGroup, "CAFÉ %_", 1, add)
+			if !errors.Is(err, ErrTooManyIndexMatches) || count != 1 || len(matches) != 1 {
+				t.Fatalf("bound overview lookup = %+v, %d, %v", matches, count, err)
+			}
+			cancellable, cancel := context.WithCancel(ctx)
+			defer cancel()
+			count, err = index.VisitMatchingOverview(cancellable, indexTestProvider, indexTestGroup, "CAFÉ %_", 10, func(nntp.Overview) error {
+				cancel()
+				return nil
+			})
+			if !errors.Is(err, context.Canceled) || count != 1 {
+				t.Fatalf("cancelled overview lookup = %d, %v", count, err)
+			}
+		})
+	}
+}

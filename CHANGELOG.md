@@ -1,0 +1,151 @@
+# Changelog
+
+## 0.11.11
+
+- See saved headers under their actual posting months on the Headers calendar. The article-position bar keeps its exact saved and unsaved counts.
+
+## 0.11.10
+
+- See how many indexed headers Direct search is looking through. Live NNTP scans show the percentage of article positions checked.
+
+## 0.11.9
+
+- See one tick per year in the Headers retention timeline, with fewer labels on narrow screens.
+
+## 0.11.8
+
+- See archive controls, progress, and coverage directly on Headers. Open Archive tools for sampling, index maintenance, and saved dates.
+
+## 0.11.7
+
+- Reopen the Search guide directly at `/getting-started`.
+
+## 0.11.6
+
+- Open Search on a new browser for a short guide to searching and optional connection setup. Reopen it any time from Settings.
+
+## 0.11.5
+
+- See the abook.link board in the Send drawer and remember a selected SABnzbd category for that board. Saved board mappings take effect immediately.
+
+## 0.11.4
+
+- Save or discard Settings edits from a bar that stays in view while scrolling.
+
+## 0.11.3
+
+- See the archive download rate and estimated time remaining after new batches start saving.
+
+## 0.11.2
+
+- Index saved headers automatically when an archive is configured. Existing explicit opt-outs still apply.
+
+## 0.11.1
+
+- Open the original abook.link post or board directly from Search.
+
+## 0.11.0
+
+- Search imported headers and download or send NZBs from regular Direct search without a date. Dated links still search the provider live.
+
+## 0.10.5
+
+- Open the originating abook.link forum from History and preselect a SABnzbd category for that forum using mappings in Downloads settings.
+
+## 0.10.4
+
+- Schedule header catch-up nightly or weekly at a local time you choose, and see the current time in that zone. Existing nightly schedules still default to midnight UTC.
+
+## 0.10.3
+
+- See saved coverage and storage totals update during an archive run, including small ranges at either end of the timeline.
+- Show the run-size selector alongside Archive recent and Continue older when no run is active.
+
+## 0.10.2
+
+- Open the original abook.link post from History for searches started with the updated userscript.
+
+## 0.10.1
+
+- Streamline Search by moving the group controls into Search engine options and removing the date field. Dated links and saved searches still support live Direct search.
+- Read the Headers retention timeline from newest on the left to oldest on the right.
+
+## 0.10.0
+
+- New header indexes use a compact SQLite format. Rebuild an existing header index from Headers and keep using it until the new index is ready. The original index and archive files stay on disk.
+
+## 0.9.13
+
+- Choose which live SABnzbd categories appear in the Send drawer from the new Downloads settings section.
+
+## 0.9.12
+
+- See which engines found each post directly in Search. Merged posts show every contributing engine.
+- Recognize NZBIndex, BinSearch, and Easynews by their icons in the search engine timeline.
+
+## 0.9.11
+
+- See saved positions and gaps on a retention timeline, with monthly header counts available on demand.
+- See the numeric percentage of article positions processed during archive runs and in the Headers navigation ring.
+- Open Headers to load group coverage, archive status, and saved date information automatically.
+
+## 0.9.10
+
+- Opt in to importing saved batches into the local SQLite header index automatically. Imports catch up after restart and continue during long archive runs.
+
+## 0.9.9
+
+- Optionally limit NZBIndex and BinSearch to your selected newsgroups. Easynews and NZBKing are skipped while the limit is active.
+- Show the age of Easynews results when the provider supplies a posting timestamp.
+
+## 0.9.8
+
+- Choose configured Direct search groups with checkboxes. A single group is used automatically. Existing search links and saved searches keep their original group overrides.
+- Improve the contrast between newsgroup headings and controls on Headers in the light theme.
+
+## 0.9.7
+
+- History shows a distinct badge for every search engine that found results and a red badge for failed searches.
+
+## 0.9.6
+
+- Schedule new header downloads every 30 minutes or nightly at midnight UTC. Scheduled runs start from your saved batches and reuse completed work after a restart.
+
+## 0.9.5
+
+- Choose **Archive all** to save all retained header positions reported by your provider at the start. Cancel or rerun without downloading completed batches again.
+- See progress while saved batches are checked and reused.
+
+- See why Continue older is unavailable until a group has saved batches.
+
+## 0.9.4
+
+- Continue archiving older headers in bounded runs. Completed batches are reused after cancellation or restart.
+- Archive folders now use `<group>/<provider>/`. Follow the [one-time folder move](docs/user-guide.md#move-an-existing-header-archive) to keep batches saved by earlier releases.
+
+## 0.9.3
+
+- Import your saved NAS header batches into a local SQLite index without downloading them again.
+- See indexed headers, elapsed import time, and SQLite disk usage. Preview individual matching articles without entering a date.
+
+- See YAML configuration keys in blue alongside violet environment variable names.
+- Publish Docker images only for versioned releases, removing the separate build on merge.
+
+## 0.9.2
+
+- Choose a Direct search provider from a dropdown that shows its server hostname.
+- See the configured archive directory under Settings → Advanced → Storage.
+- See your saved newsgroups in Search. The live post-date window controls are under Advanced tuning.
+- Publish Docker releases sooner when the same code passed pull request checks.
+
+## 0.9.1
+
+- See elapsed archive time and a running indicator on any tab. Storage totals refresh when a run stops.
+- Load a calendar of saved headers from your existing archive files.
+- Read a short explanation on Headers. Environment variable names use the same accent across the app.
+
+## 0.9.0
+
+- Use the Headers tab to check provider coverage and sample headers.
+- See available space and saved batches when a header archive is configured.
+- Save up to one million recent article positions in resumable batches on your archive mount.

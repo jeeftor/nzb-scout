@@ -12,37 +12,42 @@ import (
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 )
 
 const maxDirectDateProbes = 256
 
-// Direct searches a provider's overview records and builds NZBs from matching articles.
+// Direct searches archived and live overview records and builds NZBs from matching articles.
 type Direct struct {
 	provider *nntp.Provider
 	settings config.Engine
 	cache    nzb.Cache
+	index    *headerarchive.IndexPilot
 }
 
-// NewDirect creates a direct search adapter using a shared provider and NZB cache.
-func NewDirect(provider *nntp.Provider, settings config.Engine, cache nzb.Cache) *Direct {
-	return &Direct{provider: provider, settings: settings, cache: cache}
+// NewDirect creates a direct search adapter using a shared provider, NZB cache and optional archive index.
+func NewDirect(provider *nntp.Provider, settings config.Engine, cache nzb.Cache, index *headerarchive.IndexPilot) *Direct {
+	return &Direct{provider: provider, settings: settings, cache: cache, index: index}
 }
 
 // Name returns the engine name exposed through the API.
 func (*Direct) Name() string { return "directsearch" }
 
-// Validate reports whether a query supplies a header and date and has a newsgroup to scan.
+// Validate reports whether the query supplies the groups and inputs required for Direct search.
 func (d *Direct) Validate(query domain.Query) error {
-	if query.Date == "" {
-		return errors.New("direct search needs a post date")
-	}
 	if len(d.groups(query.Groups)) == 0 {
 		return errors.New("direct search needs a newsgroup")
 	}
 	if strings.TrimSpace(query.Header) == "" {
 		return errors.New("direct search needs a header")
+	}
+	if query.Date == "" {
+		if d.index == nil {
+			return errors.New("Direct search needs indexed headers or a post date.")
+		}
+		return nil
 	}
 	_, _, err := d.window(query.Date)
 	return err
@@ -58,10 +63,13 @@ func (d *Direct) groups(requested []string) []string {
 // Test verifies that the configured provider accepts a connection.
 func (d *Direct) Test(ctx context.Context) error { return d.provider.Test(ctx) }
 
-// Search scans the requested date window in group order and caches any generated NZBs.
+// Search searches selected groups and caches generated NZBs.
 func (d *Direct) Search(ctx context.Context, query domain.Query, progress func(int64, int64)) ([]domain.Result, error) {
 	if err := d.Validate(query); err != nil {
 		return nil, err
+	}
+	if query.Date == "" {
+		return d.searchArchive(ctx, query, progress)
 	}
 	if d.settings.Step < 1 || d.settings.Connections < 1 {
 		return nil, errors.New("direct search requires positive batch and connection limits")

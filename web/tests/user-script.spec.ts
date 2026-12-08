@@ -29,15 +29,20 @@ test('userscript waits for manual thanks and starts one search on click', async 
   if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
   const origin = new URL(baseURL).origin;
   const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
+  const sourceUrl = `${forum}/d/101/7`;
+  const sourceBoard = 'kids-children-12';
   const job = {
     id: jobId,
     status: 'done',
-    query: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', firstHit: true },
+    query: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', firstHit: true, sourceUrl, sourceBoard },
     createdAt: '2026-01-01T00:00:00Z',
     results: [],
     engines: {},
   };
   const writes: { path: string; body: unknown }[] = [];
+  await context.route(`${origin}/api/v1/header-archive/activity`, (route) => route.fulfill({
+    json: { enabled: false, running: false },
+  }));
   await context.route(`${origin}/version`, (route) => route.fulfill({
     json: { version: '0.5.0-fixture', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
   }));
@@ -48,16 +53,24 @@ test('userscript waits for manual thanks and starts one search on click', async 
       writes.push({ path, body: request.postDataJSON() });
       return route.fulfill({ status: 201, json: job });
     }
+    if (path === '/api/v1/history') return route.fulfill({ json: { items: [{ job, sends: [] }, { job: { ...job, id: 'no-source', query: { header: 'Earlier search', title: 'Earlier search', firstHit: true } }, sends: [] }] } });
     if (path === `/api/v1/jobs/${jobId}`) return route.fulfill({ json: job });
     if (path === `/api/v1/jobs/${jobId}/events`) return route.fulfill({
       contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
     });
     await route.fulfill({ json: [] });
   });
-  await loadForum(page, '/d/101-sample', `
+  await loadForum(page, '/d/101-sample/4?example=ignored#elsewhere', `
+    <script id="flarum-json-payload" type="application/json">${JSON.stringify({
+      resources: [{ type: 'tags', id: 'unrelated', attributes: { slug: 'other-99', isPrimary: true } }],
+      apiDocument: {
+        data: { type: 'discussions', id: '101', relationships: { tags: { data: [{ type: 'tags', id: '11' }] } } },
+        included: [{ type: 'tags', id: '11', attributes: { slug: sourceBoard, isPrimary: true, isHidden: false } }],
+      },
+    })}</script>
     <h1 class="DiscussionHero-title">Discussion title</h1>
     <dl class="abook-rail-specs"><dt>Author</dt><dd>Discussion author</dd></dl>
-    <article class="Post-body">
+    <div class="PostStream-item" data-number="7"><article class="Post-body">
       <table><tbody><tr><td class="abook-release-info">
         <strong>General Information</strong><br>
         ===================<br>
@@ -66,7 +79,7 @@ test('userscript waits for manual thanks and starts one search on click', async 
         Read By: <span>Sample Narrator</span>
       </td></tr></tbody></table>
       <div id="release" class="abook-gate abook-gate-locked"><button type="button">Say thanks</button></div>
-    </article>
+    </article></div>
   `);
   await page.evaluate(() => {
     const release = document.querySelector('#release')!;
@@ -101,13 +114,63 @@ test('userscript waits for manual thanks and starts one search on click', async 
   expect(destination.origin).toBe(origin);
   expect(destination.pathname).toBe('/search');
   expect(destination.searchParams.get('auto')).toBe('1');
+  expect(destination.searchParams.get('source_url')).toBe(sourceUrl);
+  expect(destination.searchParams.get('source_board')).toBe(sourceBoard);
   expect(destination.searchParams.has('send')).toBe(false);
   const [scout] = await Promise.all([page.waitForEvent('popup'), link.click()]);
   await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
   expect(writes).toEqual([{
     path: '/api/v1/jobs',
-    body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [] },
+    body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [], sourceUrl, sourceBoard },
   }]);
+  await scout.reload();
+  await scout.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(scout).toHaveURL((url) => url.searchParams.get('source_url') === sourceUrl);
+  await expect(scout).toHaveURL((url) => url.searchParams.get('source_board') === sourceBoard);
+
+  await scout.getByRole('link', { name: 'History', exact: true }).click();
+  const original = scout.getByRole('link', { name: 'Original post · abook.link', exact: true });
+  await expect(original).toHaveCount(1);
+  await expect(original).toHaveAttribute('href', sourceUrl);
+  await expect(original).toHaveAttribute('target', '_blank');
+  await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
+  await expect(scout.getByRole('link', { name: 'Forum · abook.link', exact: true })).toHaveAttribute('href', `${forum}/t/${sourceBoard}`);
+  const row = scout.getByRole('row').filter({ has: original });
+  await row.getByRole('link', { name: 'Search again', exact: true }).click();
+  await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
+  expect(writes).toHaveLength(2);
+  expect(writes[1].body).toMatchObject({ sourceUrl, sourceBoard });
+});
+
+test('userscript selects the current child board after navigating away from the initial discussion', async ({ page }) => {
+  await loadForum(page, '/d/101-sample', `
+    <script id="flarum-json-payload" type="application/json">{
+      "apiDocument": {
+        "data": {"type":"discussions","id":"101","relationships":{"tags":{"data":[{"type":"tags","id":"11"}]}}},
+        "included":[{"type":"tags","id":"11","attributes":{"slug":"kids-children-12","isPrimary":true}}]
+      }
+    }</script>
+    <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: SAMPLE</p></div></div>`);
+  await installFixture(page, fixtureOrigin);
+  const link = page.getByRole('link', { name: searchLink });
+  await expect(link).toHaveAttribute('href', /source_board=kids-children-12/);
+  await page.evaluate(() => {
+    history.pushState({}, '', '/d/102-next');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(link).not.toHaveAttribute('href', /source_board/);
+  await page.evaluate(() => {
+    const parent = { data: { id: '20', attributes: { slug: 'non-fiction-20', isPrimary: true } } };
+    const child = {
+      data: {
+        id: '21', attributes: { slug: 'biography-21' },
+        relationships: { parent: { data: { type: 'tags', id: '20' } } },
+      },
+    };
+    Object.assign(window, { app: { current: { get: () => ({ id: () => '102', tags: () => [parent, child] }) } } });
+    document.querySelector('.abook-gate-body p')!.textContent = 'Search: NEXT SAMPLE';
+  });
+  await expect(link).toHaveAttribute('href', /source_board=biography-21/);
 });
 
 test('the unlocked action fits narrow layouts and adapts to the forum theme', async ({ page }) => {
@@ -146,13 +209,13 @@ test('userscript reads General Information per post and fills in missing metadat
   await loadForum(page, '/d/103-multiple-releases', `
     <h1 class="DiscussionHero-title">Series Discussion</h1>
     <dl class="abook-rail-specs"><dt>Author</dt><dd>Sidebar Author</dd></dl>
-    <article class="Post-body">
+    <article class="PostStream-item Post-body" data-number="1">
       <p><strong>General Information</strong><br>Title: First Book</p>
       <p><strong>Description</strong></p>
       <p>Author: A character in the description.</p>
       <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: FIRST FIXTURE</p></div></div>
     </article>
-    <article class="Post-body">
+    <article class="PostStream-item Post-body" data-number="8">
       <p>General Information<br>AUTHORS: Release Author, Other Author</p>
       <div class="abook-gate abook-gate-open"><div class="abook-gate-body"><p>Search: SECOND FIXTURE</p></div></div>
     </article>`);
@@ -161,6 +224,10 @@ test('userscript reads General Information per post and fills in missing metadat
   await expect(links).toHaveCount(2);
   const titles = await links.evaluateAll((elements) =>
     elements.map((element) => new URL((element as HTMLAnchorElement).href).searchParams.get('title')));
+  expect(await links.evaluateAll((elements) => elements.map((element) =>
+    new URL((element as HTMLAnchorElement).href).searchParams.get('source_url')))).toEqual([
+    `${forum}/d/103/1`, `${forum}/d/103/8`,
+  ]);
   expect(titles).toEqual(['Sidebar Author - First Book', 'Release Author, Other Author - Series Discussion']);
 });
 
@@ -199,6 +266,7 @@ test('userscript handles discussion navigation and optional passwords', async ({
   const withPassword = new URLSearchParams(second);
   expect(withoutPassword.get('header')).toBe('CODE WITHOUT PASSWORD');
   expect(withoutPassword.get('title')).toBe('Another Example');
+  expect(withoutPassword.get('source_url')).toBe(`${forum}/d/102`);
   expect(withoutPassword.has('password')).toBe(false);
   expect(withPassword.get('header')).toBe('CODE WITH PASSWORD');
   expect(withPassword.get('password')).toBe('old.example');
@@ -209,4 +277,42 @@ test('userscript handles discussion navigation and optional passwords', async ({
   await expect(links).toHaveCount(1);
   const remaining = await links.evaluate((link) => new URL((link as HTMLAnchorElement).href).searchParams.get('header'));
   expect(remaining).toBe('CODE WITH PASSWORD');
+});
+
+test('a shared unlock block gives each book its own search key, title, and optional password', async ({ page }) => {
+  await loadForum(page, '/d/105-series', `
+    <h1 class="DiscussionHero-title">Example Series</h1>
+    <dl class="abook-rail-specs"><dt>Author</dt><dd>Example Author</dd></dl>
+    <article class="PostStream-item" data-number="3"><div class="abook-gate abook-gate-open">
+      <div class="abook-gate-lbl"><span class="abook-gate-badge--open">Unlocked</span></div>
+      <div class="abook-gate-body">
+        <table><tr><td><strong>First Book</strong></td></tr></table>
+        <p><strong>Search Key:</strong></p>
+        <p>Code:</p><pre><code>HEADER ONE</code></pre>
+        <button class="abook-copy-btn">Copy string</button>
+        <p>Password:</p><p>Code:</p><pre><code>first-pass</code></pre>
+        <table><tr><td><strong>Second Book</strong></td></tr></table>
+        <p>Search Key:</p><p>Code:</p><pre><code>HEADER TWO</code></pre>
+        <p>Password:</p><p>Code:</p><pre><code>second-pass</code></pre>
+        <table><tr><td><strong>Third Book</strong></td></tr></table>
+        <p>Search Key:</p><p>Code:</p><pre><code>HEADER THREE</code></pre>
+      </div>
+    </div></article>
+  `);
+  await installFixture(page, fixtureOrigin);
+  const links = page.getByRole('link', { name: searchLink, exact: true });
+  await expect(links).toHaveCount(3);
+  await expect(page.locator('.abook-gate-lbl').getByRole('link')).toHaveCount(0);
+  await expect(page.locator('.abook-copy-btn + [data-nzb-scout-search]')).toHaveCount(1);
+  const searches = await links.evaluateAll((elements) => elements.map((element) =>
+    Object.fromEntries(new URL((element as HTMLAnchorElement).href).searchParams)));
+  expect(searches).toEqual([
+    { header: 'HEADER ONE', title: 'Example Author - First Book', password: 'first-pass', auto: '1', source_url: `${forum}/d/105/3` },
+    { header: 'HEADER TWO', title: 'Example Author - Second Book', password: 'second-pass', auto: '1', source_url: `${forum}/d/105/3` },
+    { header: 'HEADER THREE', title: 'Example Author - Third Book', auto: '1', source_url: `${forum}/d/105/3` },
+  ]);
+  await page.locator('.abook-gate').evaluate((gate) => gate.classList.replace('abook-gate-open', 'abook-gate-locked'));
+  await expect(links).toHaveCount(0);
+  await page.locator('.abook-gate').evaluate((gate) => gate.classList.replace('abook-gate-locked', 'abook-gate-open'));
+  await expect(links).toHaveCount(3);
 });
