@@ -95,8 +95,8 @@ jobs:
           done
           "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-amd64"
           "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-arm64/nzb-scout"
-      - name: Check the read-only container
-        run: sh scripts/container-smoke.sh "$IMAGE"
+      - name: Check the read-only container and journald startup logs
+        run: sh scripts/container-smoke.sh "$IMAGE" --log-driver journald
       - name: Check the example Compose deployment
         run: sh scripts/compose-smoke.sh "$IMAGE"
       - name: Check writable and read-only config file binds
