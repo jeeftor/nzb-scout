@@ -9,7 +9,7 @@ header_archive_schedule: "off" # off|30m|nightly|weekly
 header_archive_schedule_time: "00:00" # for nightly and weekly
 header_archive_schedule_timezone: "UTC" # IANA name, e.g. America/Denver
 header_archive_schedule_weekday: "sunday" # for weekly
-header_index_auto_import: false # opt in to local SQLite storage
+header_index_auto_import: true  # import saved batches when an archive is configured
 
 log:
   level: info                   # debug|info|warn|error

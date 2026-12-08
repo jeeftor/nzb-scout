@@ -72,4 +72,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M52 | **Forum links on Search** (ui.md). Show the original abook.link post and board with a search. | Verify both form and result views, older links with only a post, and hidden links for untrusted URL values. |
 
+| M53 | **Default automatic header imports** (header-index-pilot.md, config.md). Index saved batches automatically for configured archives and simplify Settings. | Verify default import, explicit opt-out compatibility, and a clean startup without an archive. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

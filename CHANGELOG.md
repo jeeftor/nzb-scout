@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.2
+
+- Index saved headers automatically when an archive is configured. Existing explicit opt-outs still apply.
+
 ## 0.11.1
 
 - Open the original abook.link post or board directly from Search.

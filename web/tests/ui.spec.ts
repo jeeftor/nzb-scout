@@ -70,7 +70,7 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
             header_archive_schedule_time: { value: '00:00', source: 'default', editable: true },
             header_archive_schedule_timezone: { value: 'UTC', source: 'default', editable: true },
             header_archive_schedule_weekday: { value: 'sunday', source: 'default', editable: true },
-            header_index_auto_import: { value: false, source: 'default', editable: true },
+            header_index_auto_import: { value: true, source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
@@ -685,16 +685,14 @@ test('settings lock environment fields and save file edits for restart', async (
   expect(changes).toEqual([{ search: { first_hit: false } }]);
 });
 
-test('Settings opts into automatic SQLite header imports after restart', async ({ page }) => {
-  const { changes } = await mockAPI(page);
+test('Settings keeps automatic index import out of the archive controls', async ({ page }) => {
+  await mockAPI(page);
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
-  const toggle = page.getByRole('checkbox', { name: 'Automatically import saved headers', exact: true });
-  await expect(toggle).not.toBeChecked();
-  await toggle.check();
-  await page.getByRole('button', { name: 'Save changes' }).click();
-  await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
-  expect(changes).toEqual([{ header_index_auto_import: true }]);
+  await expect(page.getByRole('combobox', { name: 'Header archive schedule' })).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: 'Automatically import saved headers' })).toHaveCount(0);
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('header index auto import');
+  await expect(page.getByRole('checkbox', { name: /Header index auto import/i })).toHaveCount(0);
 });
 
 test('Settings shows local time and saves the weekly header archive schedule for restart', async ({ page }) => {

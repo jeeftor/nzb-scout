@@ -18,7 +18,7 @@ Group articles with the existing yEnc parser, then build and cache NZBs in the s
 
 ## Automatic import
 
-Set `header_index_auto_import` to `true` in YAML, or enable **Automatically import saved headers** in **Settings → Direct search**, then restart. The default is off. The local index can require tens of GB. Ensure the local data directory has room for it before enabling.
+A configured archive imports saved batches into SQLite automatically by default. The local index can require tens of GB. Keep enough room in the local data directory. An explicit `header_index_auto_import: false` in YAML or `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=false` opts out after restart.
 
 On startup, reconcile archive batches for saved Direct search groups across configured providers. While the app runs, queue batches as soon as the archive publishes them and combine pending batches briefly before importing. Long archive runs can produce searchable rows before the download finishes. Live imports inspect the published files and their ledger entries without repeatedly scanning older archive directories. The queue itself is in memory. A restart reconciles any completed gzip files that were still queued. Automatic and manual imports share one import slot.
 
