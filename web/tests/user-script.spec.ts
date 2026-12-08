@@ -72,10 +72,12 @@ test('userscript waits for manual thanks and starts one search on click', async 
     const release = document.querySelector('#release')!;
     release.querySelector('button')!.addEventListener('click', () => {
       release.classList.replace('abook-gate-locked', 'abook-gate-open');
-      release.innerHTML = `<div class="abook-gate-body">
+      release.innerHTML = `<div class="abook-gate-lbl">
+        <span class="abook-gate-badge abook-gate-badge--open">Unlocked</span>
+      </div><div class="abook-gate-body">
         <p><span> Search: </span></p><pre><code>EXAMPLE + &amp; release</code></pre>
-        <button id="copy-search" class="abook-copy-btn" type="button">Copy string</button>
-        <p id="password-label">Password:</p><pre><code>sample +#&amp;?</code></pre>
+        <button class="abook-copy-btn" type="button">Copy string</button>
+        <p>Password:</p><pre><code>sample +#&amp;?</code></pre>
         <button class="abook-copy-btn" type="button">Copy string</button>
       </div>`;
     });
@@ -86,10 +88,9 @@ test('userscript waits for manual thanks and starts one search on click', async 
   await expect(link).toHaveCount(0);
   await page.getByRole('button', { name: 'Say thanks' }).click();
   await expect(link).toHaveCount(1);
-  expect(await link.evaluate((element) => ({
-    previous: element.parentElement?.previousElementSibling?.id,
-    next: element.parentElement?.nextElementSibling?.id,
-  }))).toEqual({ previous: 'copy-search', next: 'password-label' });
+  const status = page.locator('.abook-gate-lbl');
+  await expect(status.getByRole('link', { name: searchLink, exact: true })).toHaveCount(1);
+  await expect(status.getByText('Unlocked', { exact: true })).toBeVisible();
   expect(writes).toEqual([]);
   const icon = link.locator('img');
   await expect(icon).toHaveAttribute('alt', '');
@@ -107,6 +108,38 @@ test('userscript waits for manual thanks and starts one search on click', async 
     path: '/api/v1/jobs',
     body: { header: 'EXAMPLE + & release', title: 'Sample Author - The Example Book', password: 'sample +#&?', groups: [] },
   }]);
+});
+
+test('the unlocked action fits narrow layouts and adapts to the forum theme', async ({ page }) => {
+  await loadForum(page, '/d/104-search-action', `
+    <style>.abook-gate { padding: 24px; } .abook-btn { border: 1px solid; padding: 8px 12px; }</style>
+    <div class="abook-gate abook-gate-open">
+      <div class="abook-gate-lbl"><span class="abook-gate-badge--open">Unlocked</span></div>
+      <div class="abook-gate-body"><p>Search: SAMPLE HEADER</p></div>
+    </div>`);
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
+  await page.setViewportSize({ width: 640, height: 480 });
+  await installFixture(page, fixtureOrigin);
+  const label = page.getByText('Unlocked', { exact: true });
+  const link = page.getByRole('link', { name: searchLink, exact: true });
+  const badge = (await label.boundingBox())!;
+  const desktop = (await link.boundingBox())!;
+  expect(desktop.x).toBeGreaterThan(badge.x + badge.width);
+  expect(Math.abs(desktop.y + desktop.height / 2 - badge.y - badge.height / 2)).toBeLessThan(2);
+  await expect(link).toHaveCSS('background-color', 'rgb(244, 193, 90)');
+  expect(await link.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe('none');
+  await page.keyboard.press('Tab');
+  await expect(link).toBeFocused();
+  await expect(link).toHaveCSS('outline-style', 'solid');
+
+  await page.setViewportSize({ width: 260, height: 480 });
+  await page.evaluate(() => { document.documentElement.dataset.theme = 'light'; });
+  const mobile = (await link.boundingBox())!;
+  const narrowBadge = (await label.boundingBox())!;
+  expect(mobile.y).toBeGreaterThan(narrowBadge.y + narrowBadge.height);
+  expect(mobile.x + mobile.width).toBeLessThan(260);
+  await expect(link).toHaveCSS('background-color', 'rgb(255, 237, 189)');
+  await expect(link).toHaveCSS('box-shadow', 'none');
 });
 
 test('userscript reads General Information per post and fills in missing metadata', async ({ page }) => {
@@ -161,6 +194,7 @@ test('userscript handles discussion navigation and optional passwords', async ({
   await expect(links).toHaveCount(2);
   const [first, second] = await links.evaluateAll((elements) =>
     elements.map((element) => new URL((element as HTMLAnchorElement).href).search));
+  await expect(page.locator('pre + div').getByRole('link', { name: searchLink, exact: true })).toHaveCount(2);
   const withoutPassword = new URLSearchParams(first);
   const withPassword = new URLSearchParams(second);
   expect(withoutPassword.get('header')).toBe('CODE WITHOUT PASSWORD');

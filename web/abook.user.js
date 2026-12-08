@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.2
+// @version      1.0.3
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -16,6 +16,44 @@
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
+  const style = document.createElement('style');
+  style.textContent = `
+    .abook-gate-lbl:has(> [data-nzb-scout-search]) {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: .5rem .75rem;
+    }
+    [data-nzb-scout-search] { margin-block: .5em; max-width: 100%; }
+    .abook-gate-lbl > [data-nzb-scout-search] { margin-block: 0; }
+    [data-nzb-scout-search] > a.abook-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: .4em;
+      box-sizing: border-box;
+      max-width: 100%;
+      white-space: normal;
+      font-weight: 650;
+      color: #2c1c00;
+      background: #f4c15a;
+      border-color: #e0a63b;
+      box-shadow: 0 0 12px rgb(255 188 61 / 36%);
+      text-decoration: none;
+    }
+    [data-nzb-scout-search] img { flex: none; }
+    [data-theme^="light"] [data-nzb-scout-search] > a.abook-btn {
+      color: #3d2700;
+      background: #ffedbd;
+      border-color: #a76b11;
+      box-shadow: none;
+    }
+    [data-nzb-scout-search] > a.abook-btn:hover { filter: brightness(1.06); }
+    [data-nzb-scout-search] > a.abook-btn:focus-visible {
+      outline: 2px solid #b97814;
+      outline-offset: 3px;
+    }
+  `;
+  document.head.append(style);
 
   function readRelease(body) {
     let header = '';
@@ -82,8 +120,10 @@
       return;
     }
     for (const body of document.querySelectorAll('.abook-gate .abook-gate-body')) {
-      let row = body.querySelector(rowSelector);
-      const release = body.closest('.abook-gate-open') && readRelease(body);
+      const gate = body.closest('.abook-gate');
+      const label = gate.querySelector(':scope > .abook-gate-lbl');
+      let row = label?.querySelector(rowSelector) ?? body.querySelector(rowSelector);
+      const release = gate.classList.contains('abook-gate-open') && readRelease(body);
       if (!release?.searchField) {
         row?.remove();
         continue;
@@ -98,14 +138,10 @@
       if (!row) {
         row = document.createElement('div');
         row.dataset.nzbScoutSearch = '';
-        row.style.marginBlock = '.5em';
         const link = document.createElement('a');
         link.className = 'abook-btn ghost sm';
         link.target = '_blank';
         link.rel = 'noopener noreferrer';
-        link.style.display = 'inline-flex';
-        link.style.alignItems = 'center';
-        link.style.gap = '.4em';
         const icon = document.createElement('img');
         icon.src = logoURL;
         icon.alt = '';
@@ -115,6 +151,10 @@
         row.append(link);
       }
       row.firstElementChild.href = destination.href;
+      if (label?.querySelector('.abook-gate-badge--open')) {
+        if (row.parentElement !== label) label.append(row);
+        continue;
+      }
       const next = release.searchField.nextElementSibling;
       const anchor = next?.matches('button.abook-copy-btn') ? next : release.searchField;
       if (anchor.nextElementSibling !== row) anchor.after(row);

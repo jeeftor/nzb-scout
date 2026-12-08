@@ -4,6 +4,8 @@
 
 A self-hosted app for finding Usenet posts by **header**, checking article availability, and downloading an NZB or queuing it in **SABnzbd**. The web UI and API both accept an optional title and archive password.
 
+[User guide](docs/user-guide.md) · [Releases](https://github.com/jeeftor/nzb-scout/releases)
+
 ## Features
 
 - **Search engines.** Search NZBIndex and BinSearch, then Easynews or a direct NNTP scan with a newsgroup and post date. NZBKing is configurable and starts disabled. [Search engines](spec/engines.md)
@@ -53,22 +55,7 @@ Both screenshots use sample data.
 
 ## Run with Docker Compose and SABnzbd
 
-Use the [Compose example](compose.example.yaml) for a SABnzbd setup. Choose either this example or the quick start above, since both use port 8080. From the repository directory, create a local `.env` with the SABnzbd URL as seen from the container. Save your full SABnzbd API key in `secrets/sab_api_key` using an editor.
-
-```dotenv
-SABNZBD_URL=http://sabnzbd.example.net:8080
-```
-
-```sh
-mkdir -p secrets
-chmod 0700 secrets
-# After saving the API key file
-chmod 0444 secrets/sab_api_key
-docker compose -f compose.example.yaml up -d
-curl -fsS http://127.0.0.1:8080/version
-```
-
-The example binds to loopback and persists data in named volumes. Set `NZBSCOUT_IMAGE` in `.env` to pin an exact image version. Configure the connections mapped by the example through Compose. If you want to edit a mapped field in Settings, remove its environment mapping first. An empty environment value still locks the field. [Compose configuration](spec/container.md#example-deployment-composeexampleyaml)
+Follow the [Docker Compose guide](docs/user-guide.md#deploy-with-docker-compose) to start a pinned release and verify a paused send to SABnzbd. The [Compose example](compose.example.yaml) binds to loopback and persists state in named volumes. To edit a mapped connection field in Settings, remove its environment mapping first. An empty environment value still locks the field.
 
 ### Set up connections
 
@@ -82,7 +69,7 @@ To keep the YAML in your deployment checkout, replace the example's `config:/con
 
 ## Use the abook.link userscript
 
-Install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The script uses the server address shown on that page for searches and update checks. After you click **Say thanks** on a release, click **Search in nzb-scout** under its search string to start a search in a new tab.
+Install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The script uses the server address shown on that page for searches and update checks. After you click **Say thanks** on a release, click **Search in nzb-scout** beside **Unlocked** to start a search in a new tab.
 
 ## Search from a URL
 
