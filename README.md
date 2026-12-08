@@ -97,7 +97,7 @@ Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `se
 
 An engine can find a result before nzb-scout tries to download the NZB. The Settings test runs its own diagnostic query. Engine failures appear in the logs at warning level with an operation and a safe reason. Set `NZBSCOUT_LOG_LEVEL=debug` and restart to include successful searches, NZB fetches, parsing, and cache operations. Search terms, keys, and response bodies stay out of these diagnostics.
 
-If a result fails to download or check, turn off **Stop at first hit** under **More options** and search again so other enabled engines can finish.
+If a result fails to download or check, turn off **Stop at first hit** under **Search engine options** and search again so other enabled engines can finish.
 
 ## License and credits
 

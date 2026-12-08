@@ -87,7 +87,8 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 │ │ ▌b7Kq2LmZx9Pw4T                                     (mono, --t-hero) │ │
 │ │──────────────────────────────────────────────────────────────────────│ │
 │ │ Title [                    ]  Password [          ◉]                  │ │
-│ │ More options  (groups, post date, engines, first hit wins)           │ │
+│ │ Direct search groups and post date                                  │ │
+│ │ Search engine options                                                │ │
 │ │                                                   [ Search ]         │ │
 │ └──────────────────────────────────────────────────────────────────────┘ │
 │  Paste an nzblnk:// link anywhere to fill this in.                       │
@@ -169,7 +170,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Components
 | Component | Notes and states |
 |---|---|
-| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **More options** is a disclosure holding groups (chip input; Enter or comma adds), post date (date, or datetime-local), engine checkboxes, and a "Stop at first hit" switch. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Direct search groups and post date** holds the group chip input (Enter or comma adds) and post date. **Search engine options** holds engine checkboxes and **Stop at first hit**. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
@@ -194,9 +195,9 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 
 Search results use **Download NZB** as the primary action until SABnzbd is configured. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
 
-Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, search defaults and completeness. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
+Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Search & engines**, show **Search groups** for Direct search as a comma-separated list. Public indexer settings show their applicable fields. In the search form's **More options**, show the active default groups beside the per-search **Search groups** input and post date.
+Under **Settings → Direct search**, show **Search groups** first as a comma-separated list. In the search form, show the active defaults beside the per-search **Search groups** input and post date.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy

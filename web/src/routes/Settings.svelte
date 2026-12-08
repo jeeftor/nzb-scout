@@ -14,7 +14,7 @@
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
   type TestTarget = 'engines' | 'providers'
-  type Section = 'connections' | 'search' | 'advanced' | 'shortcuts'
+  type Section = 'connections' | 'search' | 'directsearch' | 'advanced' | 'shortcuts'
 
   const { version }: { version: Version | null | undefined } = $props()
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
@@ -29,6 +29,7 @@
   const sections: { key: Section; label: string }[] = [
     { key: 'connections', label: 'Connections' },
     { key: 'search', label: 'Search & engines' },
+    { key: 'directsearch', label: 'Direct search' },
     { key: 'advanced', label: 'Advanced' },
     { key: 'shortcuts', label: 'Shortcuts' },
   ]
@@ -39,6 +40,7 @@
     { key: 'search', label: 'Search', section: 'search' },
     { key: 'engines', label: 'Engines', section: 'search' },
     { key: 'check', label: 'Completeness checks', section: 'search' },
+    { key: 'directsearch', label: 'Direct search', section: 'directsearch' },
     { key: 'log', label: 'Logging', section: 'advanced' },
     { key: 'history', label: 'History', section: 'advanced' },
     { key: 'server', label: 'Server', section: 'advanced' },
@@ -72,9 +74,11 @@
     for (const [path, field] of Object.entries(view?.fields ?? {})) {
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
-      const fields = grouped.get(name) ?? []
-      fields.push([path, field])
-      grouped.set(name, fields)
+      const group = name === 'engines' && item === 'directsearch' ? 'directsearch' : name
+      const fields = grouped.get(group) ?? []
+      if (path === directGroupsPath) fields.unshift([path, field])
+      else fields.push([path, field])
+      grouped.set(group, fields)
     }
     return configGroups.flatMap((group) => {
       const fields = grouped.get(group.key)
@@ -454,7 +458,7 @@
 
 {#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
-  <h2 id="settings-configuration">{filtering ? 'Matching settings' : 'Configuration'}</h2>
+  <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : 'Configuration'}</h2>
   {#if configError}<p role="alert" class="failed">{configError}</p>{/if}
   {#if view}
     {#if view.restartRequired}
@@ -464,11 +468,13 @@
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
         {#if filtering && !visibleGroups.length}
           <p class="muted" role="status">No settings match your search.</p>
+        {:else if section === 'directsearch' && !visibleGroups.length}
+          <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
         {/if}
         {#each visibleGroups as group (group.key)}
-          {#if filtering}
+          {#if filtering || group.key === 'directsearch'}
             <div class="matching-group">
-              <h3>{group.label}</h3>
+              {#if filtering}<h3>{group.label}</h3>{/if}
               {#each group.fields as [path, field] (path)}
                 {@render configurationField(path, field)}
               {/each}
@@ -530,7 +536,7 @@
   .settings-heading { display: grid; gap: .75rem 1.5rem; margin-block-end: 1rem; }
   .settings-heading h1 { margin: 0; }
   .setting-search { display: grid; gap: .375rem; }
-  .settings-sections { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; margin-block-end: 1rem; }
+  .settings-sections { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin-block-end: 1rem; }
   .settings-sections button { min-block-size: 2.75rem; padding-inline: .5rem; }
   .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); }
   .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }

@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.5.0';
+const fixtureVersion = '0.5.1';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -55,6 +55,7 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
+            'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
@@ -347,43 +348,61 @@ test('settings lock environment fields and save file edits for restart', async (
   expect(changes).toEqual([{ search: { first_hit: false } }]);
 });
 
-test('Settings separates sections, filters fields, and preserves the search group list while editing', async ({ page }) => {
+test('Settings shows default groups under Direct search and preserves edits across sections and filters', async ({ page }, testInfo) => {
   const { changes } = await mockAPI(page);
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Connection setup' })).toBeVisible();
   await expect(page.getByLabel('Search groups', { exact: true })).toHaveCount(0);
   const finder = page.getByLabel('Find a setting', { exact: true });
-  await finder.fill('search groups');
   const groups = page.getByLabel('Search groups', { exact: true });
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   await expect(groups).toHaveValue('alt.binaries.mp3.abooks');
+  await expect(page.getByLabel('Direct search provider', { exact: true })).toHaveValue('primary');
+  await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
   await groups.fill('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await finder.fill('search groups');
+  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
   await finder.fill('server.base_url');
   await expect(page.getByText('https://nzb.example.net', { exact: true })).toBeVisible();
   await finder.fill('');
   await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   const engines = page.locator('details').filter({ has: page.getByText('Engines', { exact: true }) });
   await engines.getByText('Engines', { exact: true }).click();
-  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await expect(groups).toHaveCount(0);
   await expect(page.getByLabel('BinSearch enabled', { exact: true })).toBeVisible();
   await expect(page.getByLabel('BinSearch connections', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
   await page.getByRole('button', { name: 'Save changes' }).click();
   expect(changes).toEqual([{ engines: [{ name: 'directsearch', groups: ['alt.binaries.mp3.abooks', 'alt.binaries.fixture'] }] }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
 });
 
-test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }) => {
+test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+  await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('More options', { exact: true }).click();
+  await page.getByText('Direct search groups and post date', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
   await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
   await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
   await page.getByLabel('Search groups', { exact: true }).fill('alt.binaries.fixture');
+  await page.getByText('Search engine options', { exact: true }).click();
+  await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
+  await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
-  expect(searches).toEqual([expect.objectContaining({ groups: ['alt.binaries.fixture'], date: '2026-12-07' })]);
+  expect(searches).toEqual([expect.objectContaining({ groups: ['alt.binaries.fixture'], date: '2026-12-07', engines: ['directsearch'] })]);
 });
 
 test('direct search displays the fraction of headers scanned', async ({ page }) => {
