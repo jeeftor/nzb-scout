@@ -1,9 +1,11 @@
 package nntp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/mail"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +21,135 @@ type Overview struct {
 	Bytes     int64
 }
 
+type overviewMode int32
+
+const (
+	overviewUnknown overviewMode = iota
+	overviewOver
+	overviewXhdr
+	overviewXover
+	overviewUnsupported
+)
+
+var (
+	errNoOverview        = errors.New("NNTP provider does not support overview commands")
+	errUnsupportedMethod = errors.New("NNTP overview method is not supported")
+)
+
+// commandName returns the single-request overview command for a mode.
+func (m overviewMode) commandName() string {
+	if m == overviewXover {
+		return "XOVER"
+	}
+	return "OVER"
+}
+
+// unsupportedOverviewCode reports status codes that mean the server lacks the command.
+func unsupportedOverviewCode(code int) bool {
+	switch code {
+	case 400, 500, 501, 502:
+		return true
+	}
+	return false
+}
+
+// OverviewMode names the detected overview command, or "" before detection.
+func (p *Provider) OverviewMode() string {
+	switch overviewMode(p.overview.Load()) {
+	case overviewOver:
+		return "over"
+	case overviewXhdr:
+		return "xhdr"
+	case overviewXover:
+		return "xover"
+	}
+	return ""
+}
+
+// ensureOverview returns the provider's overview method, probing once per provider.
+// The probe uses a one-article range so detection stays cheap.
+func (p *Provider) ensureOverview(s *Session, article int64) (overviewMode, error) {
+	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown {
+		if mode == overviewUnsupported {
+			return 0, errNoOverview
+		}
+		return mode, nil
+	}
+	p.overviewMu.Lock()
+	defer p.overviewMu.Unlock()
+	if mode := overviewMode(p.overview.Load()); mode != overviewUnknown {
+		if mode == overviewUnsupported {
+			return 0, errNoOverview
+		}
+		return mode, nil
+	}
+	for _, mode := range []overviewMode{overviewOver, overviewXhdr, overviewXover} {
+		supported, err := s.probeOverview(mode, article)
+		if err != nil {
+			return 0, err
+		}
+		if supported {
+			p.overview.Store(int32(mode))
+			return mode, nil
+		}
+	}
+	p.overview.Store(int32(overviewUnsupported))
+	return 0, errNoOverview
+}
+
+// probeOverview checks whether a method answers a one-article overview request.
+func (s *Session) probeOverview(mode overviewMode, article int64) (bool, error) {
+	if mode == overviewXhdr {
+		return s.probeXhdr(article)
+	}
+	code, _, err := s.command(fmt.Sprintf("%s %d-%d", mode.commandName(), article, article))
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case unsupportedOverviewCode(code):
+		return false, nil
+	case code == 224:
+		return true, s.drainOverview()
+	case code == 420 || code == 423:
+		return true, nil
+	default:
+		return false, unexpected("overview", code)
+	}
+}
+
+// probeXhdr checks XHDR support through its required subject field.
+func (s *Session) probeXhdr(article int64) (bool, error) {
+	code, _, err := s.command(fmt.Sprintf("XHDR subject %d-%d", article, article))
+	if err != nil {
+		return false, err
+	}
+	switch {
+	case unsupportedOverviewCode(code):
+		return false, nil
+	case code == 221 || code == 282:
+		return true, s.drainOverview()
+	case code == 430 || code == 420 || code == 423:
+		return true, nil
+	default:
+		return false, unexpected("XHDR", code)
+	}
+}
+
+// drainOverview consumes a multiline overview response without parsing it.
+func (s *Session) drainOverview() error {
+	for {
+		line, err := s.readLine()
+		if err != nil {
+			s.Close()
+			return err
+		}
+		if line == "." {
+			return nil
+		}
+	}
+}
+
 // Overview streams records with usable dates and message IDs in the inclusive range.
 // The visitor may stop a scan by returning an error. The session then closes.
 func (s *Session) Overview(first, last int64, visit func(Overview) error) error {
@@ -28,9 +159,31 @@ func (s *Session) Overview(first, last int64, visit func(Overview) error) error 
 	if visit == nil {
 		return errors.New("NNTP overview requires a visitor")
 	}
-	code, err := s.requestOverview(fmt.Sprintf("%d-%d", first, last))
+	for attempt := 0; attempt < 2; attempt++ {
+		mode, err := s.provider.ensureOverview(s, first)
+		if err != nil {
+			return err
+		}
+		err = s.fetchOverview(first, last, mode, visit)
+		if !errors.Is(err, errUnsupportedMethod) {
+			return err
+		}
+		s.provider.overview.CompareAndSwap(int32(mode), int32(overviewUnknown))
+	}
+	return errNoOverview
+}
+
+// fetchOverview reads one range with a known method.
+func (s *Session) fetchOverview(first, last int64, mode overviewMode, visit func(Overview) error) error {
+	if mode == overviewXhdr {
+		return s.xhdrOverview(first, last, visit)
+	}
+	code, _, err := s.command(fmt.Sprintf("%s %d-%d", mode.commandName(), first, last))
 	if err != nil {
 		return err
+	}
+	if unsupportedOverviewCode(code) {
+		return errUnsupportedMethod
 	}
 	switch code {
 	case 420, 423:
@@ -69,16 +222,115 @@ func (s *Session) Overview(first, last int64, visit func(Overview) error) error 
 	}
 }
 
-func (s *Session) requestOverview(articleRange string) (int, error) {
-	if !s.xover {
-		code, _, err := s.command("OVER " + articleRange)
-		if err != nil || (code != 500 && code != 501) {
-			return code, err
+// xhdrFields lists the header fields merged into each overview row.
+var xhdrFields = []string{"subject", "from", "date", "message-id", "bytes"}
+
+// xhdrOverview issues one XHDR request per field and merges rows by article number.
+func (s *Session) xhdrOverview(first, last int64, visit func(Overview) error) error {
+	columns := make([]map[int64]string, len(xhdrFields))
+	seen := make(map[int64]struct{})
+	var numbers []int64
+	for i, name := range xhdrFields {
+		values, supported, err := s.xhdrField(name, first, last)
+		if err != nil {
+			return err
 		}
-		s.xover = true
+		if !supported {
+			if name == "subject" {
+				return errUnsupportedMethod
+			}
+			continue
+		}
+		columns[i] = values
+		for number := range values {
+			if _, ok := seen[number]; !ok {
+				seen[number] = struct{}{}
+				numbers = append(numbers, number)
+			}
+		}
 	}
-	code, _, err := s.command("XOVER " + articleRange)
-	return code, err
+	slices.Sort(numbers)
+	column := func(index int, number int64) string {
+		if values := columns[index]; values != nil {
+			return values[number]
+		}
+		return ""
+	}
+	for _, number := range numbers {
+		// Match the overview field order: subject, from, date, message-id, then bytes at index 6.
+		fields := []string{"", column(0, number), column(1, number), column(2, number), column(3, number), "", column(4, number), ""}
+		item, ok := parseOverview(number, fields)
+		if !ok {
+			continue
+		}
+		if err := visit(item); err != nil {
+			s.Close()
+			return err
+		}
+	}
+	return nil
+}
+
+// xhdrField returns one header field's values over an article range.
+// supported is false when the server rejects the field command.
+func (s *Session) xhdrField(name string, first, last int64) (map[int64]string, bool, error) {
+	code, _, err := s.command(fmt.Sprintf("XHDR %s %d-%d", name, first, last))
+	if err != nil {
+		return nil, false, err
+	}
+	switch {
+	case unsupportedOverviewCode(code):
+		return nil, false, nil
+	case code == 221 || code == 282:
+	case code == 430 || code == 420 || code == 423:
+		return map[int64]string{}, true, nil
+	default:
+		return nil, false, unexpected("XHDR "+name, code)
+	}
+	values := make(map[int64]string)
+	previous := first - 1
+	for {
+		line, err := s.readLine()
+		if err != nil {
+			s.Close()
+			return nil, false, err
+		}
+		if line == "." {
+			return values, true, nil
+		}
+		numberText, value, _ := strings.Cut(line, " ")
+		number, err := strconv.ParseInt(numberText, 10, 64)
+		if err != nil || number <= previous || number > last {
+			s.Close()
+			return nil, false, errors.New("invalid NNTP overview article number")
+		}
+		previous = number
+		values[number] = value
+	}
+}
+
+// ProbeOverview verifies group selection and overview support, returning the method name.
+func (p *Provider) ProbeOverview(ctx context.Context, group string) (string, error) {
+	session, err := p.Open(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer session.Close()
+	first, last, err := session.Group(group)
+	if err != nil {
+		return "", err
+	}
+	if last == 0 {
+		if mode := p.OverviewMode(); mode != "" {
+			return mode, nil
+		}
+		return "", errors.New("NNTP group has no articles for an overview probe")
+	}
+	probeFirst := max(first, last-31)
+	if err := session.Overview(probeFirst, last, func(Overview) error { return nil }); err != nil {
+		return "", err
+	}
+	return p.OverviewMode(), nil
 }
 
 func parseOverview(number int64, fields []string) (Overview, bool) {

@@ -23,7 +23,9 @@ func TestSparseOverviewAndArticleAvailability(t *testing.T) {
 		{"GROUP alt.binaries.absent", "411 no such group\r\n"},
 		{"GROUP alt.binaries.empty", "211 0 1 0 alt.binaries.empty\r\n"},
 		{"GROUP alt.binaries.fixture", "211 2 17 20 alt.binaries.fixture\r\n"},
-		{"OVER 17-20", "500 use the older command\r\n"},
+		{"OVER 17-17", "400 unrecognized command\r\n"},
+		{"XHDR subject 17-17", "501 not implemented\r\n"},
+		{"XOVER 17-17", "423 no articles in range\r\n"},
 		{"XOVER 17-20", "224 overview follows\r\n" +
 			"17\tFirst fixture\tPoster <poster@example.net>\tMon, 7 Dec 2026 19:00:00 +0100\t<first@example.net>\t\t401\t5\r\n" +
 			"20\tSecond fixture\tPoster\tMon, 7 Dec 2026 19:01:00 +0100\t<second@example.net>\t\t423\t6\r\n.\r\n"},
@@ -80,13 +82,15 @@ func TestSparseOverviewAndArticleAvailability(t *testing.T) {
 func TestOverviewSkipsUnusableMetadataAndAcceptsOmittedTrailingFields(t *testing.T) {
 	const date = "Mon, 7 Dec 2026 19:00:00 +0100"
 	provider := New(fixture(t, func(conn net.Conn) {
-		serve(t, conn, append(authenticated(), exchange{"OVER 17-22", "224 overview follows\r\n" +
-			"17\tMalformed date\tPoster\tgarbage\t<first@example.net>\t\t401\t5\r\n" +
-			"18\tMalformed ID\tPoster\t" + date + "\t<unsafe ID>\t\t423\t6\r\n" +
-			"19\r\n" +
-			"20\tMissing trailing fields\tPoster\t" + date + "\t<fourth@example.net>\r\n" +
-			"21\tBad byte count\tPoster\t" + date + "\t<fifth@example.net>\t\t-1\t7\r\n" +
-			"22\tComplete\tPoster\t" + date + "\t<sixth@example.net>\t\t901\t8\r\n.\r\n"}))
+		serve(t, conn, append(authenticated(),
+			exchange{"OVER 17-17", "224 overview follows\r\n.\r\n"},
+			exchange{"OVER 17-22", "224 overview follows\r\n" +
+				"17\tMalformed date\tPoster\tgarbage\t<first@example.net>\t\t401\t5\r\n" +
+				"18\tMalformed ID\tPoster\t" + date + "\t<unsafe ID>\t\t423\t6\r\n" +
+				"19\r\n" +
+				"20\tMissing trailing fields\tPoster\t" + date + "\t<fourth@example.net>\r\n" +
+				"21\tBad byte count\tPoster\t" + date + "\t<fifth@example.net>\t\t-1\t7\r\n" +
+				"22\tComplete\tPoster\t" + date + "\t<sixth@example.net>\t\t901\t8\r\n.\r\n"}))
 	}))
 	session, err := provider.Open(t.Context())
 	if err != nil {
@@ -119,7 +123,9 @@ func TestOverviewRejectsInvalidNumberingAndTruncatedFraming(t *testing.T) {
 	} {
 		t.Run(testCase.name, func(t *testing.T) {
 			provider := New(fixture(t, func(conn net.Conn) {
-				serve(t, conn, append(authenticated(), exchange{"OVER 17-20", "224 overview follows\r\n" + testCase.response}))
+				serve(t, conn, append(authenticated(),
+					exchange{"OVER 17-17", "224 overview follows\r\n.\r\n"},
+					exchange{"OVER 17-20", "224 overview follows\r\n" + testCase.response}))
 			}))
 			session, err := provider.Open(t.Context())
 			if err != nil {
@@ -131,6 +137,76 @@ func TestOverviewRejectsInvalidNumberingAndTruncatedFraming(t *testing.T) {
 				t.Fatalf("expected %q in overview error, got %v", testCase.want, err)
 			}
 		})
+	}
+}
+
+func TestOverviewXHDRFallbackMergesFields(t *testing.T) {
+	const date = "Mon, 7 Dec 2026 19:00:00 +0100"
+	provider := New(fixture(t, func(conn net.Conn) {
+		serve(t, conn, append(authenticated(),
+			exchange{"OVER 17-17", "400 unrecognized command\r\n"},
+			exchange{"XHDR subject 17-17", "221 subject fields follow\r\n17 First fixture\r\n.\r\n"},
+			exchange{"XHDR subject 17-20", "221 subject fields follow\r\n17 First fixture\r\n20 Second fixture\r\n.\r\n"},
+			exchange{"XHDR from 17-20", "221 from fields follow\r\n17 Poster <poster@example.net>\r\n.\r\n"},
+			exchange{"XHDR date 17-20", "221 date fields follow\r\n17 " + date + "\r\n20 " + date + "\r\n.\r\n"},
+			exchange{"XHDR message-id 17-20", "221 message-id fields follow\r\n17 <first@example.net>\r\n20 <second@example.net>\r\n.\r\n"},
+			exchange{"XHDR bytes 17-20", "501 field not served\r\n"},
+			exchange{"XHDR subject 18-19", "430 no such article\r\n"},
+			exchange{"XHDR from 18-19", "430 no such article\r\n"},
+			exchange{"XHDR date 18-19", "430 no such article\r\n"},
+			exchange{"XHDR message-id 18-19", "430 no such article\r\n"},
+			exchange{"XHDR bytes 18-19", "430 no such article\r\n"},
+		))
+	}))
+	session, err := provider.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	var rows []Overview
+	if err := session.Overview(17, 20, func(row Overview) error {
+		rows = append(rows, row)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 2 || rows[0].Number != 17 || rows[0].Subject != "First fixture" ||
+		rows[0].From != "Poster <poster@example.net>" || rows[0].MessageID != "first@example.net" || rows[0].Bytes != 0 ||
+		rows[1].Number != 20 || rows[1].From != "" || rows[1].MessageID != "second@example.net" {
+		t.Fatalf("unexpected XHDR overview rows: %+v", rows)
+	}
+	if provider.OverviewMode() != "xhdr" {
+		t.Fatalf("overview mode = %q", provider.OverviewMode())
+	}
+	// The cached method skips detection probes on later ranges.
+	if err := session.Overview(18, 19, func(Overview) error {
+		return errors.New("empty range produced a record")
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestOverviewUnsupportedProvider(t *testing.T) {
+	provider := New(fixture(t, func(conn net.Conn) {
+		serve(t, conn, append(authenticated(),
+			exchange{"OVER 17-17", "400 unrecognized command\r\n"},
+			exchange{"XHDR subject 17-17", "501 not implemented\r\n"},
+			exchange{"XOVER 17-17", "502 command not implemented\r\n"},
+		))
+	}))
+	session, err := provider.Open(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer session.Close()
+	for range 2 {
+		err = session.Overview(17, 20, func(Overview) error { return nil })
+		if err == nil || !strings.Contains(err.Error(), "does not support") {
+			t.Fatalf("expected unsupported overview error, got %v", err)
+		}
+	}
+	if mode := provider.OverviewMode(); mode != "" {
+		t.Fatalf("unsupported provider reported mode %q", mode)
 	}
 }
 

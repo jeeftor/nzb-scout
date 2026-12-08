@@ -103,15 +103,20 @@ type providerMetadata struct {
 	Host           string `json:"host"`
 	Connections    int    `json:"connections"`
 	DisabledReason string `json:"disabledReason,omitempty"`
+	Overview       string `json:"overview,omitempty"`
 }
 
 func (h searchHandlers) listProviders(w http.ResponseWriter, _ *http.Request) {
 	list := []providerMetadata{}
 	if h.options.Config != nil {
 		for _, provider := range h.options.Config.Providers {
-			list = append(list, providerMetadata{
+			metadata := providerMetadata{
 				Name: provider.Name, Host: provider.Host, Connections: provider.Connections, DisabledReason: provider.DisabledReason,
-			})
+			}
+			if live := h.options.Providers[provider.Name]; live != nil {
+				metadata.Overview = live.OverviewMode()
+			}
+			list = append(list, metadata)
 		}
 	}
 	writeJSON(w, http.StatusOK, list)
@@ -134,6 +139,13 @@ func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
 	if provider == nil {
 		return
 	}
+	var input struct {
+		Group string `json:"group"`
+	}
+	if err := decodeJSON(w, r, &input, true); err != nil {
+		h.failure(w, err)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	started := time.Now()
@@ -141,6 +153,13 @@ func (h searchHandlers) testProvider(w http.ResponseWriter, r *http.Request) {
 	result := search.EngineTest{OK: err == nil, LatencyMs: time.Since(started).Milliseconds()}
 	if err != nil {
 		result.Error = "Could not connect to or authenticate with the NNTP provider."
+	} else if input.Group != "" {
+		method, probeErr := provider.ProbeOverview(ctx, input.Group)
+		if probeErr != nil {
+			result.OverviewError = "Could not verify overview support for this group."
+		} else {
+			result.Overview = method
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }
