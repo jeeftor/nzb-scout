@@ -196,7 +196,7 @@ Settings puts a labeled information button beside options that need explanation.
 
 Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
-When Browser setup is disabled, show its status and put the setup-key instructions under **Enable browser setup**. Keep the disclosure and option information buttons usable by keyboard and touch.
+When browser connection editing is disabled, show **Setup key required** and put the instructions under **Configure a setup key**. Keep the disclosure and option information buttons usable by keyboard and touch.
 
 Use violet badges for deployment-controlled settings and blue for fields loaded from the configuration file. Keep the source label visible. Show configured secrets with a green **Set** status and keep the secret value hidden.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
