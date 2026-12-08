@@ -42,7 +42,6 @@
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
-  const applicableEngines = $derived(selectedEngines.filter((name) => name !== 'directsearch' || !!date))
   let firstHit = $state(true)
   let firstHitPicked = $state(false)
   let category = $state('')
@@ -74,6 +73,11 @@
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
+  const hasIndexedGroup = $derived((groups.length ? groups : configuredGroups ?? [])
+    .some((group) => capabilities?.directArchiveGroups?.includes(group)))
+  const directAvailable = $derived(!!date || hasIndexedGroup)
+  const applicableEngines = $derived(selectedEngines.filter((name) => name !== 'directsearch' || directAvailable))
+  const needsIndexedHeaders = 'Import saved headers for a selected group from Headers to use Direct search.'
 
   let shown = $derived((job?.results ?? []).filter((result) => !filter || result.engines.includes(filter))
     .sort((left, right) => {
@@ -90,7 +94,7 @@
       engines = available
       if (!enginesPicked) selectedEngines = available.filter((engine) => engine.enabled).map((engine) => engine.name)
     }).catch(() => {})
-    request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
+    const groupSettings = request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
       const configured = config.fields['engines.directsearch.groups']?.value
@@ -110,7 +114,7 @@
       void refreshSABStatus()
       for (const id of Object.keys(activeChecks)) void refreshCheck(id)
     }, 3000)
-    void initialise(activeServices)
+    void initialise(activeServices, groupSettings)
     return () => {
       mounted = false
       lifetime.abort()
@@ -143,7 +147,7 @@
     }
   }
 
-  async function initialise(activeServices: Promise<Capabilities | null>) {
+  async function initialise(activeServices: Promise<Capabilities | null>, groupSettings: Promise<void>) {
     const id = /^\/jobs\/([^/]+)\/?$/.exec(url.pathname)?.[1]
     if (id) {
       busy = true
@@ -189,16 +193,20 @@
     confirmSend = wantsSend && !canAutoSend
     if ((header || link) && outer.get('auto') !== '0') {
       const plainLink = link?.replace(/^web\+/i, '')
-      if (wantsSend && canAutoSend && header) {
+      const needsArchiveReadiness = !date && enginesPicked && selectedEngines.includes('directsearch')
+      if (needsArchiveReadiness || (wantsSend && canAutoSend && header)) {
         const originalQuery = JSON.stringify(makeQuery())
         const available = await activeServices
+        if (needsArchiveReadiness) await groupSettings
         // Only the original link can authorize an automatic send.
         if (!mounted || busy || job || originalQuery !== JSON.stringify(makeQuery())) return
-        if (available?.sabConfigured) {
-          await start(undefined, true)
-          return
+        if (wantsSend && canAutoSend && header) {
+          if (available?.sabConfigured) {
+            await start(undefined, true)
+            return
+          }
+          confirmSend = true
         }
-        confirmSend = true
       }
       await start(plainLink)
     } else {
@@ -264,8 +272,8 @@
       return
     }
     if (!link && !applicableEngines.length && (enginesPicked || selectedEngines.length)) {
-      error = selectedEngines.includes('directsearch') && !date
-        ? 'Select an indexer. Live Direct search needs a dated link or saved search.'
+      error = selectedEngines.includes('directsearch') && !directAvailable
+        ? needsIndexedHeaders
         : 'Select a search engine.'
       return
     }
@@ -666,12 +674,12 @@
           <fieldset>
             <legend>Search engines</legend>
             {#each engines as engine (engine.name)}
-              {@const needsDate = engine.name === 'directsearch' && !date}
+              {@const needsIndexOrDate = engine.name === 'directsearch' && !directAvailable}
               <label class="inline-checkbox">
                 <input
                   type="checkbox"
-                  checked={!needsDate && selectedEngines.includes(engine.name)}
-                  disabled={!engine.enabled || needsDate}
+                  checked={!needsIndexOrDate && selectedEngines.includes(engine.name)}
+                  disabled={!engine.enabled || needsIndexOrDate}
                   onchange={(event) => {
                     enginesPicked = true
                     selectedEngines = event.currentTarget.checked
@@ -688,7 +696,7 @@
         {#if date}
           <p class="muted query-note">Live search date <code>{displayDate(date)}</code></p>
         {:else if engines.some(({ name, enabled }) => name === 'directsearch' && enabled)}
-          <p class="muted query-note">Live Direct search needs a dated link or saved search.</p>
+          <p class="muted query-note">{hasIndexedGroup ? 'Direct search uses imported headers in the selected groups.' : needsIndexedHeaders}</p>
         {/if}
         <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
         <div class="group-options">

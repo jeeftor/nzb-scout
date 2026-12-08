@@ -30,7 +30,7 @@ With that permalink, use `source_board` on a search URL or `sourceBoard` in a JS
 
 Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
 
-By default the search tries public indexers, then Easynews, then direct NNTP, stopping at the first hit. Direct NNTP requires a post date and uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
+By default the search tries public indexers, then Easynews, then Direct search, stopping at the first hit. Direct search uses the local header index without a date and scans live NNTP with a date. It uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
 
@@ -66,7 +66,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/results/{id}/send` | `{ name?, password?, category?, priority?, paused? }` | `200 SendRecord` |
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/health` | | `{ status, message? }` with status `not_configured`, `available` or `unavailable`. Verifies access with the configured key. |
-| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories?, sabAbookCategoryMappings? }` from active configuration, without contacting external services. |
+| GET | `/capabilities` | | `{ sabConfigured, checksAvailable, sabDefaultCategory?, sabVisibleCategories?, sabAbookCategoryMappings?, directArchiveGroups? }` from active configuration and the local index, without contacting external services. |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |

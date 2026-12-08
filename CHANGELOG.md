@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- Search imported headers and download or send NZBs from regular Direct search without a date. Dated links still search the provider live.
+
 ## 0.10.5
 
 - Open the originating abook.link forum from History and preselect a SABnzbd category for that forum using mappings in Downloads settings.

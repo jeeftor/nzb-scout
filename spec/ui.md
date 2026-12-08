@@ -147,7 +147,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | none | `--lichen` solid to the stop time | Nothing found in 2.1 s |
 | error | `--lichen` to the stop time, ending in a `--signal` cap | NZBIndex didn't respond in 30 s. Try again |
 | skipped (first hit) | solid `--line` if stopped, dotted `--line` before starting | Stopped, NZBIndex found it / Skipped, NZBIndex found it |
-| skipped (validation) | dotted `--line` | Needs a post date or at least one search group |
+| skipped (validation) | dotted `--line` | Needs a date for a live scan or indexed headers for a selected group |
 | disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
 
 - **Interaction:** clicking a lane filters results to that engine, and clicking again clears the filter. Lanes are buttons with `aria-pressed`.
@@ -158,7 +158,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Components
 | Component | Notes and states |
 |---|---|
-| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Search engine options** holds engine checkboxes, **Stop at first hit**, and the group controls. Only date inputs from the URL, NZBLNK, or an existing job can enable live Direct search, and a supplied date is shown read-only. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Search engine options** holds engine checkboxes, **Stop at first hit**, and the group controls. Enable Direct search when a selected group has indexed headers or a supplied date enables a live scan. Show supplied dates read-only. Explain how to import headers when the selected groups have none indexed. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
@@ -189,7 +189,7 @@ Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABn
 
 Settings shows one section at a time. **Connections** covers NNTP, Easynews and connection setup. **Downloads** covers SABnzbd status, defaults and visible categories. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Direct search**, show **Search groups** first. In the search form, show a single configured group as read-only. For multiple configured groups, show ordered checkboxes with all groups selected by default. Keep at least one selected. If no groups are configured, link to Settings. A link or saved search with groups outside the configured selection can still use its original groups. Show those groups read-only with an action to return to the configured defaults. Make live Direct search selectable when a dated link or saved search supplies a date. Offer **Limit indexers to search groups** as an opt-in in Search engine options. Describe that NZBIndex and BinSearch are restricted and Easynews and NZBKing are skipped. Guard enabling the limit when no group is available and show the saved group limit on the results page.
+Under **Settings → Direct search**, show **Search groups** first. In the search form, show a single configured group as read-only. For multiple configured groups, show ordered checkboxes with all groups selected by default. Keep at least one selected. If no groups are configured, link to Settings. A link or saved search with groups outside the configured selection can still use its original groups. Show those groups read-only with an action to return to the configured defaults. Make Direct search selectable when the selected groups include imported headers, or when a dated link or saved search enables a live scan. Offer **Limit indexers to search groups** as an opt-in in Search engine options. Describe that NZBIndex and BinSearch are restricted and Easynews and NZBKing are skipped. Guard enabling the limit when no group is available and show the saved group limit on the results page.
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, a provider selector with server hostnames, and the enable control when Direct search opens. Put the date window for live scans and other scan tuning behind **Advanced tuning**. Show the deployment-managed header archive directory under **Advanced → Storage**. The settings finder can still surface each tuning field while the disclosure is closed.
 
@@ -214,7 +214,7 @@ Plain verbs, sentence case, and an action keeps its name throughout the flow.
 | Primary search button | Search |
 | Send button / toast / pill | Send to SABnzbd / Sent to SABnzbd as "<name>" / Queued |
 | No results, direct search unused | Review the engine results or try another header. |
-| No results, everything ran | Nothing found anywhere. Check the header for typos, or widen the post-date window in settings. |
+| No results, everything ran | Nothing found. Check the header for typos. Direct search can only find indexed headers or articles inside the supplied date window. |
 | SAB unreachable | Can't reach SABnzbd at <url>. Check that it's running and that this host is on its host whitelist. |
 | SAB rejected | SABnzbd refused the NZB: "<sab message>". |
 | Check incomplete | Only 61% of articles are on primary. It will likely fail to repair. |

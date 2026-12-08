@@ -1327,6 +1327,49 @@ test('a search with no matches offers diagnostics without prompting for a date',
   expect(searches).toEqual([]);
 });
 
+test('Search enables undated Direct search for groups with indexed headers', async ({ page }) => {
+  const indexed = 'alt.binaries.indexed';
+  const unindexed = 'alt.binaries.unindexed';
+  const { searches } = await mockAPI(page, { sabConfigured: true, checksAvailable: true, directArchiveGroups: [indexed] });
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: [indexed, unindexed] } },
+  } }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'directsearch', enabled: true, order: 2 },
+  ] }));
+  await page.goto('/search');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const direct = page.getByRole('checkbox', { name: 'Direct search', exact: true });
+  const indexedGroup = page.getByRole('checkbox', { name: indexed, exact: true });
+  await expect(direct).toBeChecked();
+  await indexedGroup.uncheck();
+  await expect(direct).toBeDisabled();
+  await expect(page.getByText('Import saved headers for a selected group from Headers to use Direct search.')).toBeVisible();
+  await indexedGroup.check();
+  await expect(direct).toBeEnabled();
+  await expect(page.getByText('Direct search uses imported headers in the selected groups.')).toBeVisible();
+  await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE123');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ engines: ['directsearch'] })]);
+  expect(searches[0]).not.toHaveProperty('date');
+
+  let resolveCapabilities!: () => void;
+  const pendingCapabilities = new Promise<void>((resolve) => { resolveCapabilities = resolve; });
+  await page.route('**/api/v1/capabilities', async (route) => {
+    await pendingCapabilities;
+    await route.fulfill({ json: { sabConfigured: true, checksAvailable: true, directArchiveGroups: [indexed] } });
+  });
+  await page.goto('/search?header=EXAMPLE123&engines=directsearch');
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  expect(searches).toHaveLength(1);
+  resolveCapabilities();
+  await expect.poll(() => searches).toHaveLength(2);
+  expect(searches[1]).toMatchObject({ engines: ['directsearch'] });
+  expect(searches[1]).not.toHaveProperty('date');
+});
+
 test('dated links still support a live Direct search', async ({ page }) => {
   const { searches } = await mockAPI(page);
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
@@ -1335,7 +1378,7 @@ test('dated links still support a live Direct search', async ({ page }) => {
   ] }));
 
   await page.goto('/search?header=EXAMPLE123&engines=directsearch');
-  await expect(page.getByText('Select an indexer. Live Direct search needs a dated link or saved search.')).toBeVisible();
+  await expect(page.getByRole('alert')).toContainText('Import saved headers for a selected group from Headers to use Direct search.');
   expect(searches).toEqual([]);
 
   const group = 'alt.binaries.fixture';

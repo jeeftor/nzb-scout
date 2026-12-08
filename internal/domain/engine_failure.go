@@ -33,6 +33,12 @@ func (e *EngineFailure) Error() string {
 		return "The NZB could not be read or saved in local storage."
 	case "nzb_fetch_failed":
 		return "The result did not provide a usable NZB."
+	case "direct_index_empty":
+		return "Import saved headers for a selected group from Headers to use Direct search."
+	case "direct_index_read":
+		return "Could not read the local header index."
+	case "direct_index_limit":
+		return "Too many indexed articles matched. Try a more specific header."
 	case "engine_unavailable":
 		return "The engine that provided this result is unavailable."
 	case "cancelled":

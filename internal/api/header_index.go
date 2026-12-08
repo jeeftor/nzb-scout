@@ -86,3 +86,28 @@ func (h searchHandlers) searchGroupIndex(w http.ResponseWriter, r *http.Request)
 	}
 	writeJSON(w, http.StatusOK, result)
 }
+
+// searchableHeaderGroups reports usable groups for the active Direct search provider.
+func (h searchHandlers) searchableHeaderGroups(parent context.Context) []string {
+	if h.options.HeaderIndex == nil {
+		return nil
+	}
+	for _, engine := range h.options.Config.Engines {
+		if engine.Name != "directsearch" || !engine.Enabled || engine.DisabledReason != "" {
+			continue
+		}
+		for name := range h.options.Providers {
+			if !strings.EqualFold(name, engine.Provider) {
+				continue
+			}
+			ctx, cancel := context.WithTimeout(parent, 2*time.Second)
+			defer cancel()
+			groups, err := h.options.HeaderIndex.SearchableGroups(ctx, name)
+			if err != nil {
+				h.logger.DebugContext(ctx, "Could not read searchable header groups", "error", err)
+			}
+			return groups
+		}
+	}
+	return nil
+}

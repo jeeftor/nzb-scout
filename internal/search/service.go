@@ -133,8 +133,11 @@ func (s *Service) start(ctx context.Context, query domain.Query, send *SendOptio
 		return nil, nil, &domain.Problem{Code: "engine_unavailable", Message: "Enable or select an available search engine."}
 	}
 	if len(plan) == 0 {
+		if direct := states["directsearch"]; len(states) == 1 && direct.Error != "" {
+			return nil, nil, &domain.Problem{Code: "invalid_query", Message: direct.Error}
+		}
 		if query.LimitGroups {
-			return nil, nil, &domain.Problem{Code: "invalid_query", Message: "Select NZBIndex or BinSearch, or enter a post date for Direct search."}
+			return nil, nil, &domain.Problem{Code: "invalid_query", Message: "Select NZBIndex, BinSearch, or an available Direct search."}
 		}
 		return nil, nil, &domain.Problem{Code: "invalid_query", Message: "The selected engines cannot run this search."}
 	}

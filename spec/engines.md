@@ -21,7 +21,7 @@ type Engine interface {
 | `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. Explicit groups use repeated `groups` parameters. |
 | `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | Strict group filtering uses repeated `group` parameters. |
 | `nzbking` | `GET https://www.nzbking.com/?q=<header>`, HTML parsed with goquery | `GET https://www.nzbking.com/nzb:<id>/` | Disabled by default. |
-| `directsearch` | Probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires a post date. Uses explicit groups when supplied or configured groups otherwise. Uses the provider named in config. Reports progress. |
+| `directsearch` | Without a date, search the local header index. With a date, probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires an indexed group or a post date. Uses explicit groups when supplied or configured groups otherwise. Uses the provider named in config. Reports progress for live scans. |
 
 BinSearch may show an empty results table containing only its column headers. Treat that page as a successful search with no matches. Keep reporting an unrecognized page when the expected result structure is missing or candidate rows cannot be parsed.
 
@@ -29,7 +29,7 @@ With strict group filtering, use explicitly requested groups or the configured D
 
 Engines with missing credentials report `disabled`, and the UI says why (see ui.md).
 
-Direct NNTP search first probes article ranges to locate the requested date window. It then reads overview metadata for that range in batches and matches subjects locally. It builds NZBs from the matching message IDs without fetching article bodies. The persistent NZB cache stores generated NZBs. Direct search keeps no persistent cache of overview records, so a new scan fetches those records again.
+Direct search without a date reads the provider’s [local index](header-index-pilot.md#direct-search). Live Direct search first probes article ranges to locate the requested date window. It then reads overview metadata for that range in batches and matches subjects locally. It builds NZBs from the matching message IDs without fetching article bodies. The persistent NZB cache stores generated NZBs. A live scan reads overview records again for each dated request.
 
 The boundary probe assumes article numbers are approximately chronological, then filters exact post dates during the scan. Each group has a budget of 256 boundary probes, each covering at most 64 article positions or the configured batch size, whichever is smaller. Exhausting that budget reports an error. During the scan, progress counts positions visited across the selected windows, including gaps in article numbers.
 
@@ -50,8 +50,8 @@ An explicit header size sample reads a recent range of up to 10,000 article posi
 ## Orchestration
 1. A job is created from `POST /api/v1/jobs` or from a query-string entry point.
 2. Engines that fail `Validate` are marked `skipped`, with the reason.
-3. Run eligible engines in three stages: public indexers (`nzbindex`, `binsearch`, and `nzbking` when enabled), Easynews, then direct NNTP. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages.
-4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct NNTP requires a post date and at least one explicit or configured group.
+3. Run eligible engines in three stages: public indexers (`nzbindex`, `binsearch`, and `nzbking` when enabled), Easynews, then Direct search. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages.
+4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct search requires at least one explicit or configured group with indexed headers, or a date for live search.
 5. **Without `FirstHit`:** complete every eligible engine in each stage, then advance even when results were found.
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.

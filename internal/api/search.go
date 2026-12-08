@@ -252,13 +252,14 @@ func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, categories)
 }
 
-func (h searchHandlers) capabilities(w http.ResponseWriter, _ *http.Request) {
+func (h searchHandlers) capabilities(w http.ResponseWriter, r *http.Request) {
 	result := struct {
 		SABConfigured            bool     `json:"sabConfigured"`
 		ChecksAvailable          bool     `json:"checksAvailable"`
 		SABDefaultCategory       string   `json:"sabDefaultCategory,omitempty"`
 		SABVisibleCategories     []string `json:"sabVisibleCategories,omitempty"`
 		SABAbookCategoryMappings []string `json:"sabAbookCategoryMappings,omitempty"`
+		DirectArchiveGroups      []string `json:"directArchiveGroups,omitempty"`
 	}{
 		SABConfigured:   h.service.SABConfigured(),
 		ChecksAvailable: h.service.ValidateCheckProviders(nil) == nil,
@@ -267,6 +268,7 @@ func (h searchHandlers) capabilities(w http.ResponseWriter, _ *http.Request) {
 		result.SABDefaultCategory = h.options.Config.SABnzbd.Category
 		result.SABVisibleCategories = h.options.Config.SABnzbd.VisibleCategories
 		result.SABAbookCategoryMappings = h.options.Config.SABnzbd.AbookCategoryMappings
+		result.DirectArchiveGroups = h.searchableHeaderGroups(r.Context())
 	}
 	writeJSON(w, http.StatusOK, result)
 }

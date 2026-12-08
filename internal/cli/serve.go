@@ -64,18 +64,24 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err != nil {
 		return err
 	}
+	var archive *headerarchive.Pilot
+	var index *headerarchive.IndexPilot
+	if cfg.HeaderArchiveDir != "" {
+		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
+		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
+	}
 	var adapters []search.Registration
 	var directGroups []string
 	userAgent := "nzb-scout/" + version
 	providers := make(map[string]*nntp.Provider, len(cfg.Providers))
-	directProviders := make(map[string]*nntp.Provider, len(cfg.Providers))
+	providerNames := make(map[string]string, len(cfg.Providers))
 	for _, provider := range cfg.Providers {
 		var connection *nntp.Provider
 		if provider.DisabledReason == "" {
 			connection = nntp.New(provider)
 		}
 		providers[provider.Name] = connection
-		directProviders[strings.ToLower(provider.Name)] = connection
+		providerNames[strings.ToLower(provider.Name)] = provider.Name
 	}
 	for _, item := range cfg.Engines {
 		if item.Name == "directsearch" {
@@ -95,7 +101,8 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 			adapter := engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
 			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 1})
 		case "directsearch":
-			adapter := engines.NewDirect(directProviders[strings.ToLower(item.Provider)], item, cache)
+			item.Provider = providerNames[strings.ToLower(item.Provider)]
+			adapter := engines.NewDirect(providers[item.Provider], item, cache, index)
 			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 2})
 		}
 	}
@@ -108,12 +115,6 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	listener, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Server.Listen, err)
-	}
-	var archive *headerarchive.Pilot
-	var index *headerarchive.IndexPilot
-	if cfg.HeaderArchiveDir != "" {
-		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
-		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 	}
 	startAutomaticHeaderIndex(cfg, archive, index, logger)
 	startArchiveSchedule(cfg, archive, providers, logger)

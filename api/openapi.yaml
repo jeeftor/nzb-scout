@@ -1122,6 +1122,10 @@ components:
           type: array
           description: Active board-slug=category mappings used to preselect a Send drawer category.
           items: {type: string}
+        directArchiveGroups:
+          type: array
+          description: Groups with committed articles in the local index for the active Direct search provider.
+          items: {type: string}
     EngineInfo:
       type: object
       required: [name, enabled, order]
