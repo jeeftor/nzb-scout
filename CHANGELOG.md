@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.13
+
+- Choose which live SABnzbd categories appear in the Send drawer from the new Downloads settings section.
+
 ## 0.9.12
 
 - See which engines found each post directly in Search. Merged posts show every contributing engine.

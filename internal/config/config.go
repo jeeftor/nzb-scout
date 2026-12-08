@@ -79,11 +79,12 @@ type Log struct {
 
 // SABnzbd configures the downstream downloader.
 type SABnzbd struct {
-	URL      string        `yaml:"url"`
-	APIKey   string        `yaml:"api_key" secret:"true"`
-	Category string        `yaml:"category"`
-	Priority int           `yaml:"priority"`
-	Timeout  time.Duration `yaml:"timeout"`
+	URL               string        `yaml:"url"`
+	APIKey            string        `yaml:"api_key" secret:"true"`
+	Category          string        `yaml:"category"`
+	VisibleCategories []string      `yaml:"visible_categories"`
+	Priority          int           `yaml:"priority"`
+	Timeout           time.Duration `yaml:"timeout"`
 }
 
 // Easynews configures the authenticated Easynews index.

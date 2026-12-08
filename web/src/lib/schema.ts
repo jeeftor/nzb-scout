@@ -718,6 +718,10 @@ export interface components {
         Capabilities: {
             sabConfigured: boolean;
             checksAvailable: boolean;
+            /** @description Default category configured in nzb-scout. */
+            sabDefaultCategory?: string;
+            /** @description Category names allowed as explicit choices in the Send drawer. Empty means all live choices. */
+            sabVisibleCategories?: string[];
         };
         EngineInfo: {
             name: string;

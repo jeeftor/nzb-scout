@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -116,7 +117,7 @@ func TestOptionalServiceStatus(t *testing.T) {
 		}
 		checkContract(t, http.MethodGet, path, response)
 		for field, value := range want {
-			if body[field] != value {
+			if !reflect.DeepEqual(body[field], value) {
 				t.Errorf("GET %s %s = %v, want %v", path, field, body[field], value)
 			}
 		}
@@ -151,13 +152,18 @@ func TestOptionalServiceStatus(t *testing.T) {
 		t.Fatal(err)
 	}
 	provider := nntp.New(config.Provider{Host: "provider.example.test", Port: 563, TLS: true, Connections: 1})
-	connected := NewHandler(database, Options{Search: search.New(database, nil, client, search.Options{
-		Check:          config.Check{Providers: []string{"fixture"}},
-		CheckProviders: map[string]*nntp.Provider{"fixture": provider},
-	})})
+	connected := NewHandler(database, Options{
+		Config: &config.Config{SABnzbd: config.SABnzbd{Category: "default", VisibleCategories: []string{"fixture"}}},
+		Search: search.New(database, nil, client, search.Options{
+			Check:          config.Check{Providers: []string{"fixture"}},
+			CheckProviders: map[string]*nntp.Provider{"fixture": provider},
+		})})
 	fixtureStatus.Store(http.StatusServiceUnavailable)
 	request(connected, "/readyz", map[string]any{"status": "ready"})
-	request(connected, "/api/v1/capabilities", map[string]any{"sabConfigured": true, "checksAvailable": true})
+	request(connected, "/api/v1/capabilities", map[string]any{
+		"sabConfigured": true, "checksAvailable": true,
+		"sabDefaultCategory": "default", "sabVisibleCategories": []any{"fixture"},
+	})
 	if calls.Load() != 0 {
 		t.Fatal("readiness or capabilities contacted SABnzbd")
 	}

@@ -1,10 +1,11 @@
 <script lang="ts">
   import EnvironmentText from '../components/EnvironmentText.svelte'
-  import { onMount } from 'svelte'
+  import { onMount, tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import DirectGroups from '../components/DirectGroups.svelte'
   import { post, request } from '../lib/api'
+  import { sabCategoryChoices } from '../lib/sabCategories'
   import type { components, paths } from '../lib/schema'
 
   type Value = string | number | boolean | string[] | null
@@ -17,7 +18,7 @@
   type EngineTest = components['schemas']['EngineTest']
   type TestState = { running: boolean; text: string; failed: boolean }
   type TestTarget = 'engines' | 'providers'
-  type Section = 'connections' | 'search' | 'directsearch' | 'advanced' | 'shortcuts'
+  type Section = 'connections' | 'downloads' | 'search' | 'directsearch' | 'advanced' | 'shortcuts'
 
   const { version }: { version: Version | null | undefined } = $props()
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
@@ -31,13 +32,14 @@
   }
   const sections: { key: Section; label: string }[] = [
     { key: 'connections', label: 'Connections' },
+    { key: 'downloads', label: 'Downloads' },
     { key: 'search', label: 'Search & engines' },
     { key: 'directsearch', label: 'Direct search' },
     { key: 'advanced', label: 'Advanced' },
     { key: 'shortcuts', label: 'Shortcuts' },
   ]
   const configGroups: { key: string; label: string; section: Section }[] = [
-    { key: 'sabnzbd', label: 'SABnzbd', section: 'connections' },
+    { key: 'sabnzbd', label: 'SABnzbd', section: 'downloads' },
     { key: 'providers', label: 'Providers', section: 'connections' },
     { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
     { key: 'search', label: 'Search', section: 'search' },
@@ -53,6 +55,7 @@
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
+  const visibleCategoriesPath = 'sabnzbd.visible_categories'
   const archiveSchedulePath = 'header_archive_schedule'
   const autoIndexPath = 'header_index_auto_import'
   const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath, autoIndexPath]
@@ -92,7 +95,7 @@
     'providers.port': 'NNTP port supplied by your provider. Encrypted NNTP commonly uses port 563.',
     'providers.tls': 'Encrypt and verify the connection to this NNTP server.',
     'providers.connections': 'The connection limit shared by searches, article checks, and connection tests for this provider.',
-    'sabnzbd.category': 'Category used when you choose Default in Send to SABnzbd. Leave this setting blank to use SABnzbd’s default.',
+    'sabnzbd.category': 'Default category for sends. Leave blank to use SABnzbd’s default. The Send drawer uses SABnzbd’s default when the visibility list hides this category.',
     'sabnzbd.priority': 'Queue priority used when you choose Default in Send to SABnzbd.',
     'sabnzbd.timeout': 'Time allowed for a SABnzbd request. Use a duration such as 15s.',
     'history.retention': 'How long to keep finished searches and their cached NZBs. For example, 2160h is 90 days.',
@@ -120,6 +123,7 @@
   let providers = $state<Provider[] | null>(null)
   let sabConfigured = $state<boolean>()
   let categories = $state<string[] | null>(null)
+  const liveCategories = $derived(sabCategoryChoices(categories ?? []))
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
@@ -221,9 +225,9 @@
     }
   }
 
-  function formatValue(value: unknown) {
-    if (value === null || value === undefined || value === '') return 'Empty'
-    if (Array.isArray(value)) return value.length ? value.join(', ') : 'Empty'
+  function formatValue(value: unknown, empty = 'Empty') {
+    if (value === null || value === undefined || value === '') return empty
+    if (Array.isArray(value)) return value.length ? value.join(', ') : empty
     if (typeof value === 'boolean') return value ? 'On' : 'Off'
     return String(value)
   }
@@ -258,6 +262,12 @@
     saveStatus = ''
     if (JSON.stringify(value) === JSON.stringify(savedValue(field))) delete drafts[path]
     else drafts[path] = value
+  }
+
+  async function openConnections() {
+    section = 'connections'
+    await tick()
+    document.getElementById('settings-nav-connections')?.focus()
   }
 
   function splitList(value: string) {
@@ -378,11 +388,12 @@
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
   {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
+  {@const emptyValue = path === visibleCategoriesPath ? 'All categories' : 'Empty'}
   <div class="config-row" class:group-config={path === directGroupsPath}>
     <div class="field-label">
       <div class="field-title">
-        {#if field.editable && field.set === undefined}<label for={fieldId}>{displayName(path)}</label>
-        {:else}<strong>{displayName(path)}</strong>{/if}
+        {#if field.editable && field.set === undefined && path !== visibleCategoriesPath}<label for={fieldId}>{displayName(path)}</label>
+        {:else}<strong id={path === visibleCategoriesPath ? fieldId : undefined}>{displayName(path)}</strong>{/if}
         {#if help}
           <button
             type="button"
@@ -417,7 +428,25 @@
       {:else if field.set !== undefined}
         <span class="secret-state" class:is-set={field.set}>{field.set ? 'Set' : 'Empty'}</span>
       {:else if field.editable}
-        {#if typeof field.value === 'boolean'}
+        {#if path === visibleCategoriesPath}
+          {@const selected = Array.isArray(value) ? value : []}
+          {@const choices = sabCategoryChoices([...liveCategories, ...selected])}
+          <p class="field-note" id={`${fieldId}-instructions`}>Leave all unchecked to show every available category.</p>
+          {#if choices.length}
+            <div class="category-choices" role="group" aria-labelledby={fieldId} aria-describedby={`${fieldId}-instructions`}>
+              {#each choices as choice (choice)}
+                <label>
+                  <input type="checkbox" checked={selected.includes(choice)}
+                    onchange={(event) => edit(path, field, event.currentTarget.checked
+                      ? [...selected, choice] : selected.filter((item) => item !== choice))} />
+                  <span>{choice}{#if !liveCategories.includes(choice)} <small>{categories ? 'Not listed by SABnzbd' : 'Saved choice'}</small>{/if}</span>
+                </label>
+              {/each}
+            </div>
+          {:else}
+            <p class="field-note">{categories ? 'SABnzbd has no selectable categories.' : 'Category choices are unavailable.'}</p>
+          {/if}
+        {:else if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
         {:else if path === archiveSchedulePath}
           <select id={fieldId} value={String(value ?? 'off')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
@@ -453,10 +482,10 @@
           <input id={fieldId} type="text" value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
         {/if}
       {:else}
-        <span class="mono field-readonly">{path === 'header_archive_dir' && !field.value ? 'Not configured' : formatValue(field.value)}</span>
+        <span class="mono field-readonly">{path === 'header_archive_dir' && !field.value ? 'Not configured' : formatValue(field.value, emptyValue)}</span>
       {/if}
       {#if field.set === undefined && Object.hasOwn(field, 'pending')}
-        <p class="field-note">Active {formatValue(field.value)}. After restart {formatValue(field.pending)}.</p>
+        <p class="field-note">Active {formatValue(field.value, emptyValue)}. After restart {formatValue(field.pending, emptyValue)}.</p>
       {/if}
     </div>
   </div>
@@ -471,7 +500,7 @@
 <div class="settings-layout">
 <nav class="settings-sections" aria-label="Settings sections">
   {#each sections as item (item.key)}
-    <button type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
+    <button id={`settings-nav-${item.key}`} type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
   {/each}
 </nav>
 <div class="settings-content">
@@ -512,7 +541,6 @@
 {/if}
 
 <div hidden={filtering || section !== 'connections'}>
-<div class="service-grid">
 <section class="settings-panel" aria-labelledby="settings-providers">
   <h2 id="settings-providers">Providers</h2>
   {#if providers?.length}
@@ -539,6 +567,12 @@
   {/if}
 </section>
 
+{#if view}
+  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
+{/if}
+</div>
+
+{#if !filtering && section === 'downloads'}
 <section class="settings-panel" aria-labelledby="settings-sabnzbd">
   <h2 id="settings-sabnzbd">SABnzbd</h2>
   <dl class="connection-info">
@@ -561,13 +595,10 @@
     {#if categories}
       <dt>Categories</dt>
       <dd>
-        {#if categories.length}
-          <details class="categories">
-            <summary>{categories.length} {categories.length === 1 ? 'category' : 'categories'}</summary>
-            <p>{categories.join(', ')}</p>
-          </details>
+        {#if liveCategories.length}
+          {liveCategories.length} {liveCategories.length === 1 ? 'available category' : 'available categories'}
         {:else}
-          No categories configured
+          No selectable categories
         {/if}
       </dd>
     {/if}
@@ -575,16 +606,13 @@
   {#if sabConfigured === false}
     <p class="muted">Connect SABnzbd to send NZBs from nzb-scout.</p>
   {/if}
+  <button type="button" class="button-ghost edit-connection" onclick={openConnections}>Edit connection in Connections</button>
 </section>
-</div>
-{#if view}
-  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
 {/if}
-</div>
 
 {#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
-  <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : 'Configuration'}</h2>
+  <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
   {#if configError}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
     {#if view.restartRequired}
@@ -598,7 +626,7 @@
           <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
         {/if}
         {#each visibleGroups as group (group.key)}
-          {#if filtering || group.key === 'directsearch'}
+          {#if filtering || group.key === 'directsearch' || group.key === 'sabnzbd'}
             <div class="matching-group">
               {#if filtering}<h3>{group.label}</h3>{/if}
               {#each group.fields as [path, field] (path)}
@@ -668,9 +696,8 @@
   .settings-sections button { min-block-size: 2.75rem; padding-inline: .5rem; }
   .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); color: var(--action); }
   .settings-content { min-inline-size: 0; }
-  .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .engine-panel, .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
   .settings-panel > h2 { margin-block-end: 14px; }
   .settings-panel > p:last-child { margin-block-end: 0; }
   .summary-list { list-style: none; margin: 0; padding: 0; }
@@ -683,7 +710,11 @@
   .connection-info { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 10px 14px; margin: 0; }
   .connection-info dd { margin: 0; overflow-wrap: anywhere; }
   .connection-info dt { color: var(--lichen); padding-block-start: 1px; }
-  .categories p { margin: .375rem .5rem; }
+  .edit-connection { margin-block-start: .75rem; }
+  .category-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(10rem, 100%), 1fr)); gap: .25rem .75rem; margin-block-start: .5rem; }
+  .category-choices label { display: flex; align-items: center; min-block-size: 2.25rem; gap: .5rem; }
+  .category-choices input { flex: none; }
+  .category-choices small { display: block; color: var(--lichen); }
   fieldset { padding: 0; border: 0; min-inline-size: 0; margin: 0; }
   details { border-block-start: 1px solid var(--line); }
   details:last-of-type { border-block-end: 1px solid var(--line); }
@@ -733,7 +764,6 @@
     .settings-sections { position: sticky; inset-block-start: calc(var(--app-bar-height) + 1rem); grid-template-columns: minmax(0, 1fr); gap: .25rem; }
     .settings-sections button { justify-content: flex-start; padding-inline: .75rem; border-color: transparent; background: transparent; }
     .settings-sections button:hover { background: var(--surface-subtle); }
-    .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
   }
   @media (max-width: 639px) {
     .settings-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
@@ -742,7 +772,7 @@
     .provider-row button { justify-self: start; }
     .connection-info .mono { font-size: var(--t-small); }
     .config-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-    .config-row:has(input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
-    .config-row:has(input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
+    .config-row:has(> .field-control > input[type='checkbox']) { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+    .config-row:has(> .field-control > input[type='checkbox']) label { display: inline-flex; min-height: 44px; align-items: center; }
   }
 </style>
