@@ -1,4 +1,6 @@
 <script lang="ts">
+  import EnvironmentText from './EnvironmentText.svelte'
+  import ArchiveTimeline from './ArchiveTimeline.svelte'
   import { onDestroy } from 'svelte'
   import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -12,7 +14,7 @@
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, onArchiveFinished,
   }: {
     id: string
     groups: string[]
@@ -21,6 +23,7 @@
     provider: Provider | undefined
     providerProblem: string
     archiveAvailable?: boolean
+    onArchiveFinished?: () => void
     onChange: (groups: string[]) => void
   } = $props()
 
@@ -38,6 +41,7 @@
   let archiveOpen = $state<Record<string, boolean>>({})
   let archives = $state<Record<string, ArchiveProgress>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
+  let timelineRefreshes = $state<Record<string, number>>({})
   let archiveActions = $state<Record<string, 'POST' | 'DELETE'>>({})
   let archiveErrors = $state<Record<string, string>>({})
   let archiveStatusErrors = $state<Record<string, string>>({})
@@ -141,6 +145,15 @@
     return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive?${new URLSearchParams({ group })}`
   }
 
+  function applyArchiveStatus(key: string, result: ArchiveProgress) {
+    const previous = archives[key]?.state
+    archives[key] = result
+    if (previous === 'running' && result.state !== 'running') {
+      timelineRefreshes[key] = (timelineRefreshes[key] ?? 0) + 1
+      onArchiveFinished?.()
+    }
+  }
+
   async function refreshArchive(providerName: string, group: string, signal: AbortSignal) {
     const key = checkKey(providerName, group)
     if (signal.aborted || archiveActions[key] || archivePolls.has(key)) return
@@ -149,7 +162,7 @@
     try {
       const result = await request<ArchiveProgress>(archivePath(providerName, group), { signal })
       if (signal.aborted || archivePolls.get(key) !== poll) return
-      archives[key] = result
+      applyArchiveStatus(key, result)
       delete archiveStatusErrors[key]
     } catch (error) {
       if (signal.aborted || archivePolls.get(key) !== poll) return
@@ -170,7 +183,7 @@
     archiveActions[key] = method
     delete archiveErrors[key]
     try {
-      archives[key] = await request<ArchiveProgress>(archivePath(providerName, group), {
+      const result = await request<ArchiveProgress>(archivePath(providerName, group), {
         method,
         signal: lifetime.signal,
         ...(method === 'POST' ? {
@@ -178,6 +191,7 @@
           body: JSON.stringify({ positions }),
         } : {}),
       })
+      applyArchiveStatus(key, result)
       delete archiveStatusErrors[key]
     } catch (error) {
       if (lifetime.signal.aborted) return
@@ -185,6 +199,13 @@
     } finally {
       delete archiveActions[key]
     }
+  }
+
+  function formatArchiveElapsed(milliseconds: number) {
+    const seconds = Math.floor(milliseconds / 1000)
+    if (seconds < 60) return measurement.format(milliseconds / 1000) + ' s'
+    const minutes = Math.floor(seconds / 60)
+    return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
   }
 
   function formatSampleSize(bytes: number) {
@@ -267,7 +288,7 @@
               {#if check.state === 'checking'}
                 <p class="muted">Checking article coverage…</p>
               {:else if check.state === 'failed'}
-                <p class="failed">{check.message}</p>
+                <p class="failed"><EnvironmentText text={check.message} /></p>
               {:else}
                 {@const { estimatedArticles, oldestObservedAt, newestObservedAt, sampleIncomplete } = check.coverage}
                 <dl>
@@ -317,7 +338,7 @@
               {#if sample?.state === 'sampling'}
                 <p class="muted">Sampling recent headers…</p>
               {:else if sample?.state === 'failed'}
-                <p class="failed">{sample.message}</p>
+                <p class="failed"><EnvironmentText text={sample.message} /></p>
               {:else if sample?.state === 'ready'}
                 {@const { estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs } = sample.result}
                 {@const bytesPerRow = headerCount > 0 ? serializedBytes / headerCount : 0}
@@ -341,6 +362,15 @@
               {/if}
             </div>
           </details>
+          {#if archiveAvailable && provider && !providerProblem}
+            <ArchiveTimeline
+              provider={provider.name}
+              group={name}
+              oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
+              newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
+              refreshToken={timelineRefreshes[providerGroup]}
+            />
+          {/if}
           {#if archiveAvailable}
             <details class="header-sample" ontoggle={(event) => { archiveOpen[name] = event.currentTarget.open }}>
               <summary aria-label={`Header archive for ${name}`}>Header archive</summary>
@@ -377,8 +407,8 @@
                 {/if}
               </div>
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
-                {#if archiveErrors[providerGroup]}<p class="failed">{archiveErrors[providerGroup]}</p>{/if}
-                {#if archiveStatusErrors[providerGroup]}<p class="failed">{archiveStatusErrors[providerGroup]}</p>{/if}
+                {#if archiveErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
+                {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
                 {#if archive && archive.state !== 'idle'}
                   {#if archive.state === 'running'}
                     <p>Archiving headers…</p>
@@ -398,6 +428,7 @@
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
+                    <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
                   </dl>
                 {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
                   <p class="muted">Checking archive status…</p>

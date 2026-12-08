@@ -1,4 +1,5 @@
 <script lang="ts">
+  import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
@@ -467,7 +468,7 @@
             <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
           {/if}
           {#if testState.engines[engine.name]}
-            <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}>{testState.engines[engine.name].text}</p>
+            <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}><EnvironmentText text={testState.engines[engine.name].text} /></p>
           {/if}
         </li>
       {/each}
@@ -496,7 +497,7 @@
             <button type="button" class="button-ghost" disabled={testState.providers[provider.name]?.running} onclick={() => testConnection('providers', provider.name)} aria-label={`Test connection to ${provider.name}`}>Test connection</button>
           {/if}
           {#if testState.providers[provider.name]}
-            <p role="status" class="connection-test" class:failed={testState.providers[provider.name].failed}>{testState.providers[provider.name].text}</p>
+            <p role="status" class="connection-test" class:failed={testState.providers[provider.name].failed}><EnvironmentText text={testState.providers[provider.name].text} /></p>
           {/if}
         </li>
       {/each}
@@ -552,7 +553,7 @@
 {#if section !== 'shortcuts' || filtering || Object.keys(drafts).length || saveStatus || configError}
 <section class="settings-panel" aria-labelledby="settings-configuration">
   <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : 'Configuration'}</h2>
-  {#if configError}<p role="alert" class="failed">{configError}</p>{/if}
+  {#if configError}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
     {#if view.restartRequired}
       <p class="pending-note">Saved changes will take effect after restart.</p>
@@ -670,7 +671,6 @@
   .setting-help-copy { margin: .375rem 0 0; padding: .375rem .5rem; border-inline-start: 2px solid var(--timeline); border-radius: 0 .375rem .375rem 0; background: color-mix(in oklch, var(--timeline) 8%, var(--petrol-raised)); color: var(--timeline); font-size: var(--t-small); }
   .setting-location { line-height: 1.55; }
   .setting-location code { overflow-wrap: anywhere; }
-  .setting-location .env-var { color: var(--action); }
   .field-source { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-block-start: 6px; font-size: var(--t-small); }
   .source-tag { padding: 2px 6px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface-subtle); }
   .source-tag[data-source='file'] { color: var(--timeline); border-color: color-mix(in oklch, var(--timeline) 35%, var(--line)); background: color-mix(in oklch, var(--timeline) 10%, var(--petrol-raised)); }

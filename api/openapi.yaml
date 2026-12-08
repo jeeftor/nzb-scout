@@ -500,6 +500,21 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/header-archive/activity:
+    get:
+      operationId: headerArchiveActivity
+      summary: Report whether the archive pilot is enabled and running
+      responses:
+        '200':
+          description: In-memory archive activity for the main navigation.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, running]
+                properties:
+                  enabled: {type: boolean}
+                  running: {type: boolean}
   /api/v1/header-archive:
     get:
       operationId: headerArchiveInventory
@@ -510,6 +525,22 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/HeaderArchiveInventory'}
+  /api/v1/providers/{name}/groups/archive/dates:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveTimeline
+      summary: Read the UTC dates from saved chunks for this group
+      responses:
+        '200':
+          description: Saved-date timeline and scan progress.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupArchiveTimeline'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/providers/{name}/groups/archive:
     parameters:
       - {name: name, in: path, required: true, schema: {type: string}}
@@ -1025,11 +1056,28 @@ components:
               chunkCount: {type: integer, minimum: 0}
               coveredPositions: {type: integer, minimum: 0}
               storedBytes: {type: integer, format: int64, minimum: 0}
+    GroupArchiveTimeline:
+      type: object
+      required: [months, indexedChunks, totalChunks]
+      properties:
+        earliestObservedAt: {type: string, format: date-time}
+        newestObservedAt: {type: string, format: date-time}
+        indexedChunks: {type: integer, minimum: 0}
+        totalChunks: {type: integer, minimum: 0}
+        months:
+          type: array
+          items:
+            type: object
+            required: [month, headerCount]
+            properties:
+              month: {type: string, pattern: '^[0-9]{4}-[0-9]{2}$'}
+              headerCount: {type: integer, format: int64, minimum: 0}
     GroupArchiveStatus:
       type: object
-      required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes]
+      required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes, elapsedMs]
       properties:
         state: {type: string, enum: [idle, running, complete, cancelled, failed]}
+        elapsedMs: {type: integer, format: int64, minimum: 0}
         scannedPositions: {type: integer, minimum: 0}
         targetPositions: {type: integer, minimum: 0}
         fetchedHeaders: {type: integer, minimum: 0}

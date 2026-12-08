@@ -82,6 +82,7 @@
 <svelte:head><title>Headers · nzb-scout</title></svelte:head>
 
 <h1>Headers</h1>
+<p class="muted">Usenet headers record a post’s subject, date, and message ID. Use this page to check what your provider retains and save headers for future Direct search without a post date.</p>
 <div class="headers-layout">
   <section aria-labelledby="archive-heading">
     <div class="section-header">
@@ -119,7 +120,7 @@
       {:else if inventory.state === 'unavailable'}
         <p class="muted">Check the archive mount and marker file, then refresh.</p>
       {:else}
-        <p class="muted">Set <code>NZBSCOUT_HEADER_ARCHIVE_DIR</code> to save headers. You can still check coverage and sample headers below.</p>
+        <p class="muted">Set <code class="env-var">NZBSCOUT_HEADER_ARCHIVE_DIR</code> to save headers. You can still check coverage and sample headers below.</p>
       {/if}
     {:else if loading}
       <p class="muted" role="status">Loading archive status…</p>
@@ -143,6 +144,7 @@
           {provider}
           {providerProblem}
           archiveAvailable={!inventoryError && inventory?.state === 'ready'}
+          onArchiveFinished={() => { void refresh() }}
           onChange={() => {}}
         />
       {:else}

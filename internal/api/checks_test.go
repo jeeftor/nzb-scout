@@ -198,6 +198,21 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("archive dataset = %+v", dataset)
 	}
 	checkContract(t, http.MethodGet, inventoryPath, inventoryResponse)
+	timelinePath := "/api/v1/providers/fixture/groups/archive/dates?group=alt.binaries.fixture"
+	timelineResponse := requestAPI(handler, http.MethodGet, timelinePath, "")
+	var timeline headerarchive.Timeline
+	if err := json.Unmarshal(timelineResponse.Body.Bytes(), &timeline); err != nil ||
+		timelineResponse.Code != http.StatusOK || timeline.IndexedChunks != 1 || timeline.TotalChunks != 1 ||
+		len(timeline.Months) != 1 || timeline.Months[0].Month != "2026-12" || timeline.Months[0].HeaderCount != 1 {
+		t.Fatalf("archive timeline returned %d: %s (%v)", timelineResponse.Code, timelineResponse.Body, err)
+	}
+	checkContract(t, http.MethodGet, timelinePath, timelineResponse)
+	activityPath := "/api/v1/header-archive/activity"
+	activity := requestAPI(handler, http.MethodGet, activityPath, "")
+	if activity.Code != http.StatusOK || !bytes.Contains(activity.Body.Bytes(), []byte(`"enabled":true,"running":false`)) {
+		t.Fatalf("archive activity returned %d: %s", activity.Code, activity.Body)
+	}
+	checkContract(t, http.MethodGet, activityPath, activity)
 
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)

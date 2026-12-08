@@ -12,7 +12,8 @@ import (
 
 // Status describes the latest pilot run for a provider and group.
 type Status struct {
-	State string `json:"state"`
+	State     string `json:"state"`
+	ElapsedMs int64  `json:"elapsedMs"`
 	Progress
 	Error string `json:"error,omitempty"`
 }
@@ -27,6 +28,8 @@ type Pilot struct {
 	provider, group string
 	status          Status
 	cancel          context.CancelFunc
+	started         time.Time
+	timeline        timelineCache
 }
 
 // NewPilot creates an idle pilot using the server lifetime for cancellation.
@@ -41,7 +44,7 @@ func (p *Pilot) Status(provider, group string) Status {
 	if p.provider != provider || p.group != group {
 		return Status{State: "idle"}
 	}
-	return p.status
+	return p.snapshot()
 }
 
 // Start begins a bounded run unless another archive run is active.
@@ -54,6 +57,7 @@ func (p *Pilot) Start(name, group string, positions int, provider *nntp.Provider
 	ctx, cancel := context.WithTimeout(p.ctx, time.Hour)
 	p.provider, p.group = name, group
 	p.status = Status{State: "running"}
+	p.started = time.Now()
 	p.cancel = cancel
 	go p.run(ctx, name, group, positions, provider)
 	return p.status, true
@@ -68,6 +72,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, positions int, prov
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	defer p.cancel()
+	p.status.ElapsedMs = time.Since(p.started).Milliseconds()
 	p.cancel = nil
 	switch {
 	case err == nil:
@@ -96,5 +101,20 @@ func (p *Pilot) Cancel(provider, group string) Status {
 	if p.cancel != nil {
 		p.cancel()
 	}
-	return p.status
+	return p.snapshot()
+}
+
+// Running reports whether any archive run is active.
+func (p *Pilot) Running() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.cancel != nil
+}
+
+func (p *Pilot) snapshot() Status {
+	status := p.status
+	if status.State == "running" {
+		status.ElapsedMs = time.Since(p.started).Milliseconds()
+	}
+	return status
 }

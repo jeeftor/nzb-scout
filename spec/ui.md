@@ -194,7 +194,7 @@ Under **Settings → Direct search**, show **Search groups** first. In the searc
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, provider, enable control and post-date window when Direct search opens. Put scan tuning behind **Advanced tuning**. The settings finder can still surface each tuning field while the disclosure is closed.
 
-Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Color environment variable names distinctly from YAML keys.
+Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Across the web UI, display environment variable names with the action color. Style YAML keys as ordinary code.
 
 Show Direct search groups in priority order with controls to add, remove, and reorder them. Accept pasted comma-separated names. Each group has an explicit **Check coverage** action using the selected configured provider, including for unsaved groups. Show the provider's estimated article count and any oldest and newest header dates observed. Identify empty groups, missing dates and interrupted samples. Once a provider's overview method is known, show it alongside the provider in Connections and in the connection test result. If an HTTP gateway error arrives without an API message, point to the app and reverse proxy logs.
 
