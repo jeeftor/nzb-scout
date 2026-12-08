@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.4
+// @version      1.0.5
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -131,13 +131,14 @@
     return author && title && !title.startsWith(`${author} - `) ? `${author} - ${title}` : title || author;
   }
 
-  function renderRelease(body, label, release, row) {
+  function renderRelease(body, label, release, sourceURL, row) {
     const destination = new URL('/search', scoutOrigin);
     const title = releaseTitle(body, release.bookTitle);
     destination.searchParams.set('header', release.header);
     if (title) destination.searchParams.set('title', title);
     if (release.password) destination.searchParams.set('password', release.password);
     destination.searchParams.set('auto', '1');
+    destination.searchParams.set('source_url', sourceURL);
 
     if (!row) {
       row = document.createElement('div');
@@ -166,7 +167,8 @@
   }
 
   function scan() {
-    if (!/^\/d\/\d+(?:[-/]|$)/.test(location.pathname)) {
+    const discussion = /^\/d\/([1-9][0-9]{0,19})(?:[-/]|$)/.exec(location.pathname);
+    if (location.origin !== 'https://abook.link' || !discussion) {
       document.querySelectorAll(rowSelector).forEach(row => row.remove());
       return;
     }
@@ -174,11 +176,14 @@
       const body = gate.querySelector('.abook-gate-body');
       const releases = body?.closest('.abook-gate') === gate && gate.classList.contains('abook-gate-open') ? readReleases(body) : [];
       const label = releases.length === 1 ? gate.querySelector(':scope > .abook-gate-lbl') : null;
+      const post = gate.closest('.PostStream-item[data-number]')?.dataset.number;
+      const postPath = /^[1-9][0-9]{0,19}$/.test(post ?? '') ? `/${post}` : '';
+      const sourceURL = `${location.origin}/d/${discussion[1]}${postPath}`;
       const previous = releaseRows.get(gate) ?? new Map();
       const rows = new Map();
       for (const release of releases) {
         const field = release.searchField;
-        rows.set(field, renderRelease(body, label, release, previous.get(field)));
+        rows.set(field, renderRelease(body, label, release, sourceURL, previous.get(field)));
       }
       for (const [field, row] of previous) if (!rows.has(field)) row.remove();
       releaseRows.set(gate, rows);

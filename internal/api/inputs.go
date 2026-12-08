@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,8 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/search"
 )
 
+var sourcePermalink = regexp.MustCompile(`^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$`)
+
 type queryInput struct {
 	Header      string   `json:"header"`
 	Title       string   `json:"title"`
@@ -23,6 +26,7 @@ type queryInput struct {
 	Date        string   `json:"date"`
 	Engines     []string `json:"engines"`
 	FirstHit    *bool    `json:"firstHit"`
+	SourceURL   string   `json:"sourceUrl"`
 	LimitGroups bool     `json:"limitGroups"`
 }
 
@@ -70,7 +74,10 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 	input := queryInput{
 		Header: valueOrAlias(values, "header", "h"), Title: valueOrAlias(values, "title", "t"),
 		Password: valueOrAlias(values, "password", "p"), Date: valueOrAlias(values, "date", "d"),
-		Groups: values["group"],
+		Groups: values["group"], SourceURL: values.Get("source_url"),
+	}
+	if len(values["source_url"]) > 1 {
+		return domain.Query{}, nil, false, 0, invalidQuery("Specify at most one original post URL.")
 	}
 	if !values.Has("group") {
 		input.Groups = values["g"]
@@ -167,6 +174,9 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	if !validDate(input.Date) {
 		return domain.Query{}, invalidQuery("Enter a valid post date or omit it.")
 	}
+	if input.SourceURL != "" && !sourcePermalink.MatchString(input.SourceURL) {
+		return domain.Query{}, invalidQuery("Use a canonical HTTPS abook.link discussion or post URL.")
+	}
 	if len(input.Groups) > 32 {
 		return domain.Query{}, invalidQuery("Specify at most 32 newsgroups.")
 	}
@@ -199,7 +209,7 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	}
 	return domain.Query{
 		Header: input.Header, Title: input.Title, Password: input.Password, Groups: groups,
-		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups,
+		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups, SourceURL: input.SourceURL,
 	}, nil
 }
 

@@ -8,6 +8,7 @@ import (
 	"mime"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -214,6 +215,49 @@ func TestStrictGroupSearchNeedsGroups(t *testing.T) {
 	job := pollJob(t, handler, created.Header().Get("Location"))
 	if !job.Query.LimitGroups || len(job.Query.Groups) != 1 || job.Query.Groups[0] != "alt.binaries.test" {
 		t.Fatalf("strict JSON scope was lost: %+v", job.Query)
+	}
+}
+
+func TestSearchSourcePermalink(t *testing.T) {
+	handler, _ := setupSearchFixture(t, &fixtureIndex{}, http.NotFound)
+	const post = "https://abook.link/d/27/15"
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"fixture","sourceUrl":"`+post+`"}`)
+	var job domain.Job
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &job) != nil || job.Query.SourceURL != post {
+		t.Fatalf("POST jobs = %d %s", created.Code, created.Body)
+	}
+
+	history := requestAPI(handler, http.MethodGet, "/api/v1/history", "")
+	var page domain.HistoryPage
+	if history.Code != http.StatusOK || json.Unmarshal(history.Body.Bytes(), &page) != nil ||
+		len(page.Items) != 1 || page.Items[0].Job.Query.SourceURL != post {
+		t.Fatalf("GET history = %d %s", history.Code, history.Body)
+	}
+
+	const discussion = "https://abook.link/d/27"
+	oneShot := requestAPI(handler, http.MethodGet, "/api/v1/search?header=fixture&source_url="+url.QueryEscape(discussion), "")
+	var response struct {
+		Job domain.Job `json:"job"`
+	}
+	if oneShot.Code != http.StatusNotFound || json.Unmarshal(oneShot.Body.Bytes(), &response) != nil || response.Job.Query.SourceURL != discussion {
+		t.Fatalf("GET search = %d %s", oneShot.Code, oneShot.Body)
+	}
+
+	for _, invalid := range []string{
+		"javascript:alert(1)", "http://abook.link/d/27", "https://abook.link.evil.test/d/27",
+		"https://user:secret@abook.link/d/27", "https://abook.link:443/d/27", "https://abook.link/api/token",
+		"https://abook.link/d/27?tracking=secret", "https://abook.link/d/27#7",
+		"https://abook.link/d/27/0", "https://abook.link/d/27/%31", "https://abook.link/d/27/1/2",
+	} {
+		data, err := json.Marshal(map[string]string{"header": "fixture", "sourceUrl": invalid})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rejected := requestAPI(handler, http.MethodPost, "/api/v1/jobs", string(data))
+		if rejected.Code != http.StatusBadRequest || !strings.Contains(rejected.Body.String(), `"invalid_query"`) ||
+			strings.Contains(rejected.Body.String(), invalid) {
+			t.Errorf("invalid source %q = %d %s", invalid, rejected.Code, rejected.Body)
+		}
 	}
 }
 

@@ -37,6 +37,7 @@
   const selectedGroups = $derived(configuredGroups?.filter((group) => !groups.length || groups.includes(group)) ?? [])
   const groupsFromSearch = $derived(groups.some((group, index) => group !== selectedGroups[index]))
   let date = $state('')
+  let sourceUrl = $state('')
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
@@ -154,6 +155,7 @@
         groups = query.groups ?? []
         limitGroups = query.limitGroups ?? false
         date = query.date ?? ''
+        sourceUrl = query.sourceUrl ?? ''
         firstHit = query.firstHit
         firstHitPicked = true
         if (query.engines?.length) {
@@ -170,6 +172,7 @@
       return
     }
     const outer = url.searchParams
+    sourceUrl = outer.get('source_url') ?? ''
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
     fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
     const limits = outer.getAll('limit_groups')
@@ -218,6 +221,7 @@
       groups: [...new Set(groups)],
       limitGroups: limitGroups || undefined,
       date: date || undefined,
+      sourceUrl: sourceUrl || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
     }
@@ -229,6 +233,7 @@
     if (query.title) params.set('title', query.title)
     if (query.password) params.set('password', query.password)
     if (query.date) params.set('date', query.date)
+    if (query.sourceUrl) params.set('source_url', query.sourceUrl)
     if (query.limitGroups) params.set('limit_groups', '1')
     for (const item of query.groups ?? []) params.append('group', item)
     if (query.engines?.length) params.set('engines', query.engines.join(','))
@@ -264,7 +269,7 @@
     try {
       const next = automaticSend
         ? await startAutomaticSend(query)
-        : await post<Job>('/api/v1/jobs', link && !query.limitGroups ? { nzblnk: link } : query)
+        : await post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl ? { nzblnk: link } : query)
       if (!mounted) return
       sent = {}
       status = {}
@@ -448,6 +453,7 @@
     const values = clipboard && linkQuery(clipboard)
     if (!clipboard || !values || busy || target) return
     event.preventDefault()
+    sourceUrl = ''
     fillFromURL(values)
     confirmSend = false
     flash('Filled from nzblnk link')

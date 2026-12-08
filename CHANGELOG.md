@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.2
+
+- Open the original abook.link post from History for searches started with the updated userscript.
+
 ## 0.10.1
 
 - Streamline Search by moving the group controls into Search engine options and removing the date field. Dated links and saved searches still support live Direct search.

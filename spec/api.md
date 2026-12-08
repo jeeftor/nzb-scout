@@ -3,13 +3,13 @@
 ## Query-string entry points
 These are first-class features: links built by hand, by bookmarklets or by scripts must keep working across versions.
 
-Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=1` with an optional title and NZB password. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
+Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=1` with an optional title and NZB password, and include `source_url` for the originating discussion or post. The script advertises its version and uses the same server endpoint for update checks and downloads. Increment the userscript version when its code changes.
 
 | URL | Behaviour |
 |---|---|
-| `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&limit_groups=1&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
+| `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&limit_groups=1&source_url=…&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
 | `GET /nzblnk?link=nzblnk://…` (or raw `t,h,p,g,d` params) | Same as `/search`, filled in from an NZBLNK. Intended as the browser's `nzblnk` protocol handler (`navigator.registerProtocolHandler` requires the `web+` prefix, so the UI registers `web+nzblnk` and documents that limitation). |
-| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&first_hit=true&limit_groups=1&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
+| `GET /api/v1/search?header=…&title=…&password=…[&group&date&engines&first_hit=true&limit_groups=1&source_url=…&send=1&cat&priority&paused=1&check=0&wait=60]` | **Headless one-shot.** `header` is required. `title` defaults to the header and `password` is the optional archive password. Returns JSON and waits up to `wait` seconds (default 60, max 300). Omit `send` or set `send=0` to search only. Set `send=1` to hand the hit to SABnzbd. |
 
 Example from a trusted LAN:
 
@@ -23,6 +23,8 @@ curl --get 'http://nzb.example.net:8080/api/v1/search' \
 The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
 Set `limit_groups=1` on a search URL or `limitGroups: true` in a JSON job request to require the selected newsgroups. Use the explicit groups when supplied and configured groups otherwise. A strict search with neither returns `400 invalid_query`. Disabling the option keeps existing engine behavior, including how NZBIndex uses explicit groups. The existing NZBLNK format still carries its group list independently.
+
+Set `source_url` on a search URL or `sourceUrl` in a JSON query to save an abook.link permalink with the job. Supply `https://abook.link/d/<discussion-id>` or `https://abook.link/d/<discussion-id>/<post-number>` using positive decimal identifiers. Invalid URLs return `400 invalid_query`. This metadata is included in job and History responses. The server makes no request to the forum.
 
 Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
 
