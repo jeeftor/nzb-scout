@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.7
+
+- Reopen the Search guide directly at `/getting-started`.
+
 ## 0.11.6
 
 - Open Search on a new browser for a short guide to searching and optional connection setup. Reopen it any time from Settings.

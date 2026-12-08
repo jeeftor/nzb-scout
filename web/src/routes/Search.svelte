@@ -94,8 +94,8 @@
 
   onMount(() => {
     const searchPage = url.pathname === '/' || url.pathname === '/search'
-    const reopen = url.search === '?getting-started=1'
-    if (searchPage && !url.hash && (!url.search || reopen)) {
+    const reopen = url.pathname === '/getting-started' || (searchPage && url.search === '?getting-started=1')
+    if (reopen || (searchPage && !url.hash && !url.search)) {
       guideOpen = true
       if (!reopen) {
         try {
@@ -144,7 +144,7 @@
     } catch {
       // The guide still closes for the current visit.
     }
-    if (url.search === '?getting-started=1' && location.search === url.search) {
+    if (location.pathname === '/getting-started' || location.search === '?getting-started=1') {
       history.replaceState(null, '', '/search')
     }
     headerInput?.focus()
