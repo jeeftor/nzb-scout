@@ -102,7 +102,7 @@ Open **History** to filter past searches by title or header, see which engines f
 
 ### Keep the archive current
 
-Save at least one batch for each group you want to keep current. In **Settings → Direct search → Header archive schedule**, choose **Every 30 minutes** or **Nightly at midnight UTC**, then restart nzb-scout. The first pass starts at the next scheduled time. It waits for an active archive run and then checks the groups in the order you saved them. Each run saves up to one million new positions from oldest to newest. If you cancel or restart, the next pass continues from the latest batch. Use **Import saved headers** when you want to update SQLite, or enable automatic imports.
+Save at least one batch for each group you want to keep current. In **Settings → Direct search → Header archive schedule**, choose **Every 30 minutes**, **Nightly**, or **Weekly**. For a nightly or weekly schedule, choose a run time and time zone, and for weekly runs select a day. Select **Use browser time zone** to copy your browser’s zone, and check the current-time readout beside it. Save your changes and restart nzb-scout. The first pass starts at the next scheduled time. It waits for an active archive run and then checks the groups in the order you saved them. Each run saves up to one million new positions from oldest to newest. If you cancel or restart, the next pass continues from the latest batch. Use **Import saved headers** when you want to update SQLite, or enable automatic imports.
 
 ### Import saved headers automatically
 

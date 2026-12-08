@@ -64,4 +64,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M48 | **Live archive coverage** (header-archive-pilot.md). Refresh saved coverage during archive runs and clarify the run-size control. | Verify the oldest edge fills before backfill stops, counts stay exact, and the run-size selector is available between runs. |
 
+| M49 | **Local header archive schedules** (header-archive-pilot.md, config.md). Schedule nightly or weekly catch-up at a selected time and show the current time in that zone. | Verify existing schedules, local calendar and daylight saving behavior, and saved Settings controls. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

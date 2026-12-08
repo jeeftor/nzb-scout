@@ -57,12 +57,18 @@
   const directProviderPath = 'engines.directsearch.provider'
   const visibleCategoriesPath = 'sabnzbd.visible_categories'
   const archiveSchedulePath = 'header_archive_schedule'
+  const archiveTimePath = 'header_archive_schedule_time'
+  const archiveTimezonePath = 'header_archive_schedule_timezone'
+  const archiveWeekdayPath = 'header_archive_schedule_weekday'
+  const calendarScheduleFields = [archiveWeekdayPath, archiveTimePath, archiveTimezonePath]
+  const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
   const autoIndexPath = 'header_index_auto_import'
-  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath, autoIndexPath]
+  const directPrimary = [directGroupsPath, directProviderPath, 'engines.directsearch.enabled', archiveSchedulePath, ...calendarScheduleFields, autoIndexPath]
   const archiveScheduleLabels: Record<string, string> = {
     off: 'Off',
     '30m': 'Every 30 minutes',
-    nightly: 'Nightly at midnight UTC',
+    nightly: 'Nightly',
+    weekly: 'Weekly',
   }
   const directLabels: Record<string, string | undefined> = {
     groups: 'Search groups',
@@ -130,6 +136,8 @@
   let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
   let origin = $state('')
+  let now = $state(new Date())
+  const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
 
   const groups = $derived.by(() => {
     const grouped = new Map<string, Array<[string, Field]>>()
@@ -137,7 +145,7 @@
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
       let group = name === 'header_archive_dir' ? 'data_dir' : name
-      if (path === archiveSchedulePath || path === autoIndexPath) group = 'directsearch'
+      if (path === archiveSchedulePath || calendarScheduleFields.includes(path) || path === autoIndexPath) group = 'directsearch'
       if (name === 'engines' && item === 'directsearch') {
         group = directPrimary.includes(path) ? 'directsearch' : 'direct-tuning'
       }
@@ -172,8 +180,20 @@
       ? directProvider?.disabledReason || (directProvider ? '' : 'Choose a configured NNTP provider to check group coverage.')
       : 'Loading NNTP providers…'),
   )
+  const archiveSchedule = $derived.by(() => {
+    const field = view?.fields[archiveSchedulePath]
+    return field ? editValue(archiveSchedulePath, field) : 'off'
+  })
   const visibleGroups = $derived.by(() => {
-    if (!filtering) return groups.filter((group) => group.section === section)
+    if (!filtering) return groups.filter((group) => group.section === section).map((group) => {
+      if (group.key !== 'directsearch') return group
+      const fields = group.fields.filter(([path]) => {
+        if (path === archiveWeekdayPath) return archiveSchedule === 'weekly'
+        if (calendarScheduleFields.includes(path)) return archiveSchedule === 'weekly' || archiveSchedule === 'nightly'
+        return true
+      })
+      return { ...group, fields }
+    })
     return groups.flatMap((group) => {
       const fields = group.fields.filter(([path, field]) => {
         const context = group.key === 'direct-tuning' ? 'Direct search' : ''
@@ -199,7 +219,11 @@
     void request<Provider[]>('/api/v1/providers', { signal }).then((items) => { providers = items })
       .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
     void loadSAB(signal)
-    return () => pending.abort()
+    const clock = setInterval(() => { now = new Date() }, 1000)
+    return () => {
+      clearInterval(clock)
+      pending.abort()
+    }
   })
 
   async function loadSAB(signal: AbortSignal) {
@@ -232,12 +256,29 @@
     return String(value)
   }
 
+  function archiveClock(value: unknown) {
+    if (typeof value !== 'string' || !value) return ''
+    try {
+      return new Intl.DateTimeFormat(undefined, {
+        timeZone: value,
+        hour: 'numeric',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      }).format(now)
+    } catch {
+      return ''
+    }
+  }
+
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
     if (path === 'sabnzbd.url') return 'URL'
     if (path === 'data_dir') return 'Data directory'
     if (path === 'header_archive_dir') return 'Header archive directory'
     if (path === autoIndexPath) return 'Automatically import saved headers'
+    if (path === archiveTimePath) return 'Run time'
+    if (path === archiveTimezonePath) return 'Time zone'
+    if (path === archiveWeekdayPath) return 'Run day'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
@@ -454,6 +495,19 @@
               <option value={option}>{label}</option>
             {/each}
           </select>
+        {:else if path === archiveWeekdayPath}
+          <select id={fieldId} value={String(value)} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each weekdays as day (day)}
+              <option value={day.toLowerCase()}>{day}</option>
+            {/each}
+          </select>
+        {:else if path === archiveTimePath}
+          <input id={fieldId} type="time" required value={String(value)} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)} />
+        {:else if path === archiveTimezonePath}
+          <input id={fieldId} type="text" required value={String(value)} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
+          {#if browserTimezone && value !== browserTimezone}
+            <button type="button" class="button-ghost" onclick={() => edit(path, field, browserTimezone)}>Use browser time zone</button>
+          {/if}
         {:else if path === directProviderPath}
           <select id={fieldId} value={directProvider?.name ?? String(value ?? '')}
             disabled={!providers?.length}
@@ -483,6 +537,11 @@
         {/if}
       {:else}
         <span class="mono field-readonly">{path === 'header_archive_dir' && !field.value ? 'Not configured' : formatValue(field.value, emptyValue)}</span>
+      {/if}
+      {#if path === archiveTimezonePath}
+        {@const current = archiveClock(value)}
+        {#if current}<p class="field-note">Current time in this zone <strong>{current}</strong></p>
+        {:else}<p class="field-note">Enter an IANA time zone such as America/Denver or UTC.</p>{/if}
       {/if}
       {#if field.set === undefined && Object.hasOwn(field, 'pending')}
         <p class="field-note">Active {formatValue(field.value, emptyValue)}. After restart {formatValue(field.pending, emptyValue)}.</p>

@@ -169,7 +169,12 @@ func startAutomaticHeaderIndex(cfg *config.Config, archive *headerarchive.Pilot,
 }
 
 func startArchiveSchedule(cfg *config.Config, archive *headerarchive.Pilot, providers map[string]*nntp.Provider, logger *slog.Logger) {
-	if cfg.HeaderArchiveSchedule == "off" {
+	schedule, err := cfg.ArchiveSchedule()
+	if err != nil {
+		logger.Warn("Scheduled header archiving has invalid settings", "error", err)
+		return
+	}
+	if schedule.Cadence == "off" {
 		return
 	}
 	if archive == nil {
@@ -182,7 +187,7 @@ func startArchiveSchedule(cfg *config.Config, archive *headerarchive.Pilot, prov
 		}
 		for name, provider := range providers {
 			if provider != nil && strings.EqualFold(name, engine.Provider) {
-				go archive.RunSchedule(cfg.HeaderArchiveSchedule, name, engine.Groups, provider)
+				go archive.RunSchedule(schedule, name, engine.Groups, provider)
 				return
 			}
 		}

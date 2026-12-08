@@ -129,7 +129,7 @@ history:
 
 ## Header archive schedule
 
-`header_archive_schedule` accepts `off` (default), `30m`, or `nightly` (midnight UTC). Set it in **Settings → Direct search**, in YAML, or with `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE`. The schedule uses the active Direct search groups and provider after restart. It needs the header archive mount and at least one saved batch per group. [Scheduling behavior](header-archive-pilot.md#scheduled-catch-up)
+`header_archive_schedule` accepts `off` (default), `30m`, `nightly`, or `weekly`. Nightly and weekly use `header_archive_schedule_time` in 24-hour `HH:MM` format (default `00:00`) and `header_archive_schedule_timezone` as an IANA time zone such as `America/Denver` (default `UTC`). Weekly uses `header_archive_schedule_weekday` as a lowercase weekday name (default `sunday`). Set these in **Settings → Direct search**, in YAML, or with the corresponding `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE`, `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_TIME`, `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_TIMEZONE`, and `NZBSCOUT_HEADER_ARCHIVE_SCHEDULE_WEEKDAY` variables. The schedule uses the active Direct search groups and provider after restart. It needs the header archive mount and at least one saved batch per group. [Scheduling behavior](header-archive-pilot.md#scheduled-catch-up)
 
 `header_index_auto_import` is off by default. Enable it from **Settings → Direct search**, in YAML, or with `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=true`. The change takes effect after restart. [Automatic SQLite import](header-index-pilot.md#automatic-import)
 

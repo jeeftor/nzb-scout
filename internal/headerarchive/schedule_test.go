@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/config"
 )
 
 func TestScheduledCatchupResumesAtNextUnsavedPosition(t *testing.T) {
@@ -115,15 +117,54 @@ func TestScheduledCatchupSharesManualRunLease(t *testing.T) {
 
 func TestNextCatchupUsesUTCAndSkipsMissedTicks(t *testing.T) {
 	now := time.Date(2026, 12, 8, 18, 20, 0, 0, time.FixedZone("test", -7*3600))
-	if want := time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC); !nextCatchup("nightly", now, time.Time{}).Equal(want) {
-		t.Fatalf("next nightly run = %v, want %v", nextCatchup("nightly", now, time.Time{}), want)
+	nightly := config.ArchiveSchedule{Cadence: "nightly", Location: time.UTC}
+	if next, want := nextCatchup(nightly, now, time.Time{}), time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC); !next.Equal(want) {
+		t.Fatalf("next nightly run = %v, want %v", next, want)
 	}
-	first := nextCatchup("30m", now, time.Time{})
+	interval := config.ArchiveSchedule{Cadence: "30m"}
+	first := nextCatchup(interval, now, time.Time{})
 	if !first.Equal(now.Add(30 * time.Minute)) {
 		t.Fatalf("first interval = %v, want %v", first, now.Add(30*time.Minute))
 	}
 	later := first.Add(63 * time.Minute)
-	if next := nextCatchup("30m", later, first); !next.Equal(first.Add(90 * time.Minute)) {
+	if next := nextCatchup(interval, later, first); !next.Equal(first.Add(90 * time.Minute)) {
 		t.Fatalf("next interval = %v, want %v", next, first.Add(90*time.Minute))
+	}
+}
+
+func TestCalendarCatchupUsesLocalTimeAcrossOffsetChanges(t *testing.T) {
+	loc, err := time.LoadLocation("America/Denver")
+	if err != nil {
+		t.Fatal(err)
+	}
+	local := func(month time.Month, day, hour, minute int) time.Time {
+		return time.Date(2026, month, day, hour, minute, 0, 0, loc)
+	}
+	for _, test := range []struct {
+		name, cadence string
+		hour, minute  int
+		day           time.Weekday
+		now, want     time.Time
+	}{
+		{"nightly later today", "nightly", 23, 15, 0, local(time.December, 8, 22, 0), local(time.December, 8, 23, 15)},
+		{"nightly after offset change", "nightly", 3, 15, 0, local(time.March, 7, 4, 0), local(time.March, 8, 3, 15)},
+		{"nightly skips missing clock time", "nightly", 2, 30, 0, local(time.March, 7, 3, 0), local(time.March, 9, 2, 30)},
+		{"weekly uses selected day and time", "weekly", 1, 15, time.Monday, local(time.March, 7, 0, 0), local(time.March, 9, 1, 15)},
+		{"weekly waits a week after missing clock time", "weekly", 2, 30, time.Sunday, local(time.March, 7, 3, 0), local(time.March, 15, 2, 30)},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			schedule := config.ArchiveSchedule{Cadence: test.cadence, Hour: test.hour, Minute: test.minute, Weekday: test.day, Location: loc}
+			if got := nextCatchup(schedule, test.now, time.Time{}); !got.Equal(test.want) {
+				t.Fatalf("next run = %v, want %v", got, test.want)
+			}
+		})
+	}
+	overnight := config.ArchiveSchedule{Cadence: "nightly", Hour: 1, Minute: 30, Location: loc}
+	first := nextCatchup(overnight, local(time.October, 31, 23, 0), time.Time{})
+	if first.Day() != 1 || first.Hour() != 1 || first.Minute() != 30 {
+		t.Fatalf("ambiguous clock time was missed: %v", first)
+	}
+	if got, want := nextCatchup(overnight, first.Add(time.Minute), first), local(time.November, 2, 1, 30); !got.Equal(want) {
+		t.Fatalf("next run after fall-back = %v, want %v", got, want)
 	}
 }

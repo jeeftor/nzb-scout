@@ -48,6 +48,9 @@ type Config struct {
 	DataDir               string     `yaml:"data_dir"`
 	HeaderArchiveDir      string     `yaml:"header_archive_dir"`
 	HeaderArchiveSchedule string     `yaml:"header_archive_schedule"`
+	HeaderArchiveTime     string     `yaml:"header_archive_schedule_time"`
+	HeaderArchiveTimezone string     `yaml:"header_archive_schedule_timezone"`
+	HeaderArchiveWeekday  string     `yaml:"header_archive_schedule_weekday"`
 	HeaderIndexAutoImport bool       `yaml:"header_index_auto_import"`
 	Log                   Log        `yaml:"log"`
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`

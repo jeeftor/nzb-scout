@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 )
 
@@ -17,10 +18,7 @@ const catchupInterval = 30 * time.Minute
 var errProviderBehindArchive = errors.New("provider's newest article position precedes the archive")
 
 // RunSchedule catches up saved groups one at a time until the server stops.
-func (p *Pilot) RunSchedule(cadence, name string, groups []string, provider *nntp.Provider) {
-	if cadence != "30m" && cadence != "nightly" {
-		return
-	}
+func (p *Pilot) RunSchedule(schedule config.ArchiveSchedule, name string, groups []string, provider *nntp.Provider) {
 	seen := make(map[string]bool, len(groups))
 	var targets []string
 	for _, group := range groups {
@@ -31,7 +29,7 @@ func (p *Pilot) RunSchedule(cadence, name string, groups []string, provider *nnt
 	}
 	var due time.Time
 	for {
-		due = nextCatchup(cadence, time.Now(), due)
+		due = nextCatchup(schedule, time.Now(), due)
 		select {
 		case <-p.ctx.Done():
 			return
@@ -45,14 +43,26 @@ func (p *Pilot) RunSchedule(cadence, name string, groups []string, provider *nnt
 	}
 }
 
-func nextCatchup(cadence string, now, previous time.Time) time.Time {
-	if cadence == "nightly" {
-		return now.UTC().Truncate(24 * time.Hour).Add(24 * time.Hour)
+func nextCatchup(schedule config.ArchiveSchedule, now, previous time.Time) time.Time {
+	if schedule.Cadence == "30m" {
+		if previous.IsZero() {
+			return now.Add(catchupInterval)
+		}
+		return now.Add(catchupInterval - now.Sub(previous)%catchupInterval)
 	}
-	if previous.IsZero() {
-		return now.Add(catchupInterval)
+	local := now.In(schedule.Location)
+	// Advance calendar dates in UTC so an offset change cannot move the date iterator.
+	date := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	for ; ; date = date.AddDate(0, 0, 1) {
+		if schedule.Cadence == "weekly" && date.Weekday() != schedule.Weekday {
+			continue
+		}
+		due := time.Date(date.Year(), date.Month(), date.Day(), schedule.Hour, schedule.Minute, 0, 0, schedule.Location)
+		// A spring-forward gap can normalize to a different local time or date.
+		if due.Day() == date.Day() && due.Hour() == schedule.Hour && due.Minute() == schedule.Minute && due.After(now) && due.After(previous) {
+			return due
+		}
 	}
-	return now.Add(catchupInterval - now.Sub(previous)%catchupInterval)
 }
 
 func (p *Pilot) catchupGroup(name, group string, provider *nntp.Provider) bool {
