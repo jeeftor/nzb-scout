@@ -13,7 +13,7 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
-  type ArchiveAction = 'recent' | 'older' | 'cancel'
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
     id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, indexAvailable = false, onArchiveFinished,
@@ -49,6 +49,8 @@
   let archiveErrors = $state<Record<string, string>>({})
   let archiveStatusErrors = $state<Record<string, string>>({})
   let inputError = $state('')
+  let archiveAllDialog = $state<HTMLDialogElement>()
+  let archiveAllGroup = $state('')
 
   onDestroy(() => lifetime.abort())
 
@@ -180,6 +182,7 @@
     const providerName = provider.name
     const key = checkKey(providerName, group)
     if (archiveActions[key]) return
+    if (action !== 'cancel' && archives[key]?.state === 'running') return
 
     // A status response started before the action must not replace its result.
     archivePolls.delete(key)
@@ -191,7 +194,7 @@
         signal: lifetime.signal,
         ...(action !== 'cancel' ? {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ positions, ...(action === 'older' ? { older: true } : {}) }),
+          body: JSON.stringify(action === 'all' ? { all: true } : { positions, ...(action === 'older' ? { older: true } : {}) }),
         } : {}),
       })
       applyArchiveStatus(key, result)
@@ -202,6 +205,17 @@
     } finally {
       delete archiveActions[key]
     }
+  }
+
+  function confirmArchiveAll(group: string) {
+    archiveAllGroup = group
+    archiveAllDialog?.showModal()
+  }
+
+  function startArchiveAll(event: SubmitEvent) {
+    event.preventDefault()
+    archiveAllDialog?.close()
+    void changeArchive(archiveAllGroup, 'all')
   }
 
   function formatArchiveElapsed(milliseconds: number) {
@@ -417,6 +431,13 @@
                     disabled={!provider || !!providerProblem || !!archiveAction || !archive}
                     onclick={() => { void changeArchive(name, 'older', archivePositions) }}
                   >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Archive all for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    onclick={() => confirmArchiveAll(name)}
+                  >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
                 {/if}
               </div>
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
@@ -424,7 +445,7 @@
                 {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
                 {#if archive && archive.state !== 'idle'}
                   {#if archive.state === 'running'}
-                    <p>Archiving headers…</p>
+                    <p>{archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
                   {:else if archive.state === 'complete'}
                     <p>{archive.targetPositions > 0 ? 'Archive run complete.' : 'No article positions to archive.'}</p>
                   {:else if archive.state === 'cancelled'}
@@ -457,7 +478,35 @@
   {/if}
 </div>
 
+{#if archiveAvailable}
+  <dialog
+    class="archive-all-dialog"
+    bind:this={archiveAllDialog}
+    aria-labelledby={`${id}-archive-all-heading`}
+    aria-describedby={`${id}-archive-all-description`}
+  >
+    <h2 id={`${id}-archive-all-heading`}>Archive all retained headers</h2>
+    <p id={`${id}-archive-all-description`}>Archive headers from the oldest available position to the newest for <strong>{archiveAllGroup}</strong>. This can take hours and use significant storage. You can cancel and rerun to reuse saved batches.</p>
+    <form class="archive-all-actions" onsubmit={startArchiveAll}>
+      <button type="button" class="button-ghost" onclick={() => archiveAllDialog?.close()}>Cancel</button>
+      <button type="submit">Start full archive</button>
+    </form>
+  </dialog>
+{/if}
+
 <style>
+  .archive-all-dialog {
+    inline-size: min(28rem, calc(100% - 2rem));
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    color: var(--bone);
+    box-shadow: 0 12px 32px var(--drawer-shadow);
+    overflow-wrap: anywhere;
+  }
+  .archive-all-dialog::backdrop { background: var(--overlay); }
+  .archive-all-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; }
   .group-editor { min-inline-size: 0; }
   .entry { display: flex; flex-wrap: wrap; gap: .5rem; }
   .entry input { flex: 1 1 9rem; min-inline-size: 0; }

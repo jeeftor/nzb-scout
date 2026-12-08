@@ -409,7 +409,7 @@ export interface paths {
         /** Read the archive pilot status */
         get: operations["groupArchiveStatus"];
         put?: never;
-        /** Archive recent article positions or continue below the saved range */
+        /** Archive a selected window or the entire retained range */
         post: operations["startGroupArchive"];
         /** Request cancellation of the active archive pilot */
         delete: operations["cancelGroupArchive"];
@@ -826,6 +826,8 @@ export interface components {
             targetPositions: number;
             fetchedHeaders: number;
             reusedPositions: number;
+            /** @description The archive is verifying existing batches before fetching uncovered positions. */
+            checkingSaved?: boolean;
             /** Format: int64 */
             storedBytes: number;
             error?: string;
@@ -1868,8 +1870,18 @@ export interface operations {
             content: {
                 "application/json": {
                     positions: number;
-                    /** @description Continue below the newest continuous saved range within current retention. Defaults to archiving recent positions. */
+                    /** @description Continue below the newest continuous saved range. Defaults to archiving recent positions. */
                     older?: boolean;
+                    /** @enum {boolean} */
+                    all?: false;
+                } | {
+                    /**
+                     * @description Archive the full retained range from the oldest position to the newest at start.
+                     * @enum {boolean}
+                     */
+                    all: true;
+                    /** @enum {boolean} */
+                    older?: false;
                 };
             };
         };

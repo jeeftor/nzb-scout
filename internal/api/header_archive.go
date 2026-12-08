@@ -92,18 +92,27 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, pilot.Cancel(name, group))
 	case http.MethodPost:
 		var input struct {
-			Positions int  `json:"positions"`
+			Positions *int `json:"positions"`
 			Older     bool `json:"older"`
+			All       bool `json:"all"`
 		}
 		if err := decodeJSON(w, r, &input, false); err != nil {
 			h.failure(w, err)
 			return
 		}
-		if input.Positions < 1 || input.Positions > headerarchive.MaxPositions {
-			h.failure(w, invalidQuery("Choose between 1 and 1,000,000 article positions."))
+		if input.All && input.Positions != nil {
+			h.failure(w, invalidQuery("Choose either Archive all or a bounded archive run."))
 			return
 		}
-		status, started := pilot.Start(name, group, input.Positions, input.Older, provider)
+		options := headerarchive.RunOptions{Older: input.Older, All: input.All}
+		if input.Positions != nil {
+			options.Positions = *input.Positions
+		}
+		if err := options.Validate(); err != nil {
+			h.failure(w, invalidQuery(err.Error()))
+			return
+		}
+		status, started := pilot.Start(name, group, options, provider)
 		if !started {
 			writeProblem(w, http.StatusConflict, &domain.Problem{Code: "archive_running", Message: "A header archive run is already active."})
 			return

@@ -606,20 +606,31 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
     post:
       operationId: startGroupArchive
-      summary: Archive recent article positions or continue below the saved range
+      summary: Archive a selected window or the entire retained range
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              type: object
-              additionalProperties: false
-              required: [positions]
-              properties:
-                positions: {type: integer, minimum: 1, maximum: 1000000}
-                older:
-                  type: boolean
-                  description: Continue below the newest continuous saved range within current retention. Defaults to archiving recent positions.
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [positions]
+                  properties:
+                    positions: {type: integer, minimum: 1, maximum: 1000000}
+                    older:
+                      type: boolean
+                      description: Continue below the newest continuous saved range. Defaults to archiving recent positions.
+                    all: {type: boolean, enum: [false]}
+                - type: object
+                  additionalProperties: false
+                  required: [all]
+                  properties:
+                    all:
+                      type: boolean
+                      enum: [true]
+                      description: Archive the full retained range from the oldest position to the newest at start.
+                    older: {type: boolean, enum: [false]}
       responses:
         '202': {$ref: '#/components/responses/GroupArchiveStatus'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
@@ -1164,6 +1175,7 @@ components:
         targetPositions: {type: integer, minimum: 0}
         fetchedHeaders: {type: integer, minimum: 0}
         reusedPositions: {type: integer, minimum: 0}
+        checkingSaved: {type: boolean, description: The archive is verifying existing batches before fetching uncovered positions.}
         storedBytes: {type: integer, format: int64, minimum: 0}
         error: {type: string}
     GroupHeaderSample:
