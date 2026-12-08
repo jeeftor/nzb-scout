@@ -14,7 +14,7 @@ Scripts / bookmarklets ──HTTP────┤
      │        │        │        │         │
   Easynews  NZBIndex BinSearch NZBKing  NNTP providers
 ```
-- **Runtime:** Go 1.25, with `net/http` and the Go 1.22+ pattern router (no web framework).
+- **Runtime:** Go 1.26 or newer, with the standard `net/http` router.
 - **UI:** Vite + Svelte 5 + TypeScript, built to `web/dist` and embedded with `go:embed`. The UI uses the same HTTP API as scripts, with SSE for live updates. There is no Node at runtime.
 - **Libraries:**
   - `github.com/Tensai75/subjectparser` — yEnc subject parsing for direct search

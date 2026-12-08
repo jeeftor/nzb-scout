@@ -8,7 +8,7 @@
 ## Threats and mitigations
 | Threat | Mitigation |
 |---|---|
-| Anyone who reaches the initial API can queue downloads | Limit direct access to a trusted LAN or use an authenticating reverse proxy. |
+| Anyone who reaches the API can access history and queue downloads | Bind to loopback or a trusted LAN. For access beyond that network, authenticate both the UI and API at an HTTPS reverse proxy and keep the container port private. |
 | Clients on the LAN can change Settings | Limit access to trusted clients. Deployments with managed config can mount the existing YAML read-only to disable Settings saves. |
 | Connection setup can change credential destinations | Enable setup with a deployment-managed secret key. Require this key for setup views, writes, tests and discovery. Keep the authenticated key in page memory and apply the same-origin check to setup requests. Omit all credential values from responses and logs. |
 | Forged trusted user headers | Trusted user headers affect send attribution only. A proxy issuing these headers strips client-supplied copies, sets the authenticated identity, and keeps the backend port private. |
@@ -21,4 +21,4 @@
 
 ## Dependencies
 - CI runs `npm audit --omit=dev` and fails on high-severity findings in production web dependencies.
-- Go vulnerability scanning and automated dependency updates are pending.
+- CI uses `govulncheck` on the Linux amd64 and arm64 binaries extracted from the Docker build. A vulnerability finding in either binary stops publication.

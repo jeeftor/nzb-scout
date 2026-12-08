@@ -14,6 +14,7 @@
 | Web | Types check, URL ⇄ form sync, NZBLNK paste, send drawer focus, engine progress, and userscript fixtures | `svelte-check` and Playwright |
 | Visual / a11y | Contrast of every token pair, axe scan of each page in both themes | Playwright + axe against `make dev` in CI |
 | Container | The image boots read-only as an arbitrary UID, the healthcheck passes, and the image is under 25 MB | CI runs with `--read-only --user 12345:12345` and provisions `/config` and `/data` writable by that UID |
+| Runtime security and notices | Both Linux image binaries pass vulnerability checks and ship with dependency license notices | CI extracts the amd64 and arm64 binaries for `govulncheck` and verifies `/licenses` in both images |
 | Config mounts | A writable file bind keeps its inode and activates the saved setting after restart. A read-only bind refuses the edit. | Linux Docker fixture smoke in CI |
 | Live smoke | Real engines with real credentials; sends go to SAB **paused** in a `test` category | Run manually on the deployed test host. Never use live credentials or services in GitHub Actions. |
 

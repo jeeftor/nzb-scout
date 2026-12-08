@@ -76,6 +76,7 @@ jobs:
           cache-from: |
             type=gha,scope=nzb-scout-publish
             type=gha,scope=nzb-scout-ci
+            type=gha,scope=nzb-scout-ci-arm64
           cache-to: type=gha,mode=max,scope=nzb-scout-publish
       - name: Publish the current master image as edge
         if: github.ref == 'refs/heads/master'
@@ -172,6 +173,7 @@ jobs:
           cache-from: |
             type=gha,scope=nzb-scout-publish
             type=gha,scope=nzb-scout-ci
+            type=gha,scope=nzb-scout-ci-arm64
           cache-to: type=gha,mode=max,scope=nzb-scout-publish
       - name: Verify and promote the release image
         id: promote

@@ -5,13 +5,16 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [svelte(), {
-    name: 'font-licenses',
+    name: 'additional-runtime-licenses',
     apply: 'build',
     async generateBundle() {
       for (const family of ['archivo', 'martian-mono']) {
         const source = await readFile(new URL(`./node_modules/@fontsource-variable/${family}/LICENSE`, import.meta.url), 'utf8');
         this.emitFile({ type: 'asset', fileName: `assets/${family}-OFL.txt`, source });
       }
+      // Vite adds its module preload helper as a virtual module.
+      const source = await readFile(new URL('./node_modules/vite/LICENSE.md', import.meta.url), 'utf8');
+      this.emitFile({ type: 'asset', fileName: 'assets/licenses/vite-LICENSE.md', source });
     },
   }],
   server: {
@@ -23,5 +26,8 @@ export default defineConfig({
     },
     fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../assets', import.meta.url))] },
   },
-  build: { assetsInlineLimit: 0 },
+  build: {
+    assetsInlineLimit: 0,
+    license: { fileName: 'assets/licenses/bundled-dependencies.md' },
+  },
 });
