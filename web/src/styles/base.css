@@ -1,14 +1,15 @@
 :root {
 	color-scheme: dark;
-	--petrol: light-dark(#f4f3ed, #101a19);
-	--petrol-raised: light-dark(#fffdf7, #1b2b28);
-	--surface-subtle: light-dark(#eeefe6, #202f2a);
-	--line: light-dark(#d9d9ce, #364a44);
-	--bone: light-dark(#182720, #f2efe3);
-	--lichen: light-dark(#516259, #a1b5ab);
-	--action: light-dark(#185948, #abdcca);
-	--action-ink: light-dark(#fffdf7, #12251e);
-	--action-wash: light-dark(#e4eee5, #2c4239);
+	--petrol: light-dark(#f3f1fa, #111728);
+	--petrol-raised: light-dark(#fffdff, #1a233a);
+	--surface-subtle: light-dark(#eeeafd, #232e49);
+	--line: light-dark(#dcd6ea, #354361);
+	--bone: light-dark(#21253b, #f4f2ff);
+	--lichen: light-dark(#555f7a, #b2bdd7);
+	--action: light-dark(#6046bb, #c0afff);
+	--action-ink: light-dark(#fff, #21133c);
+	--action-wash: light-dark(#ebe3ff, #322754);
+	--timeline: light-dark(#465fae, #8ea9ff);
 	--sodium: light-dark(#9a6400, #f4b740);
 	--sodium-ink: light-dark(#fff, #1a1405);
 	--sodium-text: light-dark(#8b5900, #f4b740);
@@ -16,10 +17,10 @@
 	--verdigris: light-dark(#1f7a5c, #5fc1a0);
 	--signal: light-dark(#b8321f, #e5533d);
 	--signal-text: light-dark(#b8321f, #ffa693);
-	--control-line: light-dark(#7a897f, #687f74);
-	--shadow-panel: light-dark(0 4px 12px rgb(33 46 34 / 6%), 0 4px 12px rgb(0 0 0 / 14%));
-	--drawer-shadow: light-dark(rgb(16 32 25 / 22%), rgb(0 0 0 / 32%));
-	--overlay: rgb(11 22 18 / 64%);
+	--control-line: light-dark(#777b98, #7987a8);
+	--shadow-panel: light-dark(0 4px 12px rgb(56 39 101 / 7%), 0 4px 12px rgb(0 0 0 / 18%));
+	--drawer-shadow: light-dark(rgb(39 29 70 / 22%), rgb(0 0 0 / 32%));
+	--overlay: rgb(12 15 35 / 68%);
 	--panel-radius: 14px;
 	--sans: "Archivo Variable", Archivo, system-ui, sans-serif;
 	--mono: "Martian Mono Variable", "Martian Mono", ui-monospace, monospace;
@@ -91,7 +92,7 @@ small { font-size: var(--t-small); }
 
 .app-bar {
 	border-block-end: 1px solid var(--line);
-	background: var(--petrol-raised);
+	background: linear-gradient(105deg, color-mix(in oklch, var(--action) 12%, var(--petrol-raised)), var(--petrol-raised) 64%);
 }
 
 .app-bar-inner, .app-main {
@@ -312,7 +313,7 @@ small { font-size: var(--t-small); }
 	min-inline-size: 0;
 	max-inline-size: 100%;
 	border-radius: inherit;
-	background: var(--lichen);
+	background: var(--timeline);
 }
 
 .lane[data-status="searching"] .lane-fill::after,

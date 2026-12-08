@@ -266,10 +266,21 @@
 {/snippet}
 
 <section class="setup-panel" aria-labelledby="setup-heading">
-  <h2 id="setup-heading">Connection setup</h2>
-  <p class="muted">You can search and export NZBs without connecting these services.</p>
+  <div class="setup-heading">
+    <h2 id="setup-heading">Connection setup</h2>
+    {#if !enabled}<span class="setup-state">Browser setup off</span>{/if}
+  </div>
   {#if !enabled}
-    <p class="muted">To set up connections here, set <code>NZBSCOUT_SERVER_SETUP_KEY</code> or <code>NZBSCOUT_SERVER_SETUP_KEY_FILE</code> in your deployment and restart nzb-scout. You can also configure connections through environment variables or YAML.</p>
+    <p class="muted">Your deployment manages SABnzbd and NNTP connection settings.</p>
+    <details class="setup-instructions">
+      <summary>Enable browser setup</summary>
+      <p>Set a setup key in your deployment, then restart nzb-scout.</p>
+      <ul>
+        <li><code>NZBSCOUT_SERVER_SETUP_KEY</code> holds the key.</li>
+        <li><code>NZBSCOUT_SERVER_SETUP_KEY_FILE</code> points to a mounted secret file.</li>
+      </ul>
+      <p><a href="https://github.com/jeeftor/nzb-scout/blob/master/docs/user-guide.md#connect-optional-services" target="_blank" rel="noreferrer">Open the connection setup guide</a></p>
+    </details>
   {:else if !view}
     <p class="muted">Enter the setup key from your deployment to configure SABnzbd or add search providers.</p>
     <form class="unlock-form" onsubmit={unlock}>
@@ -366,7 +377,12 @@
 
 <style>
   .setup-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); margin-block-end: 16px; border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .setup-panel h2 { margin-block-end: 10px; }
+  .setup-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .375rem .75rem; margin-block-end: .75rem; }
+  .setup-heading h2 { margin: 0; }
+  .setup-state { padding: .2rem .55rem; border-radius: 2rem; background: var(--action-wash); color: var(--action); font-size: var(--t-small); font-weight: 600; }
+  .setup-instructions summary { color: var(--action); }
+  .setup-instructions ul { padding-inline-start: 1.25rem; margin: .5rem 0 .875rem; }
+  .setup-instructions li + li { margin-block-start: .375rem; }
   .setup-panel h3 { margin-block-end: 12px; }
   .setup-panel p:last-child { margin-block-end: 0; }
   .setup-panel code { overflow-wrap: anywhere; }

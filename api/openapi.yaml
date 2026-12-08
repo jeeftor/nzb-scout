@@ -428,6 +428,37 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/providers/{name}/groups/coverage:
+    post:
+      operationId: checkGroupCoverage
+      summary: Sample the coverage of a newsgroup on a configured NNTP provider
+      parameters:
+        - name: name
+          in: path
+          required: true
+          schema: {type: string}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [group]
+              properties:
+                group: {type: string, minLength: 1, maxLength: 255}
+      responses:
+        '200':
+          description: Estimated article count, article positions, and observed edge dates.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupCoverage'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -860,6 +891,16 @@ components:
         host: {type: string}
         connections: {type: integer}
         disabledReason: {type: string}
+    GroupCoverage:
+      type: object
+      additionalProperties: false
+      required: [estimatedArticles]
+      properties:
+        estimatedArticles: {type: integer, format: int64, minimum: 0}
+        firstArticle: {type: string, pattern: '^[1-9][0-9]*$'}
+        lastArticle: {type: string, pattern: '^[1-9][0-9]*$'}
+        oldestObservedAt: {type: string, format: date-time}
+        newestObservedAt: {type: string, format: date-time}
     SABServerInfo:
       type: object
       additionalProperties: false
