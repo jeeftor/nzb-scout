@@ -1,0 +1,16 @@
+services:
+  nzb-scout:
+    image: ${NZBSCOUT_IMAGE:-ghcr.io/jeeftor/nzb-scout:latest}
+    read_only: true
+    environment:
+      TZ: Etc/UTC
+    volumes:
+      - config:/config
+      - data:/data
+    ports:
+      - "127.0.0.1:8080:8080"
+    restart: unless-stopped
+
+volumes:
+  config:
+  data:

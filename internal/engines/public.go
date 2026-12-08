@@ -158,7 +158,15 @@ func (index *PublicIndexer) isMiss(document *goquery.Document) bool {
 	if index.name == "nzbking" {
 		return strings.Contains(body, "your search criteria did not match any documents")
 	}
-	return strings.Contains(body, "no results in most popular groups") || strings.Contains(body, "no results in other groups")
+	if strings.Contains(body, "no results in most popular groups") || strings.Contains(body, "no results in other groups") {
+		return true
+	}
+	rows := document.Find(`form[action="/nzb"] table.result-table tbody > tr`)
+	headers := rows.ChildrenFiltered("th")
+	return rows.Length() == 1 && rows.Children().Length() == headers.Length() &&
+		headers.Length() >= 2 &&
+		strings.EqualFold(strings.TrimSpace(headers.Eq(-2).Text()), "Subject") &&
+		strings.EqualFold(strings.TrimSpace(headers.Last().Text()), "Age")
 }
 
 func (index *PublicIndexer) resultSubject(row *goquery.Selection) string {

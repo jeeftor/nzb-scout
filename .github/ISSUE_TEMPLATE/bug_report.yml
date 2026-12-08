@@ -1,0 +1,34 @@
+name: Bug report
+description: Report an installation, search, export, or connection problem.
+title: "[Bug] "
+body:
+  - type: input
+    id: version
+    attributes:
+      label: nzb-scout version
+      description: Copy the version from the app bar or the response from /version.
+      placeholder: "0.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: deployment
+    attributes:
+      label: Deployment
+      description: Include the OS and architecture, your installation method, and whether you use a reverse proxy. Say which optional services you configured and include their versions when known.
+      placeholder: "Linux arm64, Docker Compose, SABnzbd enabled, no NNTP connection in nzb-scout."
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps and expected result
+      description: Describe how to reproduce the problem and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: error
+    attributes:
+      label: Actual result
+      description: Include the exact error and relevant log lines. Remove API keys, passwords, search strings, and private URLs.
+    validations:
+      required: true

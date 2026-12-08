@@ -29,7 +29,7 @@ const send: SendRecord = {
   name: 'Example Audiobook', priority: -2, paused: true, status: 'paused', sentAt: createdAt,
 };
 
-async function mockAPI(page: Page) {
+async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksAvailable: true }) {
   const sent: Record<string, unknown>[] = [];
   const searches: Record<string, unknown>[] = [];
   const oneShots: URLSearchParams[] = [];
@@ -38,6 +38,7 @@ async function mockAPI(page: Page) {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     switch (path) {
+      case '/api/v1/capabilities': return route.fulfill({ json: capabilities });
       case '/api/v1/engines': return route.fulfill({ json: [
         { name: 'nzbindex', enabled: true, order: 1, healthy: true, p50Ms: 810 },
         { name: 'easynews', enabled: false, order: 2, disabledReason: 'Missing account credentials' },
@@ -465,6 +466,7 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
     'providers.Provider-East.password': { set: false, pendingSet: true, source: 'file', editable: true },
   };
   const changes: unknown[] = [];
+  const tested: unknown[] = [];
   let discoveries = 0;
   await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
     fields, setupEnabled: true, restartRequired: changes.length > 0,
@@ -477,6 +479,7 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
     const path = new URL(request.url()).pathname;
     if (path.endsWith('/sab/test')) {
       expect(request.method()).toBe('POST');
+      tested.push(request.postDataJSON());
       return route.fulfill({ json: { ok: true, latencyMs: 24 } });
     }
     if (path.endsWith('/sab/servers')) {
@@ -510,12 +513,16 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
   const apiKey = sab.getByLabel('SABnzbd API key');
   await expect(apiKey).toHaveValue('');
   await apiKey.fill('fixture-sab-key');
-  await expect(sab.getByRole('button', { name: 'Test saved connection' })).toBeDisabled();
+  await sab.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await expect(sab.getByRole('status')).toHaveText('SABnzbd API key verified in 24 ms.');
+  expect(tested).toEqual([{ apiKey: 'fixture-sab-key' }]);
+  expect(changes).toEqual([]);
   await sab.getByRole('button', { name: 'Save SABnzbd settings' }).press('Enter');
   await expect(apiKey).toHaveValue('');
   await expect(sab.getByText('Credential saved for restart')).toBeVisible();
   await sab.getByRole('button', { name: 'Test saved connection' }).click();
   await expect(sab.getByRole('status')).toHaveText('SABnzbd API key verified in 24 ms.');
+  expect(tested).toEqual([{ apiKey: 'fixture-sab-key' }, null]);
 
   await setup.getByText('NNTP providers', { exact: true }).click();
   const discover = setup.getByRole('button', { name: 'Discover servers from SABnzbd' });
@@ -544,6 +551,95 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
   await page.reload();
   await expect(key).toHaveValue('');
   await expect(sab).toHaveCount(0);
+});
+
+test('connection setup checks a selected address before testing draft credentials', async ({ page }) => {
+  await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  const fields = {
+    'sabnzbd.url': { value: 'http://sabnzbd:8080', source: 'default', editable: true },
+    'sabnzbd.api_key': { set: false, source: 'file', editable: true },
+  };
+  const requests: { path: string; body: unknown }[] = [];
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields, setupEnabled: true, restartRequired: false,
+  } }));
+  await page.route('**/api/v1/setup**', (route) => {
+    const request = route.request();
+    expect(request.headers()['x-nzb-scout-setup-key']).toBe('fixture-setup-key');
+    const path = new URL(request.url()).pathname;
+    if (request.method() === 'GET') {
+      return route.fulfill({ json: { fields, setupEnabled: true, restartRequired: false } });
+    }
+    requests.push({ path, body: request.postDataJSON() });
+    return route.fulfill({ json: { ok: true, latencyMs: 24 } });
+  });
+  await page.goto('/settings');
+  const setupKey = page.getByLabel('Setup key', { exact: true });
+  await setupKey.fill('fixture-setup-key');
+  await setupKey.press('Enter');
+  const form = page.getByRole('form', { name: 'Connect SABnzbd' });
+  const apiKey = form.getByLabel('SABnzbd API key');
+  await apiKey.fill('discard-on-address-change');
+  const url = 'http://host.docker.internal:8080';
+  await form.getByLabel('Common SABnzbd addresses').selectOption(url);
+  await expect(form.getByLabel('SABnzbd URL', { exact: true })).toHaveValue(url);
+  await expect(apiKey).toHaveValue('');
+  expect(requests).toEqual([]);
+  await apiKey.fill('fixture-new-key');
+  await form.getByRole('button', { name: 'Check address' }).click();
+  await expect(form.getByRole('status')).toContainText('SABnzbd answered');
+  await form.getByRole('button', { name: 'Test connection', exact: true }).click();
+  await expect(form.getByRole('status')).toHaveText('SABnzbd API key verified in 24 ms.');
+  expect(requests).toEqual([
+    { path: '/api/v1/setup/sab/probe', body: { url } },
+    { path: '/api/v1/setup/sab/test', body: { url, apiKey: 'fixture-new-key' } },
+  ]);
+});
+
+test('search-only deployments export results and explain unavailable optional services', async ({ page }) => {
+  const { sent } = await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  const exports: string[] = [];
+  let categoryRequests = 0;
+  await page.route(`**/api/v1/results/${resultId}/nzb**`, (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    exports.push(query.get('include_password') ?? '');
+    return route.fulfill({
+      contentType: 'application/x-nzb',
+      headers: { 'Content-Disposition': 'attachment; filename="Example Audiobook.nzb"' },
+      body: '<nzb/>',
+    });
+  });
+  await page.route('**/api/v1/sab/categories', (route) => {
+    categoryRequests++;
+    return route.fulfill({ status: 502, json: { error: { message: 'Could not reach the SABnzbd API.' } } });
+  });
+  await page.goto(`/jobs/${jobId}`);
+  const results = page.getByRole('row').filter({ hasText: 'Example Audiobook EXAMPLE123' });
+  await expect(results.getByRole('button', { name: 'Send to SABnzbd' })).toHaveCount(0);
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    results.getByRole('button', { name: 'Download NZB', exact: true }).click(),
+  ]);
+  expect(download.suggestedFilename()).toBe('Example Audiobook.nzb');
+  await results.getByRole('button', { name: /Example Audiobook EXAMPLE123/ }).click();
+  await expect(page.getByText(/set up an NNTP provider/i)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Check sample' })).toHaveCount(0);
+  await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Download with password in filename' }).click(),
+  ]);
+  expect(exports).toEqual(['', '1']);
+  expect(sent).toEqual([]);
+  await page.getByRole('link', { name: 'Settings', exact: true }).click();
+  await expect(page.getByText('Not configured', { exact: true })).toBeVisible();
+  expect(categoryRequests).toBe(0);
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({
+    json: { sabConfigured: true, checksAvailable: false },
+  }));
+  await page.reload();
+  await expect(page.getByText('Unavailable', { exact: true })).toBeVisible();
+  await expect(page.getByText('Could not reach the SABnzbd API.', { exact: true })).toBeVisible();
+  expect(categoryRequests).toBe(1);
 });
 
 test('Settings tells you which origin setting to change when a test is rejected', async ({ page }) => {

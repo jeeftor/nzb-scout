@@ -1,12 +1,13 @@
 # SABnzbd handoff
 
-The send and category calls are ported from nzb-monkey-go's [`target_sabnzbd.go`](https://github.com/Tensai75/nzb-monkey-go/blob/main/target_sabnzbd.go) (MIT). It lives in `package main` and depends on that tool's global config, so it's ported rather than imported. nzb-scout adds readiness probing, status polling and structured errors.
+The send and category calls are ported from nzb-monkey-go's [`target_sabnzbd.go`](https://github.com/Tensai75/nzb-monkey-go/blob/main/target_sabnzbd.go) (MIT). It lives in `package main` and depends on that tool's global config, so it's ported rather than imported. nzb-scout adds connection checks, status polling and structured errors.
 
 All calls go to `{sabnzbd.url}/api` with `output=json`. Calls that require the key also send `apikey=…`.
 
 | Purpose | Call |
 |---|---|
-| Readiness probe | `mode=version`. Run on `/readyz` requests without credentials. Report SABnzbd failures in readiness and continue serving traffic. |
+| Address check | `mode=version`, without credentials, when a setup administrator checks the selected address. |
+| Optional service health | `mode=get_cats` verifies the active key when `/api/v1/sab/health` is requested. |
 | Categories | `mode=get_cats`, cached for 5 minutes |
 | Send | multipart `POST mode=addfile&nzbname=<name>&password=<pw>&cat=<cat>&priority=<p>`, with the NZB in file field `name` |
 | Status | `mode=queue&nzo_ids=<id>`; if the job isn't in the queue, `mode=history&nzo_ids=<id>` |
@@ -25,4 +26,4 @@ All calls go to `{sabnzbd.url}/api` with `output=json`. Calls that require the k
   - otherwise `unknown`
 - **Name:** defaults to the Query title, else the header. Characters that are invalid in filenames are replaced.
 - **Archive password:** optional. Prefer the password supplied with the send, then the password supplied with the search, then any password read from the source NZB. Send the selected value through SABnzbd's `password` field. Omit that field if no password is available. The automatic upload uses the plain filename and job name. Users can explicitly export a `Title {{password}}.nzb` filename for manual upload or sharing.
-- **Host whitelist:** SABnzbd can refuse requests for a hostname outside its `host_whitelist`. The readiness response should explain how to set a hostname SAB accepts.
+- **Host whitelist:** SABnzbd can refuse requests for a hostname outside its `host_whitelist`. The setup address check explains how to use a hostname SABnzbd accepts.

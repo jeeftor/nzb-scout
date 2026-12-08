@@ -8,34 +8,23 @@ Use nzb-scout to find a Usenet post by its header, download an NZB, or send it t
 
 ## Deploy with Docker Compose
 
-You need Docker with Compose, a browser, and a SABnzbd instance reachable from Docker. Have SABnzbd's full API key handy for category lookup and job status. For search and NZB downloads alone, use the [README quick start](../README.md#quick-start).
+You need Docker with Compose and a browser. You can search public indexers and download NZBs as soon as the app starts.
 
 1. Create a deployment directory and download the Compose file from the release you want to run.
 
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.3.7/compose.example.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.4.0/compose.yaml -o compose.yaml
    ```
 
-2. Create a `.env` file. Set the URL exactly as the nzb-scout container should reach SABnzbd. If the two containers already share a Docker network, you can use the SABnzbd service name and port. Otherwise, use a hostname or address the container can reach. Inside the nzb-scout container, `localhost` refers to nzb-scout itself.
+2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.3.7
-   SABNZBD_URL=http://sabnzbd.example.net:8080
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.4.0
    ```
 
-3. Make a private directory and use your editor to save the API key by itself in `secrets/sab_api_key`. Apply the file permissions after saving. The non-root container user needs to read the mounted file. [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/)
-
-   ```sh
-   mkdir -p secrets
-   chmod 0700 secrets
-   # Save the key in secrets/sab_api_key before running these commands.
-   chmod 0444 secrets/sab_api_key
-   chmod 0600 .env
-   ```
-
-4. Start the service and confirm the version. Docker creates the config and data volumes on first start.
+3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
 
    ```sh
    docker compose config --quiet
@@ -46,6 +35,23 @@ You need Docker with Compose, a browser, and a SABnzbd instance reachable from D
    ```
 
 Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port 8080 is taken, change the published port in `compose.yaml` to `127.0.0.1:8090:8080` and open port 8090. Keep the container port at 8080.
+
+### Connect optional services
+
+You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.4.0/compose.setup.yaml -o compose.setup.yaml
+mkdir -p secrets
+chmod 0700 secrets
+(umask 077 && openssl rand -hex 24 > secrets/setup_key)
+chmod 0444 secrets/setup_key
+docker compose -f compose.yaml -f compose.setup.yaml up -d
+```
+
+Open **Settings → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#how-do-i-connect-from-a-container-to-a-service-on-the-host)
+
+Use the same `-f` arguments when updating or restarting this deployment. For a deployment that already uses the [environment-managed Compose example](../compose.example.yaml), keep your current Compose file and mounted credentials when updating.
 
 ### Access from another device
 
@@ -60,15 +66,17 @@ nzb-scout's UI and API have no built-in sign-in. Keep the published port private
 
 Redact query strings from proxy access logs. Search URLs can carry the header and archive password. See [container and proxy configuration](../spec/container.md#reverse-proxy).
 
+If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply the proxy settings.
+
 ## Search and send
 
 1. Open **Search**, enter a known header, and optionally add a title and archive password. You can also paste an NZBLNK or open `/search?header=EXAMPLE&auto=0` to review the inputs before searching.
 2. Select **Search**. The engine table shows which indexers ran and which found results. To compare all enabled engines, clear **Stop at first hit** under **More options**.
-3. Select **Send to SABnzbd** on the result. Confirm the name, archive password and category. For your first test, select **Start paused** and submit. Open SABnzbd and check its queue for the paused job.
+3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
 **Download NZB** saves the descriptor for manual import. **Include password in filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
-**Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. The default Compose example supports a primary provider through `NNTP_HOST`, `NNTP_USER`, and `NNTP_PASS`. Recreate the container after changing those values. [Provider settings](../spec/config.md#schema)
+**Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Configuration**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
 
 ## Install the abook.link userscript
 
@@ -87,8 +95,10 @@ Change `NZBSCOUT_IMAGE` in `.env` to the exact release you want. Run `docker com
 | What you see | What to check |
 |---|---|
 | The app bar says **dev** or shows an old version | Check the image tag in `.env` and the version returned by the address you actually open. |
-| SABnzbd categories are unavailable | Check the URL from the container, the full API key, and the key file's permissions. |
+| SABnzbd is offline or rejects the connection | Use **Check address** to verify the server URL and test the full API key. `/readyz` reports app readiness and `/api/v1/sab/health` reports the optional SABnzbd connection. |
 | An indexer found a post, but **Check** or **Download NZB** fails | Fetching the NZB happens when you use a result. Review the engine error or run another search with **Stop at first hit** cleared. |
 | Sending returns an error and the outcome is unclear | Check the SABnzbd queue and history before retrying. Use `docker compose logs --since 10m nzb-scout` to look for the matching attempt. |
 | The abook.link button is missing | Verify the installed script is enabled for abook.link, reload the discussion, and look for the **Unlocked** badge after thanking the post. |
 | A proxied request is rejected with an origin error | Set `NZBSCOUT_SERVER_BASE_URL` to the HTTPS origin shown in your browser and recreate the container. |
+
+If the problem persists, include your app version and the exact error, with credentials and private URLs removed. [Report a bug](https://github.com/jeeftor/nzb-scout/issues/new?template=bug_report.yml)

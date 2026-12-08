@@ -8,13 +8,18 @@
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
   type Section = 'sabnzbd' | 'easynews' | 'providers'
-  type Action = Section | 'unlock' | 'test' | 'discover'
+  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
   type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
 
   const { enabled, onSaved }: { enabled: boolean; onSaved: (restart: boolean) => void } = $props()
 
+  const sabURLInput: Input = { key: 'url', label: 'SABnzbd URL', type: 'url' }
+  const sabAddresses = [
+    { url: 'http://sabnzbd:8080', label: 'Same Docker network' },
+    { url: 'http://host.docker.internal:8080', label: 'Docker Desktop host' },
+  ]
   const sabInputs: Input[] = [
-    { key: 'url', label: 'SABnzbd URL', type: 'url' },
+    sabURLInput,
     { key: 'api_key', label: 'SABnzbd API key', type: 'password' },
   ]
   const easynewsInputs: Input[] = [
@@ -52,6 +57,9 @@
 
   const providers = $derived(Object.keys(view?.fields ?? {}).filter((path) => /^providers\.[^.]+\.name$/.test(path)).map((path) => path.split('.')[1]))
   const providerPrefix = $derived(`providers.${provider}`)
+  const sabAddress = $derived(String(sabDraft.url ?? savedValue('sabnzbd', sabURLInput)).trim())
+  const sabChanged = $derived(Object.keys(sabDraft).length > 0)
+  const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
   onDestroy(() => controller.abort())
 
@@ -75,7 +83,7 @@
         const text = message === "Use this app's origin to change application state."
           ? 'Set NZBSCOUT_SERVER_BASE_URL (YAML server.base_url) to the URL you open in your browser, then restart nzb-scout.'
           : message
-        const section = action === 'test' ? 'sabnzbd' : action
+        const section = action === 'test' || action === 'probe' ? 'sabnzbd' : action
         notice = { text, error: true, section }
       }
     } finally {
@@ -133,7 +141,12 @@
 
   function update(draft: Draft, prefix: string, input: Input, value: string | number | boolean) {
     if (!editable(prefix, input.key)) return
-    if (value === savedValue(prefix, input)) delete draft[input.key]
+    const saved = savedValue(prefix, input)
+    if (prefix === 'sabnzbd') {
+      if (input.key === 'url' && value !== (draft.url ?? saved)) delete draft.api_key
+      if (notice?.section === 'sabnzbd') notice = null
+    }
+    if (value === saved) delete draft[input.key]
     else draft[input.key] = value
   }
 
@@ -165,9 +178,22 @@
     })
   }
 
+  async function probeSAB() {
+    if (!sabAddress) return
+    await run('probe', async () => {
+      const result = await setupRequest<components['schemas']['EngineTest']>('/sab/probe', 'POST', { url: sabAddress })
+      notice = {
+        text: result.ok ? 'SABnzbd answered at this address. You can now test the API key.' : result.error ?? 'Could not find SABnzbd at this address.',
+        error: !result.ok,
+        section: 'sabnzbd',
+      }
+    })
+  }
+
   async function testSAB() {
     await run('test', async () => {
-      const result = await setupRequest<components['schemas']['EngineTest']>('/sab/test', 'POST')
+      const draft = sabChanged ? { url: sabDraft.url, apiKey: sabDraft.api_key } : undefined
+      const result = await setupRequest<components['schemas']['EngineTest']>('/sab/test', 'POST', draft)
       notice = { text: result.ok ? `SABnzbd API key verified in ${result.latencyMs} ms.` : (result.error ?? 'SABnzbd connection failed.'), error: !result.ok, section: 'sabnzbd' }
     })
   }
@@ -241,6 +267,7 @@
 
 <section class="setup-panel" aria-labelledby="setup-heading">
   <h2 id="setup-heading">Connection setup</h2>
+  <p class="muted">You can search and export NZBs without connecting these services.</p>
   {#if !enabled}
     <p class="muted">To set up connections here, set <code>NZBSCOUT_SERVER_SETUP_KEY</code> or <code>NZBSCOUT_SERVER_SETUP_KEY_FILE</code> in your deployment and restart nzb-scout. You can also configure connections through environment variables or YAML.</p>
   {:else if !view}
@@ -260,12 +287,24 @@
     </div>
     <form aria-labelledby="setup-sab-heading" onsubmit={(event) => saveSection(event, 'sabnzbd')}>
       <h3 id="setup-sab-heading">Connect SABnzbd</h3>
+      {#if editable('sabnzbd', 'url')}
+        <div class="setup-field suggested-address">
+          <label for="setup-sab-address">Common SABnzbd addresses</label>
+          <select id="setup-sab-address" value={suggestedAddress} disabled={!!busy} onchange={(event) => update(sabDraft, 'sabnzbd', sabURLInput, event.currentTarget.value)}>
+            <option value="" disabled>Use a suggested address</option>
+            {#each sabAddresses as { url, label }}
+              <option value={url}>{label} ({url})</option>
+            {/each}
+          </select>
+        </div>
+      {/if}
       <fieldset class="setup-fields" disabled={!!busy}>
         {#each sabInputs as input (input.key)}{@render setupField('sabnzbd', input, sabDraft)}{/each}
       </fieldset>
       <div class="setup-actions">
-        <button type="submit" class="button-action" disabled={!!busy || !Object.keys(sabDraft).length}>Save SABnzbd settings</button>
-        <button type="button" class="button-ghost" onclick={testSAB} disabled={!!busy || !!Object.keys(sabDraft).length}>Test saved connection</button>
+        <button type="button" class="button-ghost" onclick={probeSAB} disabled={!!busy || !sabAddress}>Check address</button>
+        <button type="button" class="button-ghost" onclick={testSAB} disabled={!!busy || !sabAddress}>{sabChanged ? 'Test connection' : 'Test saved connection'}</button>
+        <button type="submit" class="button-action" disabled={!!busy || !sabChanged}>Save SABnzbd settings</button>
       </div>
       {@render outcome('sabnzbd')}
     </form>
@@ -285,7 +324,7 @@
       <summary>NNTP providers</summary>
       <p class="muted">Add an NNTP provider for direct search or completeness checks. You can copy server details from SABnzbd and enter your credentials separately.</p>
       <div class="setup-actions">
-        <button type="button" class="button-ghost" onclick={discover} disabled={!!busy || !!Object.keys(sabDraft).length}>Discover servers from SABnzbd</button>
+        <button type="button" class="button-ghost" onclick={discover} disabled={!!busy || sabChanged}>Discover servers from SABnzbd</button>
       </div>
       {@render outcome('discover')}
       {#if discovered?.length}
@@ -340,6 +379,7 @@
   .setup-field { display: grid; gap: 4px; min-inline-size: 0; align-content: start; overflow-wrap: anywhere; }
   .setup-field :is(input:not([type='checkbox']), select) { inline-size: 100%; }
   .setup-field input[type='checkbox'] { margin-block: 9px; }
+  .suggested-address { max-inline-size: 27rem; margin-block-end: 12px; }
   .setup-actions { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: center; }
   .setup-actions input { flex: 0 1 17rem; min-inline-size: 0; max-inline-size: 100%; }
   .unlock-form label { display: block; margin-block-end: 4px; }

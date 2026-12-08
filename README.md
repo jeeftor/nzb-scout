@@ -53,13 +53,13 @@ Both screenshots use sample data.
 
 ![User Script tab with the prefilled server address and Install abook.link script link](docs/screenshots/user-script.webp)
 
-## Run with Docker Compose and SABnzbd
+## Run with Docker Compose
 
-Follow the [Docker Compose guide](docs/user-guide.md#deploy-with-docker-compose) to start a pinned release and verify a paused send to SABnzbd. The [Compose example](compose.example.yaml) binds to loopback and persists state in named volumes. To edit a mapped connection field in Settings, remove its environment mapping first. An empty environment value still locks the field.
+Follow the [Docker Compose guide](docs/user-guide.md#deploy-with-docker-compose) to start a pinned release and search or export right away. The [default Compose file](compose.yaml) binds to loopback and persists state in named volumes. Existing deployments can keep using the [environment-managed SABnzbd example](compose.example.yaml).
 
 ### Set up connections
 
-For browser-based setup, set `NZBSCOUT_SERVER_SETUP_KEY` to a separate secret in the deployment, or mount it with `NZBSCOUT_SERVER_SETUP_KEY_FILE`. Open **Settings → Connection setup**, enter that key, save the SABnzbd connection, and test it before restarting nzb-scout. SABnzbd can also provide server details for an optional NNTP connection. Supply the NNTP credentials separately for direct search and completeness checks. Environment-managed fields stay locked and Settings shows their exact variable names.
+The [optional Compose setup file](compose.setup.yaml) mounts a separate key for **Settings → Connection setup**. With setup unlocked, you can check a SABnzbd address and test credentials before saving. Restart nzb-scout to activate your changes. You can also import NNTP connection details from SABnzbd and enter provider credentials separately. Settings shows the exact variable names for fields managed by the deployment.
 
 Behind a reverse proxy, set `NZBSCOUT_SERVER_BASE_URL` (YAML `server.base_url`) to the URL you open in the browser, such as `https://nzb.example.net`, and restart nzb-scout. The app uses this origin for Settings saves, tests, sends, and the generated userscript. Configure your proxy logs to omit query strings. Search URLs may contain a header, title, and archive password.
 
@@ -91,7 +91,7 @@ bin/nzb-scout --config ./config/config.yaml config print
 bin/nzb-scout --config ./config/config.yaml --listen 127.0.0.1:8080 serve
 ```
 
-Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness. `GET /readyz` also checks access to SQLite and the configured SABnzbd version endpoint. The app bar and first startup log show the build version. You can also read the build information with `GET /version` or `nzb-scout version`. [Developer testing](spec/testing.md)
+Set `NZBSCOUT_DATA_DIR=./data` when running outside the container. The first `serve` creates the YAML file if it is missing. `GET /healthz` reports liveness and `GET /readyz` checks access to SQLite. Use `GET /api/v1/sab/health` for SABnzbd health. The app bar and first startup log show the build version. You can also read the build information with `GET /version` or `nzb-scout version`. [Developer testing](spec/testing.md)
 
 ## Troubleshooting
 

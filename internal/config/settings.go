@@ -87,13 +87,40 @@ func (editor *Editor) PatchSetup(patch map[string]any) (SettingsView, error) {
 
 // SavedSABnzbd loads the validated SABnzbd connection as it will be used after restart.
 func (editor *Editor) SavedSABnzbd() (SABnzbd, error) {
+	return editor.PreviewSABnzbd(nil, nil)
+}
+
+// PreviewSABnzbd overlays draft connection values without saving them.
+func (editor *Editor) PreviewSABnzbd(address, apiKey *string) (SABnzbd, error) {
 	editor.mu.Lock()
 	defer editor.mu.Unlock()
-	_, saved, _, err := editor.readSaved()
+	_, saved, info, err := editor.readSaved()
 	if err != nil {
 		return SABnzbd{}, err
 	}
-	return saved.SABnzbd, nil
+	connection := saved.SABnzbd
+	changedAddress := address != nil && *address != connection.URL
+	if !changedAddress && apiKey == nil {
+		return connection, nil
+	}
+	inPlace := info.Mode().IsRegular() && isFileMount(editor.active.FilePath)
+	view := viewSettings(editor.active, saved, editor.readOnly(info, inPlace), true)
+	if (changedAddress && !view.Fields["sabnzbd.url"].Editable) ||
+		(apiKey != nil && !view.Fields["sabnzbd.api_key"].Editable) {
+		return SABnzbd{}, ErrLocked
+	}
+	if changedAddress {
+		if !isHTTPURL(*address) {
+			return SABnzbd{}, settingError("", "Enter a valid HTTP or HTTPS SABnzbd address.")
+		}
+		connection.URL = *address
+		// The saved credential belongs to the saved endpoint.
+		connection.APIKey = ""
+	}
+	if apiKey != nil {
+		connection.APIKey = *apiKey
+	}
+	return connection, nil
 }
 
 func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, error) {
@@ -152,6 +179,12 @@ func (editor *Editor) patch(patch map[string]any, forSetup bool) (SettingsView, 
 	candidate, err := loadValues(output.Bytes(), editor.active.FilePath, editor.options)
 	if err != nil {
 		return SettingsView{}, err
+	}
+	if forSetup && saved.SABnzbd.APIKey != "" && candidate.SABnzbd.URL != saved.SABnzbd.URL {
+		sabChange := mappingValue(changes.Content[0], "sabnzbd")
+		if sabChange == nil || mappingValue(sabChange, "api_key") == nil {
+			return SettingsView{}, settingError("", "Enter the API key for the new SABnzbd address or explicitly clear the saved key.")
+		}
 	}
 	mode := info.Mode().Perm()
 	if forSetup && writesCredential(fields, candidate) {

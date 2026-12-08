@@ -38,6 +38,7 @@ func TestSetupRoutesRequireKeyAndSameOrigin(t *testing.T) {
 			for _, route := range []struct{ method, path string }{
 				{http.MethodGet, "/api/v1/setup"},
 				{http.MethodPatch, "/api/v1/setup"},
+				{http.MethodPost, "/api/v1/setup/sab/probe"},
 				{http.MethodPost, "/api/v1/setup/sab/test"},
 				{http.MethodGet, "/api/v1/setup/sab/servers"},
 			} {
@@ -64,6 +65,169 @@ func TestSetupRoutesRequireKeyAndSameOrigin(t *testing.T) {
 				t.Errorf("ordinary Settings requires setup authentication: %d", response.Code)
 			}
 		})
+	}
+}
+
+func TestSetupChecksSABDraftWithoutSendingSavedKeyToNewAddress(t *testing.T) {
+	t.Setenv("NZBSCOUT_SERVER_SETUP_KEY", setupFixtureKey)
+	t.Setenv("NZBSCOUT_SERVER_BASE_URL", setupOrigin)
+	var savedRequests, draftRequests atomic.Int32
+	saved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		savedRequests.Add(1)
+		if r.URL.Query().Get("mode") != "get_cats" || r.URL.Query().Get("apikey") != "fixture-saved-key" {
+			t.Error("saved settings test used the wrong mode or key")
+		}
+		_, _ = io.WriteString(w, `{"categories":["test"]}`)
+	}))
+	defer saved.Close()
+	draft := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		draftRequests.Add(1)
+		query := r.URL.Query()
+		if r.URL.Path != "/sabnzbd/api" || query.Get("output") != "json" {
+			t.Error("test ignored the proxy subpath or JSON output mode")
+		}
+		switch query.Get("mode") {
+		case "version":
+			if query.Has("apikey") || r.Header.Get("Authorization") != "" {
+				t.Error("version probe sent a credential")
+			}
+			_, _ = io.WriteString(w, `{"version":"5.1.3"}`)
+		case "get_cats":
+			if query.Get("apikey") != "fixture-draft-key" {
+				t.Error("test of a changed address did not use the draft API key")
+			}
+			_, _ = io.WriteString(w, `{"categories":["test"]}`)
+		default:
+			t.Error("setup did not use the version or categories API")
+		}
+	}))
+	defer draft.Close()
+
+	handler, _, _ := setupFixture(t, slog.New(slog.DiscardHandler))
+	path := "/api/v1/setup"
+	save := setupRequest(handler, http.MethodPatch, path,
+		`{"sabnzbd":{"url":"`+saved.URL+`","api_key":"fixture-saved-key"}}`, setupFixtureKey, setupOrigin)
+	if save.Code != http.StatusOK {
+		t.Fatalf("setup fixture could not save its connection: HTTP %d", save.Code)
+	}
+	address := draft.URL + "/sabnzbd"
+	check := func(path, body string) search.EngineTest {
+		t.Helper()
+		response := setupRequest(handler, http.MethodPost, path, body, setupFixtureKey, setupOrigin)
+		var result search.EngineTest
+		if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("setup diagnostic returned %d (%v)", response.Code, err)
+		}
+		for _, secret := range []string{"fixture-saved-key", "fixture-draft-key"} {
+			if strings.Contains(response.Body.String(), secret) {
+				t.Fatal("setup diagnostic exposed a credential")
+			}
+		}
+		return result
+	}
+	if result := check(path+"/sab/test", `{"url":"`+address+`"}`); result.OK || result.Code != sab.CodeNotConfigured || draftRequests.Load() != 0 {
+		t.Fatal("a changed address without a fresh key triggered an authenticated request")
+	}
+	if result := check(path+"/sab/probe", `{"url":"`+address+`"}`); !result.OK || draftRequests.Load() != 1 {
+		t.Fatal("version probe did not verify the selected address")
+	}
+	if result := check(path+"/sab/test", `{"url":"`+address+`","apiKey":"fixture-draft-key"}`); !result.OK || draftRequests.Load() != 2 {
+		t.Fatal("draft settings test did not verify categories")
+	}
+	if result := check(path+"/sab/test", ""); !result.OK || savedRequests.Load() != 1 || draftRequests.Load() != 2 {
+		t.Fatal("draft test modified the saved connection")
+	}
+}
+
+func TestSetupSABDiagnosticsRejectUnsafeRequestsAndResponses(t *testing.T) {
+	t.Setenv("NZBSCOUT_SERVER_SETUP_KEY", setupFixtureKey)
+	t.Setenv("NZBSCOUT_SERVER_BASE_URL", setupOrigin)
+	var redirected atomic.Int32
+	fixture := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/redirect/api":
+			http.Redirect(w, r, "/redirect-target", http.StatusFound)
+		case "/wrong-service/api":
+			_, _ = io.WriteString(w, `{"status":"ok"}`)
+		case "/refused/api":
+			w.WriteHeader(http.StatusUnauthorized)
+			_, _ = io.WriteString(w, `{"error":"fixture-draft-key fixture-reflected-address"}`)
+		case "/redirect-target":
+			redirected.Add(1)
+		default:
+			t.Error("unexpected request destination")
+		}
+	}))
+	defer fixture.Close()
+	handler, _, _ := setupFixture(t, slog.New(slog.DiscardHandler))
+	for _, item := range []struct {
+		name, path, body string
+		status           int
+		code             string
+	}{
+		{"unknown probe field", "probe", `{"url":"` + fixture.URL + `","apiKey":"fixture-draft-key"}`, http.StatusBadRequest, ""},
+		{"non-HTTP address", "probe", `{"url":"ftp://example.test"}`, http.StatusBadRequest, ""},
+		{"invalid port", "probe", `{"url":"http://example.test:99999"}`, http.StatusBadRequest, ""},
+		{"null test", "test", "null", http.StatusBadRequest, ""},
+		{"key control characters", "test", `{"apiKey":"fixture-draft-key\n"}`, http.StatusBadRequest, ""},
+		{"version redirect", "probe", `{"url":"` + fixture.URL + `/redirect"}`, http.StatusOK, sab.CodeUnreachable},
+		{"malformed version", "probe", `{"url":"` + fixture.URL + `/wrong-service"}`, http.StatusOK, sab.CodeUnreachable},
+		{"categories redirect", "test", `{"url":"` + fixture.URL + `/redirect","apiKey":"fixture-draft-key"}`, http.StatusOK, sab.CodeUnreachable},
+		{"refused key", "test", `{"url":"` + fixture.URL + `/refused","apiKey":"fixture-draft-key"}`, http.StatusOK, sab.CodeRejected},
+	} {
+		t.Run(item.name, func(t *testing.T) {
+			response := setupRequest(handler, http.MethodPost, "/api/v1/setup/sab/"+item.path, item.body, setupFixtureKey, setupOrigin)
+			if response.Code != item.status {
+				t.Fatalf("diagnostic returned %d, want %d", response.Code, item.status)
+			}
+			if item.code != "" {
+				var diagnostic search.EngineTest
+				if err := json.Unmarshal(response.Body.Bytes(), &diagnostic); err != nil || diagnostic.OK || diagnostic.Code != item.code {
+					t.Fatalf("expected a safe unsuccessful diagnostic with code %s", item.code)
+				}
+			}
+			for _, secret := range []string{"fixture-draft-key", "fixture-reflected-address", fixture.URL} {
+				if strings.Contains(response.Body.String(), secret) {
+					t.Fatal("setup diagnostic exposed a request or upstream value")
+				}
+			}
+		})
+	}
+	if redirected.Load() != 0 {
+		t.Fatal("a setup diagnostic followed a redirect")
+	}
+}
+
+func TestSetupSABDiagnosticsRespectManagedConnection(t *testing.T) {
+	t.Setenv("NZBSCOUT_SERVER_SETUP_KEY", setupFixtureKey)
+	t.Setenv("NZBSCOUT_SERVER_BASE_URL", setupOrigin)
+	t.Setenv("NZBSCOUT_SABNZBD_API_KEY", "fixture-managed-key")
+	var probes atomic.Int32
+	saved := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		probes.Add(1)
+		query := r.URL.Query()
+		if query.Get("mode") != "version" || query.Has("apikey") {
+			t.Error("check of managed address did not use the unauthenticated version API")
+		}
+		_, _ = io.WriteString(w, `{"version":"5.1.3"}`)
+	}))
+	defer saved.Close()
+	t.Setenv("NZBSCOUT_SABNZBD_URL", saved.URL)
+	handler, _, _ := setupFixture(t, slog.New(slog.DiscardHandler))
+	for _, item := range []struct{ route, body string }{
+		{"probe", `{"url":"` + saved.URL + `/other"}`},
+		{"test", `{"url":"` + saved.URL + `/other","apiKey":"fixture-draft-key"}`},
+		{"test", `{"apiKey":"fixture-draft-key"}`},
+	} {
+		response := setupRequest(handler, http.MethodPost, "/api/v1/setup/sab/"+item.route, item.body, setupFixtureKey, setupOrigin)
+		if response.Code != http.StatusConflict || probes.Load() != 0 {
+			t.Fatalf("diagnostic with a managed draft override returned %d or made a request", response.Code)
+		}
+	}
+	response := setupRequest(handler, http.MethodPost, "/api/v1/setup/sab/probe", `{"url":"`+saved.URL+`"}`, setupFixtureKey, setupOrigin)
+	var diagnostic search.EngineTest
+	if err := json.Unmarshal(response.Body.Bytes(), &diagnostic); err != nil || response.Code != http.StatusOK || !diagnostic.OK || probes.Load() != 1 {
+		t.Fatalf("unauthenticated probe of managed address returned %d (%v)", response.Code, err)
 	}
 }
 

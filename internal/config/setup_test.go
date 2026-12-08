@@ -149,6 +149,39 @@ func TestConnectionSetupRespectsDeploymentOwnedDestinations(t *testing.T) {
 	}
 }
 
+func TestConnectionSetupRequiresAnExplicitKeyWhenChangingSavedAddress(t *testing.T) {
+	editor := newTestEditor(t, `sabnzbd:
+  url: http://sabnzbd:8080
+  api_key: fixture-saved-key
+`, Options{})
+	original := readEditorFile(t, editor)
+	_, err := editor.PatchSetup(map[string]any{
+		"sabnzbd": map[string]any{"url": "http://replacement.example.test:8080"},
+	})
+	var invalid *ValidationError
+	if !errors.As(err, &invalid) || strings.Contains(err.Error(), "fixture-saved-key") || !bytes.Equal(readEditorFile(t, editor), original) {
+		t.Fatal("changing the address retained the saved key or modified the file on rejection")
+	}
+	if _, err := editor.PatchSetup(map[string]any{
+		"sabnzbd": map[string]any{"url": "http://sabnzbd:8080", "category": "new-category"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	current, err := editor.SavedSABnzbd()
+	if err != nil || current.APIKey != "fixture-saved-key" || current.Category != "new-category" {
+		t.Fatal("saving the same address lost the key or did not apply the category")
+	}
+	if _, err := editor.PatchSetup(map[string]any{
+		"sabnzbd": map[string]any{"url": "http://replacement.example.test:8080", "api_key": ""},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := editor.SavedSABnzbd()
+	if err != nil || cleared.URL != "http://replacement.example.test:8080" || cleared.APIKey != "" {
+		t.Fatal("explicitly clearing the key when changing the address did not apply")
+	}
+}
+
 func TestConnectionSetupRestrictsFilePermissionsWhenWritingCredentials(t *testing.T) {
 	editor := newTestEditor(t, `sabnzbd:
   api_key: fixture-saved-key

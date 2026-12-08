@@ -296,19 +296,59 @@ paths:
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/setup/sab/probe:
+    post:
+      operationId: probeSABAddress
+      summary: Check a selected SABnzbd address without credentials
+      security: [{SetupKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: {type: string}
+      responses:
+        '200':
+          description: Address check result and latency.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineTest'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/SetupUnauthorized'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/setup/sab/test:
     post:
       operationId: testSavedSAB
-      summary: Test the saved SABnzbd address and API key
+      summary: Test saved or draft SABnzbd connection settings
       security: [{SetupKey: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                url: {type: string}
+                apiKey: {type: string, writeOnly: true}
       responses:
         '200':
           description: Connection result and latency.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/EngineTest'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/SetupUnauthorized'}
         '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/setup/sab/servers:
@@ -516,6 +556,33 @@ paths:
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/capabilities:
+    get:
+      operationId: getCapabilities
+      summary: Read the optional features available from active configuration
+      responses:
+        '200':
+          description: Local feature availability without any upstream requests.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Capabilities'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/sab/health:
+    get:
+      operationId: getSABHealth
+      summary: Report the condition of the optional SABnzbd connection
+      responses:
+        '200':
+          description: Connection status from an authenticated category request when configured.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status: {type: string, enum: [not_configured, available, unavailable]}
+                  message: {type: string}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/sab/categories:
     get:
       operationId: listSABCategories
@@ -571,15 +638,15 @@ paths:
   /readyz:
     get:
       operationId: getReadiness
-      summary: Check SQLite and SABnzbd reachability
+      summary: Check app readiness through SQLite
       responses:
         '200':
-          description: Both readiness checks passed.
+          description: The state database is available.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Readiness'}
         '503':
-          description: At least one readiness check failed.
+          description: The state database is unavailable.
           content:
             application/json:
               schema: {$ref: '#/components/schemas/Readiness'}
@@ -757,6 +824,12 @@ components:
         reason:
           type: string
           description: Why the field is locked.
+    Capabilities:
+      type: object
+      required: [sabConfigured, checksAvailable]
+      properties:
+        sabConfigured: {type: boolean}
+        checksAvailable: {type: boolean}
     EngineInfo:
       type: object
       required: [name, enabled, order]
