@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/abook"
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/engines"
@@ -120,7 +121,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	startArchiveSchedule(cfg, archive, providers, logger)
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
-			Logger: logger, Version: buildInfo(),
+			Logger: logger, Version: buildInfo(), Abook: abook.New(cfg.Abook.APIKey),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
 			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive, HeaderIndex: index,
 		}),

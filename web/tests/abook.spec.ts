@@ -1,0 +1,103 @@
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+async function mockShell(page: Page, configured: boolean) {
+  await page.route('**/version', (route) => route.fulfill({ json: { version: 'dev' } }));
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({ json: { enabled: false, running: false } }));
+  await page.route('**/api/v1/abook/status', (route) => route.fulfill({ json: { configured } }));
+}
+
+test('searches abook.link and retries a page without losing results or submitted filters', async ({ page }, testInfo) => {
+  await mockShell(page, true);
+  await page.setViewportSize({ width: 320, height: 844 });
+  const queries: URLSearchParams[] = [];
+  let pageAttempts = 0;
+  await page.route('**/api/v1/abook/books?*', (route) => {
+    const filters = new URL(route.request().url()).searchParams;
+    queries.push(filters);
+    if (filters.get('before') === 'opaque&cursor') {
+      if (++pageAttempts === 1) {
+        return route.fulfill({ status: 429, json: { error: { message: 'Try again in 15 seconds.' } } });
+      }
+      return route.fulfill({ json: {
+        items: [{ id: '41', subject: 'Older Release', url: 'https://abook.link/d/41-older-release' }],
+        nextBefore: null,
+      } });
+    }
+    if (filters.get('title') !== 'Glass Meridian') {
+      return route.fulfill({ json: { items: [], nextBefore: null } });
+    }
+    return route.fulfill({ json: {
+      items: [{
+        id: '42', subject: 'Example Author - Glass Meridian', url: 'https://abook.link/d/42-glass-meridian',
+        book: { title: 'Glass Meridian', author: 'Example Author', narrator: 'Test Reader' },
+        board: { name: 'Fiction', child: { slug: 'science-fiction-7' } },
+      }],
+      nextBefore: 'opaque&cursor',
+    } });
+  });
+
+  await page.goto('/abook');
+  await expect(page.getByRole('navigation').getByRole('link', { name: 'abook.link' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
+  await page.getByLabel('Title', { exact: true }).fill('Glass Meridian');
+  await page.getByText('More filters', { exact: true }).click();
+  await page.getByLabel('Narrator', { exact: true }).fill('Test Reader');
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect(page.getByRole('heading', { name: 'Glass Meridian' })).toBeVisible();
+  const discussion = page.getByRole('link', { name: 'Open discussion for Glass Meridian' });
+  await expect(discussion).toHaveAttribute('href', 'https://abook.link/d/42-glass-meridian');
+  await expect(discussion).toHaveAttribute('target', '_blank');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.screenshot({ path: testInfo.outputPath('abook-catalogue-phone.png'), fullPage: true, animations: 'disabled' });
+  await page.setViewportSize({ width: 640, height: 900 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);
+
+  await page.getByLabel('Title', { exact: true }).fill('Another Book');
+  const more = page.getByRole('button', { name: 'Load more' });
+  await more.click();
+  await expect(page.getByRole('alert')).toHaveText('Try again in 15 seconds.');
+  await expect(discussion).toBeVisible();
+
+  await more.click();
+  await expect(page.getByRole('heading', { name: 'Older Release' })).toBeVisible();
+  await expect(more).toHaveCount(0);
+  expect(queries.map((query) => Object.fromEntries(query))).toEqual([
+    { title: 'Glass Meridian', narrator: 'Test Reader' },
+    { title: 'Glass Meridian', narrator: 'Test Reader', before: 'opaque&cursor' },
+    { title: 'Glass Meridian', narrator: 'Test Reader', before: 'opaque&cursor' },
+  ]);
+
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect(page.getByText('No releases found.')).toBeVisible();
+  await expect(discussion).toHaveCount(0);
+  expect(Object.fromEntries(queries[3])).toEqual({ title: 'Another Book', narrator: 'Test Reader' });
+});
+
+test('directs an unconfigured catalogue to Settings and checks a configured key explicitly', async ({ page }) => {
+  await mockShell(page, false);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields: {} } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: {} }));
+  let capabilityCalls = 0;
+  await page.route('**/api/v1/abook/capabilities', (route) => {
+    capabilityCalls++;
+    return route.fulfill({ json: { scopes: ['catalogue:read'] } });
+  });
+  await page.goto('/abook');
+  await page.getByRole('link', { name: 'Open connection settings' }).click();
+  const connection = page.getByRole('region', { name: 'abook.link' });
+  await expect(connection.getByText('NZBSCOUT_ABOOK_API_KEY_FILE', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expect(connection.getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
+
+  await page.route('**/api/v1/abook/status', (route) => route.fulfill({ json: { configured: true } }));
+  await page.reload();
+  await expect(connection.getByText('Developer key configured.')).toBeVisible();
+  expect(capabilityCalls).toBe(0);
+  await connection.getByRole('button', { name: 'Test abook.link connection' }).click();
+  await expect(connection.getByRole('status')).toHaveText('Catalogue access verified.');
+  expect(capabilityCalls).toBe(1);
+});

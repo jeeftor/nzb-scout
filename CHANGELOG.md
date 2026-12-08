@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Search the abook.link catalogue by title or author and open the original discussion. Configure a read-only developer key to enable catalogue lookups.
+
 ## 0.11.11
 
 - See saved headers under their actual posting months on the Headers calendar. The article-position bar keeps its exact saved and unsaved counts.

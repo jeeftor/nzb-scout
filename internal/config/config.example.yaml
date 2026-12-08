@@ -28,6 +28,9 @@ easynews:                       # web search API
   username: ""
   password: ""                  # secret
 
+abook:
+  api_key: ""                   # read-only abook.link developer key
+
 providers:                      # NNTP: directsearch + completeness check
   - name: primary
     host: news.example.com

@@ -1,14 +1,14 @@
 # abook.link catalogue search
 
-**Status.** Proposed for a future release. Implementation and live acceptance are pending a developer key with `catalogue:read`.
+**Status.** Read-only prototype. Live acceptance requires a developer key with `catalogue:read`.
 
 Let users search the abook.link release catalogue from nzb-scout and open a matching forum discussion. The forum handles sign-in and the Thanks gate. After thanking the post, users can start a Usenet search with the existing **Search in nzb-scout** userscript. [abook.link API guide](https://abook.link/d/112480-api-guide-for-uploaders-and-developers)
 
 ## User flow
 
 1. An administrator configures a read-only developer key, if their forum account has catalogue access. In **Settings → Connections**, show availability and provide an explicit connection check.
-2. Users open **Search abook.link**, enter a title or author, and optionally filter by narrator, series, or board. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
-3. **Open discussion** opens the canonical forum link. From the forum, the user can thank the post and start a Usenet search using the installed script. Catalogue browsing creates no Usenet search jobs.
+2. Users open the **abook.link** tab, enter a title or author, and optionally filter by narrator, series, or board. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
+3. **Open discussion** opens the canonical HTTPS forum link in a new tab. From the forum, the user can thank the post and start a Usenet search using the installed script. Catalogue browsing creates no Usenet search jobs.
 
 Catalogue search is optional. Without a key, Settings explains how to enable it and the Usenet search and userscript remain available. Metadata can be missing on older posts. Explain that narrator filtering covers structured releases.
 
@@ -25,7 +25,7 @@ Keep the cursor tied to the submitted filters. A new search resets the cursor. D
 
 ## Credentials and connection behavior
 
-- Keep the read-only bearer key on the server using the project's deployment secret mechanism, with a mounted secret file supported. Show whether it is configured. Keep the key out of browser responses, generated userscripts, history, and logs.
+- Set `NZBSCOUT_ABOOK_API_KEY` or mount a file and set `NZBSCOUT_ABOOK_API_KEY_FILE`. The YAML equivalent is `abook.api_key`. Restart Scout after changing it. Show whether it is configured. Keep the key out of browser responses, generated userscripts, history, and logs.
 - Send authenticated requests only to the configured integration's fixed abook.link HTTPS origin. Reject redirects for authenticated requests. Validate the origin and discussion path of links before displaying an **Open discussion** action.
 - The forum applies the key owner's permissions and shares a limit of 60 requests per minute across that account's keys. Submit searches explicitly. On HTTP 429, report the wait from `Retry-After` when available and let the user retry. Preserve the displayed page if loading another page fails.
 - Use bounded, cancellable upstream requests. Distinguish an expired or revoked key, missing scope, rate limitation, upstream failure, and an empty result set. Keep raw upstream payloads and request headers out of diagnostics.
@@ -33,6 +33,10 @@ Keep the cursor tied to the submitted filters. A new search resets the cursor. D
 
 ## Acceptance
 
-Before implementing, obtain a read-only key and confirm eligibility, capability response fields, search and cursor shapes, rate-limit behavior, and canonical links. The authenticated contract is based on the forum guide. Live behavior is pending verification.
+The authenticated contract follows the forum guide and is exercised with fixtures. Confirm the capability response, search and cursor shapes, and canonical links with a read-only key during live acceptance.
 
 Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. Before release, verify a real read-only lookup, open a result in a signed-in browser, and verify the existing manual Thanks and userscript handoff.
+
+## Scout routes
+
+The browser calls `GET /api/v1/abook/status` for the configured state, `GET /api/v1/abook/capabilities` for an explicit connection test, and `GET /api/v1/abook/books` for catalogue results. Scout relays only allowlisted metadata. A search requires at least one filter, and a pagination request repeats those filters. Scout uses a fixed page size of 20. It treats the cursor as opaque. Requests from a cross-origin browser are rejected.

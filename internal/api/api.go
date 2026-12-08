@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/abook"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
@@ -23,6 +24,7 @@ type Options struct {
 	Search             *search.Service
 	Config             *config.Config
 	ConfigEditor       *config.Editor
+	Abook              *abook.Client
 	HeaderArchive      *headerarchive.Pilot
 	HeaderIndex        *headerarchive.IndexPilot
 	Providers          map[string]*nntp.Provider
@@ -82,6 +84,7 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, readinessResponse{Status: "ready"})
 	})
+	mountAbook(mux, opts.Abook, opts.BaseURL)
 	if opts.Search != nil {
 		mountSearch(mux, database, opts, logger)
 	}

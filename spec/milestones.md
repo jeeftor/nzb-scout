@@ -94,4 +94,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M63 | **Saved header calendar** (header-archive-pilot.md). Align year labels with the actual posting months. | Verify the calendar matches monthly counts even when article positions and dates diverge. |
 
+| M64 | **Read-only abook.link catalogue prototype** (abook-catalogue.md). Add a tab for optional forum catalogue search. | Verify scope, filters, pagination, error states, credential handling, and the forum handoff. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
