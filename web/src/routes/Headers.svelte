@@ -42,6 +42,8 @@
   const scheduleWeekday = $derived(config?.fields.header_archive_schedule_weekday?.value ?? 'sunday')
   const autoIndex = $derived(config?.fields.header_index_auto_import?.value === true)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
+  const archiveReady = $derived(!inventoryError && inventory?.state === 'ready')
+  const storageFirst = $derived(!archiveReady || !groups.length || !!groupsError)
   const archiveDatasets = $derived(inventory?.datasets
     .filter((dataset) => dataset.provider === provider?.name) ?? [])
   const archiveBytes = $derived(inventory?.datasets.reduce((total, dataset) => total + dataset.storedBytes, 0) ?? 0)
@@ -104,8 +106,9 @@
 <svelte:head><title>Headers · nzb-scout</title></svelte:head>
 
 <h1>Headers</h1>
-<p class="muted">Usenet headers record a post’s subject, date, and message ID. Use this page to check what your provider retains and save headers, then import them into a local index to preview matching articles without a post date.</p>
-<div class="headers-layout">
+<p class="muted">Save Usenet headers and see how much of each group’s retention your archive covers.</p>
+
+{#snippet archiveStorage()}
   <section aria-labelledby="archive-heading">
     <div class="section-header">
       <h2 id="archive-heading">Archive storage</h2>
@@ -148,7 +151,10 @@
       <p class="muted" role="status">Loading archive status…</p>
     {/if}
   </section>
+{/snippet}
 
+<div class="headers-layout">
+  {#if storageFirst}{@render archiveStorage()}{/if}
   <section aria-labelledby="header-groups-heading">
     <div class="section-header">
       <h2 id="header-groups-heading">Direct search groups</h2>
@@ -167,10 +173,11 @@
           id="header-groups"
           {groups}
           editable={false}
+          workspace
           entry=""
           {provider}
           {providerProblem}
-          archiveAvailable={!inventoryError && inventory?.state === 'ready'}
+          archiveAvailable={archiveReady}
           {archiveDatasets}
           indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
           {autoIndex}
@@ -184,6 +191,7 @@
       <p class="muted" role="status">Loading Direct search groups…</p>
     {/if}
   </section>
+  {#if !storageFirst}{@render archiveStorage()}{/if}
 </div>
 
 <style>

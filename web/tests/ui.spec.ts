@@ -1096,7 +1096,7 @@ test('Settings probes read-only groups with the pending provider', async ({ page
   await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
-test('Headers shows archive storage and starts and cancels the opt-in archive for a configured group', async ({ page }) => {
+test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
   await mockAPI(page);
   let cancelled = false;
   let backfillSaved = false;
@@ -1179,7 +1179,10 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   expect(timelineRequests).toBe(0);
   expect(starts).toEqual([]);
   await checkAccessibility(page);
-  await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
+  const tools = page.getByText('Archive tools', { exact: true });
+  await expect(tools).toBeVisible();
+  await expect(page.getByRole('region', { name: 'SQLite header index' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: `Archive recent for ${group}`, exact: true })).toBeInViewport();
   const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
   await expect(continueOlder).toBeDisabled();
   await expect(page.getByText('Save a batch with Archive recent or Archive all before continuing older.')).toBeVisible();
@@ -1195,6 +1198,8 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
   await expect(rate).toHaveText('Headers/min5,000');
   await expect(estimate).toHaveText('Estimated time left20 min');
+  await expect(estimate).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('headers-active-archive.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
   await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
@@ -1207,14 +1212,19 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
     const context = canvas.getContext('2d')!;
     return [0.1, 0.35, 0.75, 0.9].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
   })).toEqual([255, 255, 0, 255]);
+  expect(timelineRequests).toBe(0);
+  await tools.click();
   await expect(page.getByText('Dates from 1 of 2 batches.')).toBeVisible();
-  expect(timelineRequests).toBeGreaterThan(0);
+  await expect(page.getByRole('button', { name: `Run sample for ${group}`, exact: true })).toBeVisible();
+  expect(timelineRequests).toBe(1);
   const previews = timelineRequests;
   monthlyCountsRequested = true;
-  await page.getByText('Monthly counts', { exact: true }).press('Enter');
+  await page.getByRole('button', { name: 'Show monthly counts', exact: true }).press('Enter');
   const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
   await expect(month).toBeVisible();
   expect(timelineRequests).toBeGreaterThan(previews);
+  await tools.click();
+  await expect(month).toBeHidden();
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
@@ -1279,6 +1289,7 @@ test('Headers imports saved batches and searches individual indexed articles wit
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/headers');
+  await page.getByText('Archive tools', { exact: true }).click();
   const index = page.getByRole('region', { name: 'SQLite header index' });
   await index.getByRole('button', { name: 'Import saved headers', exact: true }).press('Enter');
   await expect(index.getByText('1,000,000', { exact: true })).toBeVisible();
@@ -1319,6 +1330,7 @@ test('Headers offers a legacy rebuild and keeps preview search enabled', async (
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/headers');
+  await page.getByText('Archive tools', { exact: true }).click();
   const index = page.getByRole('region', { name: 'SQLite header index' });
   await expect(index.getByText('Original', { exact: true })).toBeVisible();
   await index.getByRole('button', { name: 'Rebuild compact index' }).click();

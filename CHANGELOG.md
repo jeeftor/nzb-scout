@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.8
+
+- See archive controls, progress, and coverage directly on Headers. Open Archive tools for sampling, index maintenance, and saved dates.
+
 ## 0.11.7
 
 - Reopen the Search guide directly at `/getting-started`.

@@ -193,7 +193,7 @@ Under **Settings → Direct search**, show **Search groups** first. In the searc
 
 Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, a provider selector with server hostnames, and the enable control when Direct search opens. Put the date window for live scans and other scan tuning behind **Advanced tuning**. Show the deployment-managed header archive directory under **Advanced → Storage**. The settings finder can still surface each tuning field while the disclosure is closed.
 
-On Headers, use a near-white group surface in the light theme and reserve the lavender tint for the group heading and metrics. Keep the archive, index and saved dates separated by their existing section rules.
+On Headers, show each group’s archive actions, progress, and coverage without opening a disclosure. Put sampling, SQLite index controls, and saved dates under one **Archive tools** disclosure per group. Keep monthly counts an explicit action. When the archive is ready, show groups before storage inventory. Use a near-white group surface in the light theme and reserve the lavender tint for the group heading and metrics.
 
 Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Across the web UI, display environment variable names with the action color. Use the blue accent for YAML keys and entry names in settings and connection setup.
 

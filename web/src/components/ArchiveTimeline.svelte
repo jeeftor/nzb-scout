@@ -4,10 +4,11 @@
 
   type Timeline = components['schemas']['GroupArchiveTimeline']
 
-  let { provider, group, hasSavedBatches, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
+  let { provider, group, hasSavedBatches, active, oldestObservedAt, newestObservedAt, refreshToken = 0 }: {
     provider: string
     group: string
     hasSavedBatches: boolean
+    active: boolean
     oldestObservedAt?: string
     newestObservedAt?: string
     refreshToken?: number
@@ -50,6 +51,11 @@
       timeline = undefined
       pending = false
       error = ''
+      return
+    }
+    if (!active) {
+      opened = false
+      pending = false
       return
     }
     const { path } = archiveRequest
@@ -129,44 +135,46 @@
     {/if}
   {/if}
   {#if hasSavedBatches}
-    <details bind:open={opened}>
-      <summary>Monthly counts</summary>
-      <div class="timeline-heading">
+    <div class="timeline-heading">
+      <button type="button" class="button-ghost" aria-expanded={opened} onclick={() => { opened = !opened }}>
+        {opened ? 'Hide monthly counts' : 'Show monthly counts'}
+      </button>
+      {#if opened}
         <p class="muted timeline-note">Months count saved headers in UTC. A month can be partially archived.</p>
         <button type="button" class="button-ghost" disabled={pending} onclick={() => { attempt++ }}>Refresh saved dates</button>
-      </div>
-      {#if opened && years.length && timeline?.months.length}
-        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
-        <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
-          <table aria-label="Saved headers by month">
-            <thead>
+      {/if}
+    </div>
+    {#if opened && years.length && timeline?.months.length}
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need to reach the scrollable timeline.) -->
+      <div class="month-scroll" role="region" aria-label="Saved headers by year and month" tabindex="0">
+        <table aria-label="Saved headers by month">
+          <thead>
+            <tr>
+              <th scope="col">Year</th>
+              {#each monthLabels as month}
+                <th scope="col">{month}</th>
+              {/each}
+            </tr>
+          </thead>
+          <tbody>
+            {#each years as year (year)}
               <tr>
-                <th scope="col">Year</th>
-                {#each monthLabels as month}
-                  <th scope="col">{month}</th>
+                <th scope="row">{year}</th>
+                {#each monthLabels as _, index}
+                  {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
+                  {@const label = monthDescription(year, index, count)}
+                  <td aria-label={label} title={label}>
+                    <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
+                      {count > 0 ? number.format(count) : '—'}
+                    </span>
+                  </td>
                 {/each}
               </tr>
-            </thead>
-            <tbody>
-              {#each years as year (year)}
-                <tr>
-                  <th scope="row">{year}</th>
-                  {#each monthLabels as _, index}
-                    {@const count = monthCounts.get(monthKey(year, index)) ?? 0}
-                    {@const label = monthDescription(year, index, count)}
-                    <td aria-label={label} title={label}>
-                      <span class="month-tile" class:saved={count > 0} style:--month-shade={monthShade(count) + '%'} aria-hidden="true">
-                        {count > 0 ? number.format(count) : '—'}
-                      </span>
-                    </td>
-                  {/each}
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
-    </details>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
   {/if}
 </section>
 
@@ -180,13 +188,10 @@
     border-block-start: 1px solid var(--line);
   }
 
-  details { min-inline-size: 0; }
-  summary { cursor: pointer; font-size: var(--t-small); font-weight: 650; }
   .timeline-heading {
     margin-block: .375rem;
     display: flex;
     align-items: center;
-    justify-content: space-between;
     flex-wrap: wrap;
     gap: .5rem 1rem;
   }

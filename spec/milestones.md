@@ -84,4 +84,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M58 | **Direct Getting started link** (onboarding.md). Open the Search guide from a shareable URL. | Verify the path in the production UI, reopening after dismissal, and compatibility with the previous link. |
 
+| M59 | **Simpler Headers workspace** (header-archive-pilot.md, ui.md). Put archive actions, progress, and coverage first. Group occasional diagnostics together. | Verify archive actions and status are visible at phone and desktop widths, archive protections hold, and samples, index maintenance, and monthly counts remain available. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

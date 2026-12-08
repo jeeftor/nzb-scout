@@ -18,11 +18,12 @@
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
+    id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
   }: {
     id: string
     groups: string[]
     editable: boolean
+    workspace?: boolean
     entry: string
     provider: Provider | undefined
     providerProblem: string
@@ -46,7 +47,7 @@
   const archiveSizes = [10000, 100000, 1000000]
   const lifetime = new AbortController()
   const archivePolls = new Map<string, symbol>()
-  let archiveOpen = $state<Record<string, boolean>>({})
+  let archiveToolsOpen = $state<Record<string, boolean>>({})
   let archives = $state<Record<string, ArchiveProgress>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
@@ -60,9 +61,13 @@
   onDestroy(() => lifetime.abort())
 
   const savedGroupKey = $derived([...new Set(groups)].join(','))
+  const archiveRunning = $derived.by(() => {
+    const providerName = provider?.name
+    return !!providerName && groups.some((group) => archives[checkKey(providerName, group)]?.state === 'running')
+  })
 
   $effect(() => {
-    if (editable || !provider?.name || providerProblem || !savedGroupKey) return
+    if ((!workspace && editable) || !provider?.name || providerProblem || !savedGroupKey) return
     const names = savedGroupKey.split(',')
     const controller = new AbortController()
     queueMicrotask(async () => {
@@ -78,16 +83,17 @@
     if (!archiveAvailable || !provider?.name || providerProblem || !savedGroupKey) return
     const providerName = provider.name
     const names = savedGroupKey.split(',')
+    const interval = archiveRunning ? 1500 : 5000
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function poll(initial = false) {
-      for (const group of names) {
-        if (controller.signal.aborted) return
-        if (initial || archiveOpen[group] || archives[checkKey(providerName, group)]?.state === 'running') {
+      if (initial || !document.hidden) {
+        for (const group of names) {
+          if (controller.signal.aborted) return
           await refreshArchive(providerName, group, controller.signal)
         }
       }
-      if (!controller.signal.aborted) timer = setTimeout(poll, 1500)
+      if (!controller.signal.aborted) timer = setTimeout(poll, interval)
     }
     queueMicrotask(() => { void poll(true) })
     return () => {
@@ -279,6 +285,58 @@
   }
 </script>
 
+{#snippet sampleControls(name: string, providerGroup: string, sample: Sample | undefined, positions: number)}
+  <p class="muted">Measure headers from the most recent article positions. The sample saves no headers.</p>
+  <div class="sample-controls">
+    <label>
+      Article positions
+      <select
+        value={positions}
+        disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+        onchange={(event) => { sampleSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+      >
+        {#each sampleSizes as size (size)}
+          <option value={size}>{articleCount.format(size)}</option>
+        {/each}
+      </select>
+    </label>
+    <button
+      type="button"
+      class="button-ghost"
+      aria-label={`Run sample for ${name}`}
+      disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
+      onclick={() => { void sampleHeaders(name, positions) }}
+    >Run sample</button>
+  </div>
+  <div class:check-result={!!sample} aria-live="polite">
+    {#if sample?.state === 'sampling'}
+      <p class="muted">Sampling recent headers…</p>
+    {:else if sample?.state === 'failed'}
+      <p class="failed"><EnvironmentText text={sample.message} /></p>
+    {:else if sample?.state === 'ready'}
+      {@const { estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs } = sample.result}
+      {@const bytesPerRow = headerCount > 0 ? serializedBytes / headerCount : 0}
+      <dl>
+        <div><dt>Positions scanned</dt><dd>{articleCount.format(sampledPositions)}</dd></div>
+        <div><dt>Usable headers</dt><dd>{articleCount.format(headerCount)}</dd></div>
+        <div><dt>Sample size</dt><dd>{formatSampleSize(serializedBytes)}</dd></div>
+        {#if headerCount > 0}
+          <div><dt>Average per header</dt><dd>{measurement.format(bytesPerRow)} B</dd></div>
+          {#if estimatedArticles > 0}
+            <div><dt>Estimated group size</dt><dd>≈ {formatSampleSize(bytesPerRow * estimatedArticles)}</dd></div>
+          {/if}
+        {/if}
+        <div><dt>Elapsed time</dt><dd>{durationMs < 1000 ? `${articleCount.format(durationMs)} ms` : `${measurement.format(durationMs / 1000)} s`}</dd></div>
+      </dl>
+      {#if headerCount === 0}
+        <p class="muted">The sample contained no usable headers.</p>
+      {:else}
+        <p class="muted">Sizes use uncompressed JSONL and exclude search indexes.</p>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
+
 <div class="group-editor" class:archive-workspace={!editable}>
   {#if editable}
     <div class="entry">
@@ -308,7 +366,9 @@
   {#if rows.length}
     <p class="provider-note muted">
       {#if providerProblem}{providerProblem}
-      {:else if provider}Check coverage or sample headers on <strong>{provider.name}</strong>.
+      {:else if provider}
+        {#if workspace}Provider <strong>{provider.name}</strong>
+        {:else}Check coverage or sample headers on <strong>{provider.name}</strong>.{/if}
       {/if}
     </p>
     <ol class="group-list" role="list" aria-label="Direct search groups">
@@ -345,108 +405,10 @@
               >{check?.state === 'checking' ? 'Checking…' : 'Check coverage'}</button>
             </div>
           </div>
-          {#if check}
-            <div class="check-result" aria-live="polite">
-              {#if check.state === 'checking'}
-                <p class="muted">Checking article coverage…</p>
-              {:else if check.state === 'failed'}
-                <p class="failed"><EnvironmentText text={check.message} /></p>
-              {:else}
-                {@const { estimatedArticles, oldestObservedAt, newestObservedAt, sampleIncomplete } = check.coverage}
-                <dl>
-                  <div><dt>Estimated articles</dt><dd>{articleCount.format(estimatedArticles)}</dd></div>
-                  {#if estimatedArticles > 0 && (oldestObservedAt || newestObservedAt)}
-                    <div>
-                      <dt>Oldest observed</dt>
-                      <dd>{#if oldestObservedAt}<time datetime={oldestObservedAt}>{oldestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
-                    </div>
-                    <div>
-                      <dt>Newest observed</dt>
-                      <dd>{#if newestObservedAt}<time datetime={newestObservedAt}>{newestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
-                    </div>
-                  {/if}
-                </dl>
-                {#if estimatedArticles === 0}<p class="muted">No articles reported.</p>
-                {:else if sampleIncomplete}<p class="incomplete">Date sampling was interrupted. Check the server logs for details.</p>
-                {:else if !oldestObservedAt && !newestObservedAt}<p class="muted">No dated headers were observed in the sample.</p>{/if}
-              {/if}
-            </div>
-          {/if}
-          <details class="header-sample">
-            <summary aria-label={`Sample headers for ${name}`}>Sample headers</summary>
-            <p class="muted">Measure headers from the most recent article positions. The sample saves no headers.</p>
-            <div class="sample-controls">
-              <label>
-                Article positions
-                <select
-                  value={positions}
-                  disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
-                  onchange={(event) => { sampleSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
-                >
-                  {#each sampleSizes as size (size)}
-                    <option value={size}>{articleCount.format(size)}</option>
-                  {/each}
-                </select>
-              </label>
-              <button
-                type="button"
-                class="button-ghost"
-                aria-label={`Run sample for ${name}`}
-                disabled={!provider || !!providerProblem || sample?.state === 'sampling'}
-                onclick={() => { void sampleHeaders(name, positions) }}
-              >Run sample</button>
-            </div>
-            <div class:check-result={!!sample} aria-live="polite">
-              {#if sample?.state === 'sampling'}
-                <p class="muted">Sampling recent headers…</p>
-              {:else if sample?.state === 'failed'}
-                <p class="failed"><EnvironmentText text={sample.message} /></p>
-              {:else if sample?.state === 'ready'}
-                {@const { estimatedArticles, sampledPositions, headerCount, serializedBytes, durationMs } = sample.result}
-                {@const bytesPerRow = headerCount > 0 ? serializedBytes / headerCount : 0}
-                <dl>
-                  <div><dt>Positions scanned</dt><dd>{articleCount.format(sampledPositions)}</dd></div>
-                  <div><dt>Usable headers</dt><dd>{articleCount.format(headerCount)}</dd></div>
-                  <div><dt>Sample size</dt><dd>{formatSampleSize(serializedBytes)}</dd></div>
-                  {#if headerCount > 0}
-                    <div><dt>Average per header</dt><dd>{measurement.format(bytesPerRow)} B</dd></div>
-                    {#if estimatedArticles > 0}
-                      <div><dt>Estimated group size</dt><dd>≈ {formatSampleSize(bytesPerRow * estimatedArticles)}</dd></div>
-                    {/if}
-                  {/if}
-                  <div><dt>Elapsed time</dt><dd>{durationMs < 1000 ? `${articleCount.format(durationMs)} ms` : `${measurement.format(durationMs / 1000)} s`}</dd></div>
-                </dl>
-                {#if headerCount === 0}
-                  <p class="muted">The sample contained no usable headers.</p>
-                {:else}
-                  <p class="muted">Sizes use uncompressed JSONL and exclude search indexes.</p>
-                {/if}
-              {/if}
-            </div>
-          </details>
-          {#if indexAvailable && provider}
-            <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
-          {/if}
-          {#if archiveAvailable && provider && !providerProblem}
-            <ArchiveCoverage
-              coverage={check?.state === 'ready' ? check.coverage : undefined}
-              savedRanges={archiveDataset?.savedRanges ?? []}
-              checking={!check || check.state === 'checking'}
-            />
-            <ArchiveTimeline
-              hasSavedBatches={canContinueOlder}
-              provider={provider.name}
-              group={name}
-              oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
-              newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
-              refreshToken={timelineRefreshes[providerGroup]}
-            />
-          {/if}
           {#if archiveAvailable}
-            <details class="header-sample" ontoggle={(event) => { archiveOpen[name] = event.currentTarget.open }}>
-              <summary aria-label={`Header archive for ${name}`}>Header archive</summary>
-              <p class="muted">Save the latest headers or continue toward the oldest available positions. Completed batches are reused.</p>
-              <div class="sample-controls">
+            <section class="archive-run" aria-label={`Header archive for ${name}`}>
+              <div class="archive-toolbar">
+                <strong>Archive headers</strong>
                 {#if archive?.state === 'running'}
                   <button
                     type="button"
@@ -455,7 +417,10 @@
                     disabled={!!archiveAction}
                     onclick={() => { void changeArchive(name, 'cancel') }}
                   >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
-                {:else}
+                {/if}
+              </div>
+              {#if archive?.state !== 'running'}
+                <div class="sample-controls">
                   <label>
                     Article positions per run
                     <select
@@ -470,7 +435,7 @@
                   </label>
                   <button
                     type="button"
-                    class="button-ghost"
+                    class="button-action"
                     aria-label={`Archive recent for ${name}`}
                     disabled={!provider || !!providerProblem || !!archiveAction || !archive}
                     onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
@@ -489,8 +454,8 @@
                     disabled={!provider || !!providerProblem || !!archiveAction || !archive}
                     onclick={() => confirmArchiveAll(name)}
                   >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
-                {/if}
-              </div>
+                </div>
+              {/if}
               {#if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
                 <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
               {/if}
@@ -537,6 +502,68 @@
                   <p class="muted">Checking archive status…</p>
                 {/if}
               </div>
+            </section>
+          {/if}
+          {#if check}
+            <div class="check-result" aria-live="polite">
+              {#if check.state === 'checking'}
+                <p class="muted">Checking article coverage…</p>
+              {:else if check.state === 'failed'}
+                <p class="failed"><EnvironmentText text={check.message} /></p>
+              {:else}
+                {@const { estimatedArticles, oldestObservedAt, newestObservedAt, sampleIncomplete } = check.coverage}
+                <dl>
+                  <div><dt>Estimated articles</dt><dd>{articleCount.format(estimatedArticles)}</dd></div>
+                  {#if estimatedArticles > 0 && (oldestObservedAt || newestObservedAt)}
+                    <div>
+                      <dt>Oldest observed</dt>
+                      <dd>{#if oldestObservedAt}<time datetime={oldestObservedAt}>{oldestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
+                    </div>
+                    <div>
+                      <dt>Newest observed</dt>
+                      <dd>{#if newestObservedAt}<time datetime={newestObservedAt}>{newestObservedAt.slice(0, 10)}</time>{:else}Unavailable{/if}</dd>
+                    </div>
+                  {/if}
+                </dl>
+                {#if estimatedArticles === 0}<p class="muted">No articles reported.</p>
+                {:else if sampleIncomplete}<p class="incomplete">Date sampling was interrupted. Check the server logs for details.</p>
+                {:else if !oldestObservedAt && !newestObservedAt}<p class="muted">No dated headers were observed in the sample.</p>{/if}
+              {/if}
+            </div>
+          {/if}
+          {#if archiveAvailable && provider && !providerProblem}
+            <ArchiveCoverage
+              coverage={check?.state === 'ready' ? check.coverage : undefined}
+              savedRanges={archiveDataset?.savedRanges ?? []}
+              checking={!check || check.state === 'checking'}
+            />
+          {/if}
+          {#if workspace}
+            <details class="header-sample archive-tools" bind:open={archiveToolsOpen[providerGroup]}>
+              <summary aria-label={`Archive tools for ${name}`}>Archive tools</summary>
+              <div class="sample-section">
+                <strong>Sample headers</strong>
+                {@render sampleControls(name, providerGroup, sample, positions)}
+              </div>
+              {#if indexAvailable && provider}
+                <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
+              {/if}
+              {#if archiveAvailable && provider && !providerProblem}
+                <ArchiveTimeline
+                  active={archiveToolsOpen[providerGroup]}
+                  hasSavedBatches={canContinueOlder}
+                  provider={provider.name}
+                  group={name}
+                  oldestObservedAt={check?.state === 'ready' ? check.coverage.oldestObservedAt : undefined}
+                  newestObservedAt={check?.state === 'ready' ? check.coverage.newestObservedAt : undefined}
+                  refreshToken={timelineRefreshes[providerGroup]}
+                />
+              {/if}
+            </details>
+          {:else}
+            <details class="header-sample">
+              <summary aria-label={`Sample headers for ${name}`}>Sample headers</summary>
+              {@render sampleControls(name, providerGroup, sample, positions)}
             </details>
           {/if}
         </li>
@@ -604,7 +631,12 @@
   .check-result dd { margin: 0; font-weight: 600; }
   .header-sample { margin-block-start: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); font-size: var(--t-small); }
   .header-sample summary { inline-size: fit-content; cursor: pointer; font-weight: 600; }
-  .header-sample > p { margin: .375rem 0; }
+  .archive-run { margin-block-start: .75rem; padding: .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); font-size: var(--t-small); }
+  .archive-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .375rem; }
+  .archive-toolbar button { font-size: inherit; }
+  .archive-run > p, .header-sample > p, .sample-section > p { margin: .375rem 0; }
+  .archive-run .sample-controls { padding-block: .25rem; }
+  .archive-tools .sample-section { margin-block-start: .625rem; }
   .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
   .sample-controls button { font-size: inherit; }
