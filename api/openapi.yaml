@@ -525,6 +525,57 @@ paths:
           content:
             application/json:
               schema: {$ref: '#/components/schemas/HeaderArchiveInventory'}
+  /api/v1/providers/{name}/groups/index:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    get:
+      operationId: groupArchiveIndexStatus
+      summary: Get local index and import status
+      responses:
+        '200':
+          description: Current local SQLite index and import status.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: startArchiveIndexImport
+      summary: Import saved archive chunks into the local index
+      responses:
+        '202':
+          description: Import started.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexStatus'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409':
+          description: An import is already active.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Problem'}
+  /api/v1/providers/{name}/groups/index/search:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+      - {name: q, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 512}}
+    get:
+      operationId: searchGroupArchiveIndex
+      summary: Preview literal subject matches from the index
+      responses:
+        '200':
+          description: At most 50 individual matching article rows.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/GroupIndexMatches'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/providers/{name}/groups/archive/dates:
     parameters:
       - {name: name, in: path, required: true, schema: {type: string}}
@@ -1056,6 +1107,34 @@ components:
               chunkCount: {type: integer, minimum: 0}
               coveredPositions: {type: integer, minimum: 0}
               storedBytes: {type: integer, format: int64, minimum: 0}
+    GroupIndexStatus:
+      type: object
+      required: [state, indexedHeaders, indexedBatches, databaseBytes, walBytes, elapsedMs]
+      properties:
+        state: {type: string, enum: [idle, running, complete, failed]}
+        indexedHeaders: {type: integer, format: int64, minimum: 0}
+        indexedBatches: {type: integer, format: int64, minimum: 0}
+        databaseBytes: {type: integer, format: int64, minimum: 0}
+        walBytes: {type: integer, format: int64, minimum: 0}
+        elapsedMs: {type: integer, format: int64, minimum: 0}
+        error: {type: string}
+    GroupIndexMatches:
+      type: object
+      required: [matches, hasMore, durationMs]
+      properties:
+        hasMore: {type: boolean}
+        durationMs: {type: integer, format: int64, minimum: 0}
+        matches:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [number, subject, postedAt, poster]
+            properties:
+              number: {type: string, pattern: '^[0-9]+$'}
+              subject: {type: string}
+              postedAt: {type: string, format: date-time}
+              poster: {type: string}
     GroupArchiveTimeline:
       type: object
       required: [months, indexedChunks, totalChunks]

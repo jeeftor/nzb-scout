@@ -82,7 +82,7 @@
 <svelte:head><title>Headers · nzb-scout</title></svelte:head>
 
 <h1>Headers</h1>
-<p class="muted">Usenet headers record a post’s subject, date, and message ID. Use this page to check what your provider retains and save headers for future Direct search without a post date.</p>
+<p class="muted">Usenet headers record a post’s subject, date, and message ID. Use this page to check what your provider retains and save headers, then import them into a local index to preview matching articles without a post date.</p>
 <div class="headers-layout">
   <section aria-labelledby="archive-heading">
     <div class="section-header">
@@ -144,6 +144,7 @@
           {provider}
           {providerProblem}
           archiveAvailable={!inventoryError && inventory?.state === 'ready'}
+          indexAvailable={inventory?.state === 'ready' || inventory?.state === 'unavailable'}
           onArchiveFinished={() => { void refresh() }}
           onChange={() => {}}
         />

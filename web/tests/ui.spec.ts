@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.9.2';
+const fixtureVersion = '0.9.3';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -653,6 +653,48 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
   await expect(month).toBeVisible();
   await expect.poll(() => timelineRequests).toBe(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
+
+test('Headers imports saved batches and searches individual indexed articles without a date', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  let started = false;
+  await page.route('**/api/v1/providers/primary/groups/index?*', (route) => {
+    if (route.request().method() === 'POST') {
+      started = true;
+      return route.fulfill({ status: 202, json: { state: 'running', indexedHeaders: 0, indexedBatches: 0, databaseBytes: 0, walBytes: 0, elapsedMs: 0 } });
+    }
+    return route.fulfill({ json: {
+      state: started ? 'complete' : 'idle', indexedHeaders: started ? 1000000 : 0,
+      indexedBatches: started ? 100 : 0, databaseBytes: started ? 140000000 : 0, walBytes: 0, elapsedMs: started ? 6200 : 0,
+    } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/index/search?*', (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    expect(query.get('group')).toBe('alt.binaries.mp3.abooks');
+    expect(query.get('q')).toBe('demo-token');
+    expect(query.has('date')).toBe(false);
+    return route.fulfill({ json: {
+      matches: [
+        { number: '126001', subject: 'demo-token one', postedAt: '2026-12-01T00:00:00Z', poster: 'Reader' },
+        { number: '126002', subject: 'demo-token two', postedAt: '2026-12-02T00:00:00Z', poster: 'Other Reader' },
+      ],
+      hasMore: false, durationMs: 23,
+    } });
+  });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/headers');
+  const index = page.getByRole('region', { name: 'SQLite header index' });
+  await index.getByRole('button', { name: 'Import saved headers', exact: true }).press('Enter');
+  await expect(index.getByText('1,000,000', { exact: true })).toBeVisible();
+  await expect(index.getByText('140 MB', { exact: true })).toBeVisible();
+  await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
+  await index.getByRole('button', { name: 'Search index', exact: true }).press('Enter');
+  await expect(index.getByRole('list', { name: 'Matching articles' }).getByRole('listitem')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

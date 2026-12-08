@@ -1,6 +1,7 @@
 <script lang="ts">
   import EnvironmentText from './EnvironmentText.svelte'
   import ArchiveTimeline from './ArchiveTimeline.svelte'
+  import ArchiveIndex from './ArchiveIndex.svelte'
   import { onDestroy } from 'svelte'
   import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -14,7 +15,7 @@
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, onArchiveFinished,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, indexAvailable = false, onArchiveFinished,
   }: {
     id: string
     groups: string[]
@@ -23,6 +24,7 @@
     provider: Provider | undefined
     providerProblem: string
     archiveAvailable?: boolean
+    indexAvailable?: boolean
     onArchiveFinished?: () => void
     onChange: (groups: string[]) => void
   } = $props()
@@ -362,6 +364,9 @@
               {/if}
             </div>
           </details>
+          {#if indexAvailable && provider}
+            <ArchiveIndex provider={provider.name} group={name} />
+          {/if}
           {#if archiveAvailable && provider && !providerProblem}
             <ArchiveTimeline
               provider={provider.name}

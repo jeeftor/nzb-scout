@@ -257,7 +257,7 @@
       {/if}
       {#if field && (!field.editable || field.set === false)}
         <div class="setup-location">
-          <div>YAML {#if prefix.startsWith('providers.')}<code>providers</code> entry named <code>{prefix.slice(10)}</code>, key <code>{input.key}</code>{:else}<code>{prefix}.{input.key}</code>{/if}</div>
+          <div>YAML {#if prefix.startsWith('providers.')}<code class="yaml-key">providers</code> entry named <code class="yaml-key">{prefix.slice(10)}</code>, key <code class="yaml-key">{input.key}</code>{:else}<code class="yaml-key">{prefix}.{input.key}</code>{/if}</div>
           {#if field.envVar}<div>Environment <code class="env-var">{field.envVar}</code></div>{/if}
           {#if field.envFileVar}<div>Secret file <code class="env-var">{field.envFileVar}</code></div>{/if}
         </div>

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"html"
 	"math"
-	"mime"
 	"slices"
 	"strings"
 	"sync"
@@ -44,7 +43,7 @@ type directMatches struct {
 }
 
 func (m *directMatches) add(header string, article nntp.Overview) error {
-	article.Subject = overviewText(article.Subject)
+	article.Subject = nntp.NormalizeOverviewText(article.Subject)
 	if !strings.Contains(strings.ToLower(article.Subject), header) {
 		return nil
 	}
@@ -53,7 +52,7 @@ func (m *directMatches) add(header string, article nntp.Overview) error {
 		parsed.Segment < 1 || parsed.Segment > parsed.TotalSegments || article.Bytes > int64(math.MaxInt) {
 		return nil
 	}
-	article.From = overviewText(article.From)
+	article.From = nntp.NormalizeOverviewText(article.From)
 	postKey := directPostKey{header: parsed.Header, poster: article.From, files: parsed.TotalFiles}
 	fileKey := directFileKey{name: parsed.Filename, number: parsed.File, segments: parsed.TotalSegments}
 
@@ -88,18 +87,6 @@ func (m *directMatches) add(header string, article nntp.Overview) error {
 
 func overviewStorage(article nntp.Overview) int {
 	return len(article.Subject) + len(article.From) + len(article.MessageID) + 256
-}
-
-func overviewText(value string) string {
-	if decoded, err := (&mime.WordDecoder{}).DecodeHeader(value); err == nil {
-		value = decoded
-	}
-	return strings.Map(func(r rune) rune {
-		if (r < 0x20 && r != '\t' && r != '\n' && r != '\r') || r == 0xfffe || r == 0xffff {
-			return -1
-		}
-		return r
-	}, html.UnescapeString(value))
 }
 
 func (m *directMatches) ordered() []*directPost {

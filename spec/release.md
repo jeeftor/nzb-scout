@@ -9,8 +9,7 @@
 - **With the web UI:** run `npm ci`, `npm run check` (svelte-check), `npm audit --omit=dev`, and Playwright + axe in both themes. Check that generated `web/src/lib/schema.ts` matches the committed OpenAPI spec. Build the UI and verify the embedded Go handler.
 
 ## Release (`.github/workflows/release.yml`)
-- **Pushes to `master`:** publish `:sha-<short>` for both architectures after validation. The short SHA uses 12 characters. Point `:edge` at that image when the commit is still the tip of `master`.
-- **Validation reuse:** both `master` and version tags can reuse a successful CI run on the same-repository merged PR. Require that the workflow tested the exact tree of the commit being published. Verify the artifact from its successful attempt. When evidence is missing, stale, or mismatched, run the full suite. A feature-branch push alone does not start a second publishing workflow.
+- **Validation reuse:** version tags can reuse a successful CI run on the same-repository merged PR. Require that the workflow tested the exact tree of the commit being published. Verify the artifact from its successful attempt. When evidence is missing, stale, or mismatched, run the full suite. A feature-branch push alone does not start a second publishing workflow.
 - GitHub Container Registry packages start private. Make the package public in its settings if the deployment host needs anonymous pulls. A private package requires a credential with package read access.
 - **`vX.Y.Z` tags (M7):**
   - the tagged commit must be reachable from `master`;

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9.3
+
+- Import your saved NAS header batches into a local SQLite index without downloading them again.
+- See indexed headers, elapsed import time, and SQLite disk usage. Preview individual matching articles without entering a date.
+
+- See YAML configuration keys in blue alongside violet environment variable names.
+- Publish Docker images only for versioned releases, removing the separate build on merge.
+
 ## 0.9.2
 
 - Choose a Direct search provider from a dropdown that shows its server hostname.

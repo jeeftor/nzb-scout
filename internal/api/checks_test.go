@@ -75,6 +75,7 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 			Engines:   []config.Engine{{Name: "directsearch", Groups: []string{"alt.binaries.fixture"}}},
 		},
 		HeaderArchive: headerarchive.NewPilot(t.Context(), archiveDir, logger),
+		HeaderIndex:   headerarchive.NewIndexPilot(t.Context(), archiveDir, dir, logger),
 	})
 
 	providerPath := "/api/v1/providers/fixture/test"
@@ -213,6 +214,40 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("archive activity returned %d: %s", activity.Code, activity.Body)
 	}
 	checkContract(t, http.MethodGet, activityPath, activity)
+
+	indexPath := "/api/v1/providers/fixture/groups/index?group=alt.binaries.fixture"
+	indexRun := requestAPI(handler, http.MethodPost, indexPath, "")
+	if indexRun.Code != http.StatusAccepted {
+		t.Fatalf("index start returned %d: %s", indexRun.Code, indexRun.Body)
+	}
+	checkContract(t, http.MethodPost, indexPath, indexRun)
+	indexDeadline := time.Now().Add(3 * time.Second)
+	for {
+		response := requestAPI(handler, http.MethodGet, indexPath, "")
+		var status headerarchive.IndexStatus
+		if err := json.Unmarshal(response.Body.Bytes(), &status); err != nil || response.Code != http.StatusOK {
+			t.Fatalf("index status returned %d: %s (%v)", response.Code, response.Body, err)
+		}
+		if status.State == "complete" {
+			if status.IndexedHeaders != 1 || status.IndexedBatches != 1 || status.DatabaseBytes == 0 {
+				t.Fatalf("index stats = %+v", status)
+			}
+			checkContract(t, http.MethodGet, indexPath, response)
+			break
+		}
+		if status.State != "running" || time.Now().After(indexDeadline) {
+			t.Fatalf("index import did not complete: %+v", status)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	indexSearchPath := "/api/v1/providers/fixture/groups/index/search?group=alt.binaries.fixture&q=FIXTURE"
+	indexSearch := requestAPI(handler, http.MethodGet, indexSearchPath, "")
+	var preview headerarchive.IndexMatches
+	if err := json.Unmarshal(indexSearch.Body.Bytes(), &preview); err != nil || indexSearch.Code != http.StatusOK ||
+		len(preview.Matches) != 1 || preview.Matches[0].Subject != "Fixture" || preview.Matches[0].Number != "17" || preview.HasMore {
+		t.Fatalf("index search returned %d: %s (%v)", indexSearch.Code, indexSearch.Body, err)
+	}
+	checkContract(t, http.MethodGet, indexSearchPath, indexSearch)
 
 	path := "/api/v1/search?header=fixture&check=1&wait=3"
 	blockedRequest := httptest.NewRequest(http.MethodGet, path, nil)

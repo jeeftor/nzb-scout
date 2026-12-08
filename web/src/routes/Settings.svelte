@@ -357,7 +357,7 @@
 {#snippet settingLocation(path: string, field: Field)}
   {@const keys = path.split('.')}
   <div class="setting-location">
-    <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code>{keys[0]}</code> entry named <code>{keys[1]}</code>, key <code>{keys[2]}</code>{:else}<code>{path}</code>{/if}</div>
+    <div>YAML {#if keys.length === 3 && (keys[0] === 'providers' || keys[0] === 'engines')}<code class="yaml-key">{keys[0]}</code> entry named <code class="yaml-key">{keys[1]}</code>, key <code class="yaml-key">{keys[2]}</code>{:else}<code class="yaml-key">{path}</code>{/if}</div>
     {#if field.envVar}<div>Environment <code class="env-var">{field.envVar}</code></div>{/if}
     {#if field.envFileVar}<div>Secret file <code class="env-var">{field.envFileVar}</code></div>{/if}
   </div>
