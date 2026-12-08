@@ -600,7 +600,7 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   let cancelled = false;
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
     state: 'ready', totalBytes: 1000000000, availableBytes: 750000000,
-    datasets: [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: cancelled ? 96000 : 64000 }],
+    datasets: cancelled ? [{ provider: 'primary', group: 'alt.binaries.mp3.abooks', chunkCount: 2, coveredPositions: 20000, storedBytes: 96000 }] : [],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
@@ -638,9 +638,12 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   const storage = page.getByRole('region', { name: 'Archive storage' });
   await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
   await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
-  await expect(storage.getByText('64 kB', { exact: true }).first()).toBeVisible();
+  await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
   await checkAccessibility(page);
   await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
+  const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
+  await expect(continueOlder).toBeDisabled();
+  await expect(page.getByText('Save a batch with Archive recent or Archive all before continuing older.')).toBeVisible();
   const positions = page.getByRole('combobox', { name: 'Article positions per run' });
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
@@ -657,7 +660,8 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(month).toBeVisible();
   await expect.poll(() => timelineRequests).toBe(2);
   await positions.selectOption('100000');
-  await page.getByRole('button', { name: `Continue older for ${group}`, exact: true }).click();
+  await expect(continueOlder).toBeEnabled();
+  await continueOlder.click();
   await expect.poll(() => starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }]);
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });

@@ -16,7 +16,7 @@
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
 
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, indexAvailable = false, onArchiveFinished,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archivedGroups = [], indexAvailable = false, onArchiveFinished,
   }: {
     id: string
     groups: string[]
@@ -25,6 +25,7 @@
     provider: Provider | undefined
     providerProblem: string
     archiveAvailable?: boolean
+    archivedGroups?: string[]
     indexAvailable?: boolean
     onArchiveFinished?: () => void
     onChange: (groups: string[]) => void
@@ -277,6 +278,7 @@
         {@const archive = archives[providerGroup]}
         {@const archivePositions = archiveSizesByGroup[providerGroup] ?? archiveSizes[0]}
         {@const archiveAction = archiveActions[providerGroup]}
+        {@const canContinueOlder = archivedGroups.includes(name)}
         <li>
           <div class="group-row">
             <div class="group-name">
@@ -428,7 +430,7 @@
                     type="button"
                     class="button-ghost"
                     aria-label={`Continue older for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder}
                     onclick={() => { void changeArchive(name, 'older', archivePositions) }}
                   >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
                   <button
@@ -440,6 +442,9 @@
                   >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
                 {/if}
               </div>
+              {#if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
+                <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
+              {/if}
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
                 {#if archiveErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
                 {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
