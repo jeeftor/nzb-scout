@@ -891,6 +891,11 @@ export interface components {
             reusedPositions: number;
             /** @description The archive is verifying existing batches before fetching uncovered positions. */
             checkingSaved?: boolean;
+            /**
+             * Format: int64
+             * @description Time through the latest new batch, excluding initial planning and reuse verification.
+             */
+            fetchElapsedMs?: number;
             /** Format: int64 */
             storedBytes: number;
             error?: string;

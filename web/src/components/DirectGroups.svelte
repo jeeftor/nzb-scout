@@ -259,6 +259,15 @@
     return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
   }
 
+  function formatArchiveEstimate(milliseconds: number) {
+    if (milliseconds < 60_000) return '<1 min'
+    const minutes = Math.ceil(milliseconds / 60_000)
+    if (minutes < 60) return `${articleCount.format(minutes)} min`
+    const hours = Math.floor(minutes / 60)
+    if (hours < 24) return `${hours}h ${minutes % 60}m`
+    return `${articleCount.format(Math.floor(hours / 24))}d ${hours % 24}h`
+  }
+
   function formatSampleSize(bytes: number) {
     const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB']
     let unit = 0
@@ -489,6 +498,9 @@
                 {#if archiveErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
                 {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
                 {#if archive && archive.state !== 'idle'}
+                  {@const fetchElapsed = archive.fetchElapsedMs ?? 0}
+                  {@const hasRate = fetchElapsed >= 1_000 && archive.scannedPositions > 0}
+                  {@const remaining = archive.targetPositions - archive.scannedPositions - archive.reusedPositions}
                   {#if archive.state === 'running'}
                     <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
                   {:else if archive.state === 'complete'}
@@ -514,6 +526,12 @@
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
                     <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
+                    {#if hasRate}
+                      <div><dt>Headers/min</dt><dd>{articleCount.format(Math.round(archive.fetchedHeaders * 60_000 / fetchElapsed))}</dd></div>
+                      {#if archive.state === 'running' && remaining > 0}
+                        <div><dt>Estimated time left</dt><dd>{formatArchiveEstimate(remaining * fetchElapsed / archive.scannedPositions)}</dd></div>
+                      {/if}
+                    {/if}
                   </dl>
                 {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
                   <p class="muted">Checking archive status…</p>
