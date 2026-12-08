@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5
+
+- Open the originating abook.link forum from History and preselect a SABnzbd category for that forum using mappings in Downloads settings.
+
 ## 0.10.4
 
 - Schedule header catch-up nightly or weekly at a local time you choose, and see the current time in that zone. Existing nightly schedules still default to midnight UTC.

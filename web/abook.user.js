@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.5
+// @version      1.0.6
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -16,6 +16,7 @@
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
+  const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   const releaseRows = new WeakMap();
   const style = document.createElement('style');
   style.textContent = `
@@ -131,7 +132,41 @@
     return author && title && !title.startsWith(`${author} - `) ? `${author} - ${title}` : title || author;
   }
 
-  function renderRelease(body, label, release, sourceURL, row) {
+  function assignedBoard(tags) {
+    if (!Array.isArray(tags) || tags.some(tag => !tag?.attributes)) return '';
+    const boards = tags.filter(({ attributes, relationships }) => !attributes.isHidden &&
+      (attributes.isPrimary || attributes.isChild || relationships?.parent?.data?.id));
+    const parents = new Set(boards.map(tag => tag.relationships?.parent?.data?.id));
+    const leaves = boards.filter(tag => !parents.has(tag.id));
+    const slug = leaves.length === 1 ? leaves[0].attributes.slug : '';
+    return typeof slug === 'string' && slug.length <= 128 && boardSlug.test(slug) ? slug : '';
+  }
+
+  function initialDiscussion() {
+    try {
+      return JSON.parse(document.querySelector('#flarum-json-payload')?.textContent ?? '{}').apiDocument;
+    } catch {
+      return undefined;
+    }
+  }
+
+  const initial = initialDiscussion();
+
+  function discussionBoard(id) {
+    // Flarum keeps the current model in its page state after client-side navigation.
+    const model = typeof app === 'undefined' ? undefined : app?.current?.get?.('discussion');
+    if (model?.id?.() === id && typeof model.tags === 'function') {
+      const tags = model.tags();
+      if (Array.isArray(tags)) return assignedBoard(tags.map(tag => tag?.data));
+    }
+    if (initial?.data?.type !== 'discussions' || initial.data.id !== id) return '';
+    const links = initial.data.relationships?.tags?.data;
+    if (!Array.isArray(links) || !Array.isArray(initial.included)) return '';
+    return assignedBoard(links.map(({ type, id }) =>
+      type === 'tags' ? initial.included.find(tag => tag.type === type && tag.id === id) : undefined));
+  }
+
+  function renderRelease(body, label, release, sourceURL, sourceBoard, row) {
     const destination = new URL('/search', scoutOrigin);
     const title = releaseTitle(body, release.bookTitle);
     destination.searchParams.set('header', release.header);
@@ -139,6 +174,7 @@
     if (release.password) destination.searchParams.set('password', release.password);
     destination.searchParams.set('auto', '1');
     destination.searchParams.set('source_url', sourceURL);
+    if (sourceBoard) destination.searchParams.set('source_board', sourceBoard);
 
     if (!row) {
       row = document.createElement('div');
@@ -172,6 +208,7 @@
       document.querySelectorAll(rowSelector).forEach(row => row.remove());
       return;
     }
+    const sourceBoard = discussionBoard(discussion[1]);
     for (const gate of document.querySelectorAll('.abook-gate')) {
       const body = gate.querySelector('.abook-gate-body');
       const releases = body?.closest('.abook-gate') === gate && gate.classList.contains('abook-gate-open') ? readReleases(body) : [];
@@ -183,7 +220,7 @@
       const rows = new Map();
       for (const release of releases) {
         const field = release.searchField;
-        rows.set(field, renderRelease(body, label, release, sourceURL, previous.get(field)));
+        rows.set(field, renderRelease(body, label, release, sourceURL, sourceBoard, previous.get(field)));
       }
       for (const [field, row] of previous) if (!rows.has(field)) row.remove();
       releaseRows.set(gate, rows);

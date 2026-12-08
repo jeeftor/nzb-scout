@@ -52,6 +52,7 @@ sabnzbd:
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
   visible_categories: []       # empty = show every live category in the Send drawer
+  abook_category_mappings: [] # optional list of board-slug=category mappings
   priority: -100
   timeout: 15s
 
@@ -134,3 +135,5 @@ history:
 `header_index_auto_import` is off by default. Enable it from **Settings → Direct search**, in YAML, or with `NZBSCOUT_HEADER_INDEX_AUTO_IMPORT=true`. The change takes effect after restart. [Automatic SQLite import](header-index-pilot.md#automatic-import)
 
 Set `sabnzbd.visible_categories` in **Settings → Downloads**, in YAML, or with the comma-separated `NZBSCOUT_SABNZBD_VISIBLE_CATEGORIES` environment variable. The setting applies after restart and only changes which explicit choices appear in the Send drawer. Choose **Edit connection in Connections** from Downloads to set the SABnzbd connection.
+
+Set `sabnzbd.abook_category_mappings` in Downloads, in YAML as a list of `board-slug=category` strings, or with the comma-separated `NZBSCOUT_SABNZBD_ABOOK_CATEGORY_MAPPINGS` environment variable. Each board slug can appear once. An empty list keeps the standard category defaults. The mapping applies after restart.

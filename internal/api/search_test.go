@@ -221,26 +221,40 @@ func TestStrictGroupSearchNeedsGroups(t *testing.T) {
 func TestSearchSourcePermalink(t *testing.T) {
 	handler, _ := setupSearchFixture(t, &fixtureIndex{}, http.NotFound)
 	const post = "https://abook.link/d/27/15"
-	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"fixture","sourceUrl":"`+post+`"}`)
+	const board = "kids-children-12"
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs", `{"header":"fixture","sourceUrl":"`+post+`","sourceBoard":"`+board+`"}`)
 	var job domain.Job
-	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &job) != nil || job.Query.SourceURL != post {
+	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &job) != nil ||
+		job.Query.SourceURL != post || job.Query.SourceBoard != board {
 		t.Fatalf("POST jobs = %d %s", created.Code, created.Body)
 	}
 
 	history := requestAPI(handler, http.MethodGet, "/api/v1/history", "")
 	var page domain.HistoryPage
 	if history.Code != http.StatusOK || json.Unmarshal(history.Body.Bytes(), &page) != nil ||
-		len(page.Items) != 1 || page.Items[0].Job.Query.SourceURL != post {
+		len(page.Items) != 1 || page.Items[0].Job.Query.SourceURL != post || page.Items[0].Job.Query.SourceBoard != board {
 		t.Fatalf("GET history = %d %s", history.Code, history.Body)
 	}
 
 	const discussion = "https://abook.link/d/27"
-	oneShot := requestAPI(handler, http.MethodGet, "/api/v1/search?header=fixture&source_url="+url.QueryEscape(discussion), "")
+	searchPath := "/api/v1/search?header=fixture&source_url=" + url.QueryEscape(discussion)
+	oneShot := requestAPI(handler, http.MethodGet, searchPath+"&source_board="+board, "")
 	var response struct {
 		Job domain.Job `json:"job"`
 	}
-	if oneShot.Code != http.StatusNotFound || json.Unmarshal(oneShot.Body.Bytes(), &response) != nil || response.Job.Query.SourceURL != discussion {
+	if oneShot.Code != http.StatusNotFound || json.Unmarshal(oneShot.Body.Bytes(), &response) != nil ||
+		response.Job.Query.SourceURL != discussion || response.Job.Query.SourceBoard != board {
 		t.Fatalf("GET search = %d %s", oneShot.Code, oneShot.Body)
+	}
+	for _, invalidPath := range []string{
+		searchPath + "&source_board=kids-children-12&source_board=other",
+		searchPath + "&source_board=kids%2F..",
+		"/api/v1/search?header=fixture&source_board=kids-children-12",
+	} {
+		rejected := requestAPI(handler, http.MethodGet, invalidPath, "")
+		if rejected.Code != http.StatusBadRequest || !strings.Contains(rejected.Body.String(), `"invalid_query"`) {
+			t.Errorf("GET invalid source board = %d %s", rejected.Code, rejected.Body)
+		}
 	}
 
 	for _, invalid := range []string{

@@ -66,4 +66,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M49 | **Local header archive schedules** (header-archive-pilot.md, config.md). Schedule nightly or weekly catch-up at a selected time and show the current time in that zone. | Verify existing schedules, local calendar and daylight saving behavior, and saved Settings controls. |
 
+| M50 | **abook.link board categories** (ui.md, api.md, sabnzbd.md). Carry the source forum to History and let operators prefill the Send drawer by exact board slug. | Verify assigned board selection, navigation between discussions, configured category prefill, explicit overrides, and unavailable categories. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

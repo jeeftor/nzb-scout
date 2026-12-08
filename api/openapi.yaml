@@ -47,6 +47,9 @@ paths:
         - name: source_url
           in: query
           schema: {$ref: '#/components/schemas/SourceURL'}
+        - name: source_board
+          in: query
+          schema: {$ref: '#/components/schemas/SourceBoard'}
         - name: limit_groups
           in: query
           description: Limit supported engines to explicit groups or configured defaults.
@@ -1004,6 +1007,11 @@ components:
       type: string
       pattern: '^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$'
       description: A canonical abook.link discussion or post URL. The server never fetches it.
+    SourceBoard:
+      type: string
+      maxLength: 128
+      pattern: '^[a-z0-9]+(-[a-z0-9]+)*$'
+      description: Originating abook.link forum board slug. Requires a source URL.
     QueryInput:
       type: object
       additionalProperties: false
@@ -1013,6 +1021,7 @@ components:
         title: {type: string}
         password: {type: string, description: Optional archive password.}
         sourceUrl: {$ref: '#/components/schemas/SourceURL'}
+        sourceBoard: {$ref: '#/components/schemas/SourceBoard'}
         groups: {type: array, items: {type: string}, description: Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch.}
         date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
@@ -1024,6 +1033,7 @@ components:
       required: [header, title, firstHit]
       properties:
         sourceUrl: {$ref: '#/components/schemas/SourceURL'}
+        sourceBoard: {$ref: '#/components/schemas/SourceBoard'}
         header: {type: string}
         title: {type: string}
         groups: {type: array, items: {type: string}}
@@ -1107,6 +1117,10 @@ components:
         sabVisibleCategories:
           type: array
           description: Category names allowed as explicit choices in the Send drawer. Empty means all live choices.
+          items: {type: string}
+        sabAbookCategoryMappings:
+          type: array
+          description: Active board-slug=category mappings used to preselect a Send drawer category.
           items: {type: string}
     EngineInfo:
       type: object

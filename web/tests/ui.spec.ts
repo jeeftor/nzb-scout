@@ -57,6 +57,7 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
             'sabnzbd.api_key': { set: true, source: 'env-file', editable: false, envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
             'sabnzbd.priority': { value: -100, source: 'file', editable: true },
             'sabnzbd.visible_categories': { value: [], source: 'default', editable: true },
+            'sabnzbd.abook_category_mappings': { value: [], source: 'default', editable: true },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
@@ -475,7 +476,42 @@ test('Send keeps an explicit wildcard default when the live category list is una
   await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['*']);
 });
 
+for (const scenario of [
+  { name: 'mapped', slug: 'kids-children-12', visible: ['audio', 'test'], expected: 'test' },
+  { name: 'explicit', slug: 'kids-children-12', visible: ['audio', 'test'], explicit: '&cat=audio', expected: 'audio' },
+  { name: 'hidden', slug: 'kids-children-12', visible: ['audio'], expected: '' },
+  { name: 'removed', slug: 'kids-children-12', visible: [], live: ['*', 'audio'], expected: '' },
+  { name: 'unmapped', slug: 'fiction-32', visible: [], expected: '' },
+]) {
+  test(`Send category for an abook.link board with a ${scenario.name} category`, async ({ page }) => {
+    const { sent } = await mockAPI(page, {
+      sabConfigured: true, checksAvailable: true, sabDefaultCategory: 'audio',
+      sabAbookCategoryMappings: ['kids-children-12=test'],
+      sabVisibleCategories: scenario.visible,
+    });
+    if (scenario.live) await page.route('**/api/v1/sab/categories', (route) => route.fulfill({ json: scenario.live }));
+    const address = new URLSearchParams({
+      header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: scenario.slug,
+    });
+    await page.goto(`/search?${address}${scenario.explicit ?? ''}`);
+    await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+    const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+    const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+    await expect(category).toBeEnabled();
+    await expect(category).toHaveValue(scenario.expected);
+    expect(sent).toEqual([]);
+    if (scenario.name === 'hidden' || scenario.name === 'removed') {
+      await expect(drawer.getByText(/mapped category is unavailable/)).toBeVisible();
+    }
+    if (scenario.name === 'mapped') {
+      await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+      await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['test']);
+    }
+  });
+}
+
 test('Downloads settings save only selected live SABnzbd categories', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 });
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'Providers', exact: true })).toBeVisible();
@@ -485,8 +521,16 @@ test('Downloads settings save only selected live SABnzbd categories', async ({ p
   await expect(choices.getByRole('checkbox')).toHaveCount(2);
   await expect(choices.getByRole('checkbox', { checked: true })).toHaveCount(0);
   await choices.getByRole('checkbox', { name: 'test' }).check();
+  const mapping = page.getByRole('group', { name: 'abook.link board mappings' });
+  await expect(mapping.getByLabel('SABnzbd category').locator('option')).toHaveText(['Choose a category', 'test']);
+  await mapping.getByLabel('Forum board slug').fill('kids-children-12');
+  await mapping.getByLabel('SABnzbd category').selectOption('test');
+  await mapping.getByRole('button', { name: 'Add mapping' }).click();
+  await expect(page.getByRole('button', { name: 'Remove mapping for kids-children-12' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
   await page.getByRole('button', { name: 'Save changes' }).click();
-  expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'] } }]);
+  expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'], abook_category_mappings: ['kids-children-12=test'] } }]);
   await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
   await expect(page.getByRole('region', { name: 'Connection setup', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Connections', exact: true })).toBeFocused();

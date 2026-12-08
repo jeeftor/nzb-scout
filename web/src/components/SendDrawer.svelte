@@ -9,12 +9,13 @@
   type Send = components['schemas']['SendRecord']
 
   let {
-    result, initialName, initialPassword, initialCategory, defaultCategory = '', visibleCategories = [], onClose, onSent, download,
+    result, initialName, initialPassword, initialCategory, mappedCategory = '', defaultCategory = '', visibleCategories = [], onClose, onSent, download,
   }: {
     result: Result
     initialName: string
     initialPassword: string
     initialCategory: string
+    mappedCategory?: string
     defaultCategory?: string
     visibleCategories?: string[]
     onClose: () => void
@@ -36,7 +37,8 @@
   let downloading = $state(false)
   const limited = $derived(visibleCategories.length > 0)
   const categoryChoices = $derived(limited ? categories.filter((item) => visibleCategories.includes(item)) : categories)
-  const checkingCategories = $derived(limited && categoryState === 'loading')
+  const forumChoice = $derived(initialCategory ? '' : mappedCategory)
+  const checkingCategories = $derived((limited || !!forumChoice) && categoryState === 'loading')
   const linkChoiceUnavailable = $derived(limited && !checkingCategories && initialCategory !== '' &&
     initialCategory !== '*' && !categoryChoices.includes(initialCategory))
   const bypassAppDefault = $derived(limited && defaultCategory !== '' && defaultCategory !== '*' && !categoryChoices.includes(defaultCategory))
@@ -57,6 +59,7 @@
       .then((items) => {
         categories = sabCategoryChoices(items)
         if (limited && categoryChoices.includes(initialCategory)) category = initialCategory
+        if (forumChoice && categoryChoices.includes(forumChoice)) category = forumChoice
         categoryState = 'ready'
       })
       .catch(() => { if (!controller.signal.aborted) categoryState = 'unavailable' })
@@ -162,6 +165,9 @@
       {/if}
       {#if linkChoiceUnavailable}
         <p class="muted" role="status">The category requested by this link is not available in the drawer. Choose a listed option or use the default shown above.</p>
+      {/if}
+      {#if forumChoice && categoryState === 'ready' && !categoryChoices.includes(forumChoice)}
+        <p class="muted" role="status">This forum’s mapped category is unavailable. Choose a listed option or use the default shown above.</p>
       {/if}
       <label class="inline-checkbox"><input type="checkbox" bind:checked={paused} /> Start paused</label>
     </div>

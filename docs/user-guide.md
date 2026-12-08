@@ -76,6 +76,8 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
 
+Under **abook.link board mappings**, enter a board slug and select its SABnzbd category. For example, use `kids-children-12` to choose the category you use for children’s audiobooks. Save and restart nzb-scout, then update the userscript. A new search from that forum preselects the category when it is available in the Send drawer. You can change the selection before sending.
+
 **Download NZB** saves the descriptor for manual import. **Include archive password in downloaded filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
 **Check availability** samples Usenet articles if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
@@ -126,7 +128,7 @@ Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to t
 ![The User Script tab shows the configured destination and installer](screenshots/user-script.webp)
 
 1. Install a userscript manager in the browser you use for abook.link. Open the **User Script** tab on the nzb-scout address you plan to use and choose **Install abook.link script**.
-2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked** or beside a specific search key when the block contains several books. The search will have an **Original post** link in **History** when launched with userscript 1.0.5 or later.
+2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked** or beside a specific search key when the block contains several books. The search will have an **Original post** link in **History** when launched with userscript 1.0.5 or later. Userscript 1.0.6 adds a separate forum link when it can read the assigned board.
 3. nzb-scout starts the search in a new tab using the post's search string, release metadata and archive password when available. Choose a result and send it separately.
 
 Open **How updates work** on the **User Script** tab for update details. The userscript manager checks the original installation URL. After deploying a newer nzb-scout image, use the manager's update check or reopen the installer from the same tab. If you move to a different server address, install the script from that address so its search and update links point to the right server.

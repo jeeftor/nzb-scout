@@ -20,6 +20,7 @@ sabnzbd:
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
   visible_categories: []       # empty = show every live category in the Send drawer
+  abook_category_mappings: [] # optional list of board-slug=category mappings
   priority: -100
   timeout: 15s
 
