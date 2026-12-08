@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.6.2';
+const fixtureVersion = '0.6.3';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -469,12 +469,16 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
     } });
     if (group === 'alt.binaries.empty') return route.fulfill({ json: { estimatedArticles: 0 } });
     if (group === 'alt.binaries.sparse') return route.fulfill({ json: { estimatedArticles: 3, firstArticle: '1', lastArticle: '301' } });
+    if (group === 'alt.binaries.partial') return route.fulfill({ json: { estimatedArticles: 12, sampleIncomplete: true } });
+    if (probes.filter((item) => item === group).length > 1) {
+      return route.fulfill({ status: 502, contentType: 'text/html', body: '<h1>Bad Gateway</h1>' });
+    }
     return route.fulfill({ status: 404, json: { error: { message: 'The provider does not carry this group.' } } });
   });
   await page.goto('/settings');
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   const entry = page.getByLabel('Search groups', { exact: true });
-  await entry.fill('alt.binaries.fixture, alt.binaries.empty, alt.binaries.sparse');
+  await entry.fill('alt.binaries.fixture, alt.binaries.empty, alt.binaries.sparse, alt.binaries.partial');
   await page.getByRole('button', { name: 'Add groups', exact: true }).click();
 
   const provider = page.getByLabel('NNTP provider', { exact: true });
@@ -491,9 +495,15 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
   await expect(page.getByText('No articles reported.', { exact: true })).toBeVisible();
   await check('alt.binaries.sparse').click();
   await expect(page.getByText('No dated headers were observed in the sample.', { exact: true })).toBeVisible();
+  await check('alt.binaries.partial').click();
+  const partial = page.getByRole('listitem').filter({ hasText: 'alt.binaries.partial' });
+  await expect(partial.getByText('12', { exact: true })).toBeVisible();
+  await expect(partial.getByText(/Date sampling was interrupted/)).toBeVisible();
   await check('alt.binaries.mp3.abooks').click();
   await expect(page.getByText('The provider does not carry this group.', { exact: true })).toBeVisible();
-  expect(probes).toEqual(['alt.binaries.fixture', 'alt.binaries.empty', 'alt.binaries.sparse', 'alt.binaries.mp3.abooks']);
+  await check('alt.binaries.mp3.abooks').click();
+  await expect(page.getByText(/HTTP 502 without details/)).toBeVisible();
+  expect(probes).toEqual(['alt.binaries.fixture', 'alt.binaries.empty', 'alt.binaries.sparse', 'alt.binaries.partial', 'alt.binaries.mp3.abooks', 'alt.binaries.mp3.abooks']);
   expect(changes).toEqual([]);
 
   await page.getByRole('button', { name: 'Move alt.binaries.fixture earlier', exact: true }).press('Enter');
@@ -505,7 +515,7 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
   await page.screenshot({ path: testInfo.outputPath('group-coverage.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: 'Save changes' }).click();
   expect(changes).toEqual([{ engines: [{
-    name: 'directsearch', provider: 'BACKUP', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse'],
+    name: 'directsearch', provider: 'BACKUP', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse', 'alt.binaries.partial'],
   }] }]);
 });
 

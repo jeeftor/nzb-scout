@@ -614,6 +614,7 @@ export interface components {
             oldestObservedAt?: string;
             /** Format: date-time */
             newestObservedAt?: string;
+            sampleIncomplete?: boolean;
         };
         SABServerInfo: {
             name: string;
@@ -1366,7 +1367,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Estimated article count, article positions, and observed edge dates. */
+            /** @description Estimated article count, article positions, and observed edge dates. An incomplete sample still includes the provider's count and bounds. */
             200: {
                 headers: {
                     [name: string]: unknown;

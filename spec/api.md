@@ -74,7 +74,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
 | GET | `/providers` | | `[{ name, host, connections }]` (secrets never included) |
 | POST | `/providers/{name}/test` | | `{ ok, latencyMs, error? }` |
-| POST | `/providers/{name}/groups/coverage` | `{ group }` | Provider-estimated article count, first and last article positions as decimal strings when available, and optional oldest and newest observed dates. |
+| POST | `/providers/{name}/groups/coverage` | `{ group }` | Provider-estimated article count, first and last article positions as decimal strings when available, optional oldest and newest observed dates, and `sampleIncomplete: true` if date sampling failed after GROUP succeeded. |
 | GET | `/openapi.json` | | the spec |
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
