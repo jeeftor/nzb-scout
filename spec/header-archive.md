@@ -15,7 +15,21 @@ Use two directories with distinct roles.
 
 Keep the live SQLite database and its WAL sidecars together on a local filesystem. SQLite WAL relies on host-local coordination. [SQLite WAL documentation](https://www.sqlite.org/wal.html)
 
-For a NAS, mount a dedicated dataset on the Docker host and bind it into the container, for example at `/header-archive`. Keep one writer per archive. Validate the expected archive identity before writing so a missing mount cannot redirect a backfill into an empty host directory. If the archive goes offline or either volume runs low on space, pause ingestion and surface the reason. Existing Usenet searches should remain available.
+For a NAS, mount a dedicated dataset on the Docker host and bind it into the container at `/headers`. Point the app's archive path at that mount. Keep one writer per archive. Validate the expected archive identity before writing so a missing mount cannot redirect a backfill into an empty host directory. If the archive goes offline or either volume runs low on space, pause ingestion and surface the reason. A readable local index can still serve covered searches. Other Usenet search engines remain available.
+
+## Direct search workflow
+
+1. Require an archive and a local index for archive-backed Direct search. In the pilot, enable this on one configured group alongside the existing dated Direct search. After fixture and live acceptance, migrate Direct search to the archive-backed workflow. Users with no archive can still use the indexers.
+2. Look up the header in the local index first. A supplied post date narrows the lookup and any subsequent scan. Without a date, search covered ranges and then offer **Scan recent headers** on a miss.
+3. At the start of a scan, fix its upper bound to the provider's latest article number for this group. Choose the newest uncovered range within that bound. Fill missing recent positions first and then move backward through uncovered older ranges. The **Scan limit** is a total number of positions for the run. Start with 10,000 and measure 5,000 and 100,000 as alternatives. Internal NNTP batch size is separate.
+4. Store all valid rows from every completed batch, including rows unrelated to the search. When a batch contains a hit, finish committing that batch and stop extending the broad scan. If a release crosses a batch boundary, gather its neighboring segments before offering an NZB. A matched subject is a candidate, and existing availability checks can verify its segments.
+5. When the limit is reached, report the range checked and offer **Continue older** using the same provider and group. On a later search, reuse the index and scan only uncovered positions. Treat gaps and failed intervals as missing coverage.
+
+## Archive-only jobs
+
+Offer **Archive headers** for a selected group and bounded range. Use **Newest first** for interactive searches, and offer **Oldest first** for a historical backfill so the oldest retained articles get copied first. An archive-only job runs to its selected limit without stopping at a subject match.
+
+Use the same coverage ledger for both workflows. Allow one ingest job per provider and group to reserve a range at a time. Once a historical range is covered, later runs can focus on the new tail and explicitly retry any gaps. The ledger records article ranges, so the jobs can resume from either direction. Start with manual jobs and measure the workload before adding scheduled refreshes.
 
 ## Ingestion and recovery
 
