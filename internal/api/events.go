@@ -102,3 +102,11 @@ func (h searchHandlers) history(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, page)
 }
+
+func (h searchHandlers) clearHistory(w http.ResponseWriter, r *http.Request) {
+	if err := h.service.ClearHistory(r.Context()); err != nil {
+		h.failure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

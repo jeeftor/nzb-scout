@@ -60,7 +60,8 @@ type Service struct {
 	sab        *sab.Client
 	cache      nzb.Cache
 	options    Options
-	changes    sync.Mutex // orders durable writes and their events
+	changes    sync.Mutex   // orders durable writes and their events
+	history    sync.RWMutex // protects saved jobs needed by synchronous requests
 	events     eventHub
 	health     engineHealthBook
 	mu         sync.Mutex
@@ -369,7 +370,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		check.cancel()
 	}
 	s.mu.Unlock()
-	s.events.close()
+	s.events.disconnectAll(true)
 	done := make(chan struct{})
 	go func() {
 		s.background.Wait()

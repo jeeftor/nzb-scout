@@ -38,6 +38,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	routes.HandleFunc("DELETE /api/v1/jobs/{id}", handlers.mutation(handlers.cancelJob))
 	routes.HandleFunc("GET /api/v1/results/{id}", handlers.getResult)
 	routes.HandleFunc("GET /api/v1/history", handlers.history)
+	routes.HandleFunc("DELETE /api/v1/history", handlers.mutation(handlers.clearHistory))
 	routes.HandleFunc("GET /api/v1/results/{id}/nzb", handlers.download)
 	routes.HandleFunc("GET /api/v1/results/{id}/check", handlers.latestCheck)
 	routes.HandleFunc("POST /api/v1/results/{id}/check", handlers.mutation(handlers.startCheck))
@@ -81,6 +82,8 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 	if send != nil {
 		send.User = h.user(r)
 	}
+	release := h.service.HoldHistory()
+	defer release()
 	start := h.service.Start
 	if check {
 		start = h.service.StartChecked
@@ -340,7 +343,7 @@ func (h searchHandlers) failure(w http.ResponseWriter, err error) {
 			status = http.StatusServiceUnavailable
 		case "body_too_large":
 			status = http.StatusRequestEntityTooLarge
-		case "archive_password_unavailable", "send_in_progress", "check_in_progress":
+		case "archive_password_unavailable", "send_in_progress", "check_in_progress", "history_busy":
 			status = http.StatusConflict
 		case "nzb_unavailable", sab.CodeRejected, sab.CodeUnreachable, sab.CodeSendUnknown:
 			status = http.StatusBadGateway

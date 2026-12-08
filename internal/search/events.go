@@ -99,10 +99,10 @@ func (h *eventHub) disconnect(jobID string) {
 	delete(h.jobs, jobID)
 }
 
-func (h *eventHub) close() {
+func (h *eventHub) disconnectAll(permanent bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.closed = true
+	h.closed = h.closed || permanent
 	for _, listeners := range h.jobs {
 		for stream := range listeners {
 			close(stream)

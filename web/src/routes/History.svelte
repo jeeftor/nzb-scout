@@ -24,6 +24,9 @@
   let failure = $state('')
   let retryCursor = $state('')
   let statuses = $state<Record<string, Download>>({})
+  let clearDialog: HTMLDialogElement
+  let clearing = $state(false)
+  let clearError = $state('')
   let filterTimer: ReturnType<typeof setTimeout> | undefined
   let pageRequest: AbortController | undefined
   let statusRequest: AbortController | undefined
@@ -80,6 +83,29 @@
     event.preventDefault()
     clearTimeout(filterTimer)
     void loadPage()
+  }
+
+  function openClearDialog() {
+    clearError = ''
+    clearDialog.showModal()
+  }
+
+  async function clearHistory(event: SubmitEvent) {
+    event.preventDefault()
+    if (clearing) return
+    clearing = true
+    clearError = ''
+    try {
+      await request<void>('/api/v1/history', { method: 'DELETE' })
+      clearDialog.close()
+      clearTimeout(filterTimer)
+      filter = ''
+      void loadPage()
+    } catch (error) {
+      clearError = error instanceof Error ? error.message : 'Could not clear search history.'
+    } finally {
+      clearing = false
+    }
   }
 
   async function pollStatuses() {
@@ -141,7 +167,10 @@
 <svelte:head><title>History · nzb-scout</title></svelte:head>
 
 <header class="history-heading">
-  <h1>History</h1>
+  <div class="history-heading-actions">
+    <h1>History</h1>
+    <button type="button" class="button-ghost" onclick={openClearDialog}>Clear history</button>
+  </div>
   <form class="history-filter" onsubmit={filterNow}>
     <label for="history-filter">Filter by header or title</label>
     <div class="filter-inputs">
@@ -150,6 +179,24 @@
     </div>
   </form>
 </header>
+
+<dialog
+  class="clear-history-dialog"
+  bind:this={clearDialog}
+  aria-labelledby="clear-history-heading"
+  aria-describedby="clear-history-description"
+  oncancel={(event) => { if (clearing) event.preventDefault() }}
+>
+  <h2 id="clear-history-heading">Clear history</h2>
+  <p id="clear-history-description">This permanently deletes all finished searches across all filters. Old job links will stop working. Downloads already queued in SABnzbd will stay there.</p>
+  <form onsubmit={clearHistory}>
+    {#if clearError}<p class="clear-history-error" role="alert">{clearError}</p>{/if}
+    <div class="clear-history-actions">
+      <button type="button" class="button-ghost" onclick={() => clearDialog.close()} disabled={clearing}>Cancel</button>
+      <button type="submit" class="clear-history-confirm" disabled={clearing}>{clearing ? 'Clearing…' : 'Clear history'}</button>
+    </div>
+  </form>
+</dialog>
 
 {#if failure}
   <div class="history-error" role="alert">
@@ -204,12 +251,25 @@
 
 <style>
   .history-heading { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 16px 24px; margin-block-end: 24px; }
+  .history-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
   .history-heading h1 { margin: 0; }
   .history-filter { display: grid; gap: 6px; inline-size: min(100%, 26rem); }
   .filter-inputs { display: flex; gap: 8px; }
   .filter-inputs input { flex: 1; min-inline-size: 0; background: var(--petrol-raised); }
   .history-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-block-end: 16px; }
   .history-error p { margin: 0; color: var(--signal-text); }
+  .clear-history-dialog {
+    inline-size: min(28rem, calc(100% - 2rem));
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--petrol-raised);
+    color: var(--bone);
+    box-shadow: 0 12px 32px var(--drawer-shadow);
+  }
+  .clear-history-dialog::backdrop { background: var(--overlay); }
+  .clear-history-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; }
+  .clear-history-error, .clear-history-confirm { color: var(--signal-text); }
   .history-surface { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
   .history-surface .empty-state { margin: 0; padding: 20px; }
   .history-table { width: 100%; }

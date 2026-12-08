@@ -156,6 +156,59 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
   }
 }
 
+test('clear history confirms permanent deletion across filters and can retry while work is active', async ({ page }) => {
+  await mockAPI(page);
+  let attempts = 0;
+  const historyFilters: (string | null)[] = [];
+  const busyMessage = 'Wait for active searches, sends, and checks to finish, then try again.';
+  await page.route(/\/api\/v1\/history(?:\?|$)/, async (route) => {
+    const request = route.request();
+    const query = new URL(request.url()).searchParams;
+    if (request.method() === 'DELETE') {
+      expect(query.toString()).toBe('');
+      attempts++;
+      if (attempts === 1) {
+        return route.fulfill({ status: 409, json: { error: { code: 'history_busy', message: busyMessage } } });
+      }
+      return route.fulfill({ status: 204 });
+    }
+    historyFilters.push(query.get('q'));
+    return route.fulfill({ json: { items: attempts > 1 || query.has('q') ? [] : [{ job, sends: [send] }] } });
+  });
+  await page.goto('/history');
+  await expect(page.getByRole('table', { name: 'Search history' })).toBeVisible();
+  const filter = page.getByRole('searchbox', { name: 'Filter by header or title' });
+  await filter.fill('nothing matches');
+  await filter.press('Enter');
+  await expect(page.getByText('No searches match this filter.')).toBeVisible();
+
+  const trigger = page.getByRole('button', { name: 'Clear history', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Clear history', exact: true });
+  await trigger.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText(/Old job links will stop working/)).toBeVisible();
+  await expect(dialog.getByText(/Downloads already queued in SABnzbd will stay there/)).toBeVisible();
+  const cancel = dialog.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeFocused();
+  await checkAccessibility(page);
+  await cancel.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(trigger).toBeFocused();
+  expect(attempts).toBe(0);
+
+  await trigger.press('Enter');
+  const confirm = dialog.getByRole('button', { name: 'Clear history', exact: true });
+  await confirm.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText(busyMessage);
+  await expect(filter).toHaveValue('nothing matches');
+  await confirm.press('Enter');
+  await expect(dialog).toBeHidden();
+  await expect(page.getByText('No searches yet. Searches you run show up here.')).toBeVisible();
+  await expect(filter).toHaveValue('');
+  expect(historyFilters.at(-1)).toBeNull();
+  expect(attempts).toBe(2);
+});
+
 test('keyboard search queues a paused result and restores focus after closing the drawer', async ({ page }) => {
   const { sent, searches } = await mockAPI(page);
   await page.goto('/search');

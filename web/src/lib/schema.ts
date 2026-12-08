@@ -91,7 +91,11 @@ export interface paths {
         get: operations["listHistory"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Permanently delete finished search jobs
+         * @description Clears all finished jobs and their saved details across filters. Downloads already sent to SABnzbd remain in SABnzbd.
+         */
+        delete: operations["clearHistory"];
         options?: never;
         head?: never;
         patch?: never;
@@ -949,6 +953,27 @@ export interface operations {
                 };
             };
             400: components["responses"]["InvalidRequest"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    clearHistory: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Finished jobs were cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["Conflict"];
             default: components["responses"]["UnexpectedError"];
         };
     };

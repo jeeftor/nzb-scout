@@ -90,13 +90,13 @@ func (s *Service) startCheck(ctx context.Context, id string, full bool, provider
 	if err != nil {
 		return "", nil, err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	result, query, err := s.resultAndQuery(ctx, id)
 	if err != nil {
 		return "", nil, err
 	}
 
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	if current := s.checks[id]; current != nil {
 		if current.full == full && sameProviders(current.targets, targets) {
 			return current.id, current.done, nil

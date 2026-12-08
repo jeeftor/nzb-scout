@@ -61,6 +61,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/sab/categories` | | `string[]` |
 | GET | `/sab/status/{nzoId}` | | `{ status, percent, eta, sizeLeft }` |
 | GET | `/history` | `limit, cursor, q` | `{ items: [{ job, sends }], nextCursor }` |
+| DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |
 | GET | `/config` | | Redacted effective settings, sources, editability and any saved changes awaiting restart |
 | PATCH | `/config` | [Partial config](config.md#settings-api) | Updated settings and restart status. `409` for a locked field or read-only config. `400` for an invalid edit. |
 | GET, PATCH | `/setup` | `X-NZB-Scout-Setup-Key` and optional partial config on PATCH | Active settings, sources, locks and pending changes. PATCH supports connection destinations and write-only credentials. |
@@ -78,6 +79,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Completeness:** `POST` defaults to the configured providers, with optional `providers` and `full` overrides. `GET` returns `404` until a check has been requested and then reports `id`, `resultId`, `full`, `status`, and `providers`. Each provider row reports `provider`, `checked`, `present`, `total`, `done`, and either `percent` on successful completion or an `error` on failure. A repeated request while a check is running returns the active check ID if its options match, or `409` otherwise.
 - **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. M4 adds events and history. M5 adds the UI and Settings API. Provider connection tests and completeness checks start in M6.
 - **History:** return newest jobs first, including their confirmed sends. Match `q` against header or title, with a default limit of 50 and a maximum of 200. Pass the returned `nextCursor` unchanged to fetch the next page.
+- Clearing history applies across all filters. It removes finished jobs and their saved results, checks and send records. Removed job links return `404`. The app cleans up cached NZBs with no remaining references. SABnzbd downloads stay in SABnzbd.
 - **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.
 
 ## Health endpoints
