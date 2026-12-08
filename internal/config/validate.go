@@ -54,6 +54,11 @@ func (cfg *Config) validate() error {
 	check(cfg.Server.BaseURL == "" || isHTTPURL(cfg.Server.BaseURL), "server.base_url must be an HTTP or HTTPS URL")
 	check(strings.TrimSpace(cfg.DataDir) != "", "data_dir must not be empty")
 	check(cfg.HeaderArchiveDir == "" || filepath.IsAbs(cfg.HeaderArchiveDir), "header_archive_dir must be an absolute path")
+	switch cfg.HeaderArchiveSchedule {
+	case "off", "30m", "nightly":
+	default:
+		check(false, "header_archive_schedule must be off, 30m or nightly")
+	}
 	switch cfg.Log.Level {
 	case "debug", "info", "warn", "error":
 	default:

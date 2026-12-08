@@ -111,6 +111,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
 		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 	}
+	startArchiveSchedule(cfg, archive, providers, logger)
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(),
@@ -139,6 +140,28 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		serverErr = errors.Join(serverErr, fmt.Errorf("shut down HTTP server: %w", errors.Join(err, server.Close())))
 	}
 	return errors.Join(serverErr, <-jobShutdown)
+}
+
+func startArchiveSchedule(cfg *config.Config, archive *headerarchive.Pilot, providers map[string]*nntp.Provider, logger *slog.Logger) {
+	if cfg.HeaderArchiveSchedule == "off" {
+		return
+	}
+	if archive == nil {
+		logger.Warn("Scheduled header archiving needs an archive directory")
+		return
+	}
+	for _, engine := range cfg.Engines {
+		if engine.Name != "directsearch" || len(engine.Groups) == 0 {
+			continue
+		}
+		for name, provider := range providers {
+			if provider != nil && strings.EqualFold(name, engine.Provider) {
+				go archive.RunSchedule(cfg.HeaderArchiveSchedule, name, engine.Groups, provider)
+				return
+			}
+		}
+	}
+	logger.Warn("Scheduled header archiving needs a Direct search provider and saved groups")
 }
 
 func newServeLogger(stdout io.Writer, format string, level slog.Level) *slog.Logger {
