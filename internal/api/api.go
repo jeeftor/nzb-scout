@@ -57,7 +57,7 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 	}
 
 	mux := http.NewServeMux()
-	if frontend, err := web.Frontend(); err != nil {
+	if frontend, err := web.Frontend(opts.BaseURL); err != nil {
 		logger.Error("load embedded web UI", "error", err)
 	} else if frontend != nil {
 		mux.Handle("/", frontend)

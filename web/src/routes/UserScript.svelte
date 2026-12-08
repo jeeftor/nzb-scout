@@ -1,5 +1,7 @@
 <script lang="ts">
   const title = 'User Script';
+  const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
+    || window.location.origin;
 </script>
 
 <svelte:head>
@@ -10,9 +12,14 @@
 
 <section aria-labelledby="abook-heading">
   <h2 id="abook-heading">abook.link</h2>
-  <p>The planned browser script will read the search string after you thank a post. It can also read the NZB password, title, and author if the post includes them.</p>
-  <p>For now, thank the post, then copy its search string into the Header field in nzb-scout. You can also enter the NZB password and title.</p>
-  <a class="button-ghost" href="/search">Open Search</a>
+  <p>Install a userscript manager such as Violentmonkey or Tampermonkey, then install the script for this nzb-scout server.</p>
+  <dl>
+    <dt>Search destination</dt>
+    <dd><code>{destination}</code></dd>
+  </dl>
+  <a class="button-action" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
+  <p>On abook.link, click <strong>Say thanks</strong> on a release, then click <strong>Search in nzb-scout</strong>. Review the prefilled details before starting the search.</p>
+  <a href="/search">Open Search</a>
 </section>
 
 <style>
@@ -30,4 +37,8 @@
     margin-block: .75rem;
     color: var(--lichen);
   }
+
+  dl { margin-block: .75rem; }
+  dt { font-weight: 600; }
+  dd { margin-inline-start: 0; overflow-wrap: anywhere; }
 </style>

@@ -1,0 +1,117 @@
+import { readFile } from 'node:fs/promises';
+import { expect, test } from '@playwright/test';
+import type { Page } from '@playwright/test';
+
+const forum = 'https://abook.link';
+const searchLink = 'Search in nzb-scout';
+const fixtureOrigin = 'https://scout.example.test';
+
+async function loadForum(page: Page, path: string, body: string) {
+  await page.route(`${forum}/**`, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><html lang="en"><head><title>Sample discussion - abook.link</title></head><body>${body}</body></html>`,
+  }));
+  await page.goto(`${forum}${path}`);
+}
+
+async function installFixture(page: Page, origin: string) {
+  const template = await readFile(new URL('../abook.user.js', import.meta.url), 'utf8');
+  await page.addScriptTag({ content: template.replace('"__NZB_SCOUT_ORIGIN__"', JSON.stringify(origin)) });
+}
+
+test('userscript waits for manual thanks and opens prefilled Search', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
+  const origin = new URL(baseURL).origin;
+  const searches: string[] = [];
+  await context.route(`${origin}/version`, (route) => route.fulfill({
+    json: { version: '0.5.0-fixture', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
+  }));
+  await context.route(`${origin}/api/v1/**`, async (route) => {
+    const request = route.request();
+    if (request.method() === 'POST') searches.push(request.url());
+    await route.fulfill({ json: [] });
+  });
+  await loadForum(page, '/d/101-sample', `
+    <h1 class="DiscussionHero-title">The Example Book</h1>
+    <dl class="abook-rail-specs"><dt>Author</dt><dd>Sample Author</dd></dl>
+    <article class="Post-body">
+      <div id="release" class="abook-gate abook-gate-locked"><button type="button">Say thanks</button></div>
+    </article>
+  `);
+  await page.evaluate(() => {
+    const release = document.querySelector('#release')!;
+    release.querySelector('button')!.addEventListener('click', () => {
+      release.classList.replace('abook-gate-locked', 'abook-gate-open');
+      release.innerHTML = `<div class="abook-gate-body">
+        <p><span> Search: </span></p><pre><code>EXAMPLE + &amp; release</code></pre>
+        <button type="button">Copy string</button>
+        <p>Password:</p><pre><code>sample +#&amp;?</code></pre>
+      </div>`;
+    });
+  });
+  await installFixture(page, origin);
+
+  const link = page.getByRole('link', { name: searchLink, exact: true });
+  await expect(link).toHaveCount(0);
+  await page.getByRole('button', { name: 'Say thanks' }).click();
+  await expect(link).toHaveCount(1);
+
+  const popup = page.waitForEvent('popup');
+  await link.click();
+  const scout = await popup;
+  await expect(scout.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE + & release');
+  await expect(scout.getByLabel('Title', { exact: true })).toHaveValue('Sample Author - The Example Book');
+  await expect(scout.getByLabel('Password', { exact: true })).toHaveValue('sample +#&?');
+  const destination = new URL(scout.url());
+  expect(destination.origin).toBe(origin);
+  expect(destination.pathname).toBe('/search');
+  expect(destination.searchParams.get('auto')).toBe('0');
+  expect(destination.searchParams.has('send')).toBe(false);
+  expect(searches).toEqual([]);
+});
+
+test('userscript handles discussion navigation and optional passwords', async ({ page }) => {
+  await loadForum(page, '/all', `
+    <div class="abook-gate abook-gate-open"><div class="abook-gate-body">
+      <p>Search:</p><pre><code>LISTING EXAMPLE</code></pre>
+    </div></div>
+  `);
+  await installFixture(page, fixtureOrigin);
+  const links = page.getByRole('link', { name: searchLink, exact: true });
+  await expect(links).toHaveCount(0);
+
+  await page.evaluate(() => {
+    history.pushState({}, '', '/d/102-next-example');
+    document.title = 'Another Example - abook.link';
+    document.body.innerHTML = `
+      <article class="Post-body">
+        <div class="abook-gate abook-gate-open"><div class="abook-gate-body">
+          <p>CoDe :</p><pre><code>CODE WITHOUT PASSWORD</code></pre>
+        </div></div>
+        <div class="abook-gate abook-gate-open"><div class="abook-gate-body">
+          <p>Search:</p><pre><code>CODE WITH PASSWORD</code></pre><p>Password: old.example</p>
+        </div></div>
+        <div class="abook-gate abook-gate-locked"><div class="abook-gate-body">
+          <p>Search:</p><pre><code>LOCKED FIXTURE</code></pre>
+        </div></div>
+      </article>
+    `;
+  });
+  await expect(links).toHaveCount(2);
+  const [first, second] = await links.evaluateAll((elements) =>
+    elements.map((element) => new URL((element as HTMLAnchorElement).href).search));
+  const withoutPassword = new URLSearchParams(first);
+  const withPassword = new URLSearchParams(second);
+  expect(withoutPassword.get('header')).toBe('CODE WITHOUT PASSWORD');
+  expect(withoutPassword.get('title')).toBe('Another Example');
+  expect(withoutPassword.has('password')).toBe(false);
+  expect(withPassword.get('header')).toBe('CODE WITH PASSWORD');
+  expect(withPassword.get('password')).toBe('old.example');
+
+  await page.evaluate(() => {
+    document.querySelector('.abook-gate-open')!.classList.replace('abook-gate-open', 'abook-gate-locked');
+  });
+  await expect(links).toHaveCount(1);
+  const remaining = await links.evaluate((link) => new URL((link as HTMLAnchorElement).href).searchParams.get('header'));
+  expect(remaining).toBe('CODE WITH PASSWORD');
+});

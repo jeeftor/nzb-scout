@@ -126,6 +126,8 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           if (screen === 'User Script') {
             await page.reload();
             await expect(page.getByRole('heading', { name: 'abook.link', exact: true })).toBeVisible();
+            await expect(page.getByRole('link', { name: 'Install abook.link script' })).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+            await expect(page.locator('dd')).toHaveText(new URL(page.url()).origin);
             await page.getByRole('link', { name: 'Open Search', exact: true }).press('Enter');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
           }

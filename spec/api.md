@@ -3,6 +3,8 @@
 ## Query-string entry points
 These are first-class features: links built by hand, by bookmarklets or by scripts must keep working across versions.
 
+Install the abook.link userscript at `GET /user-script/nzb-scout.user.js` from a build with the web UI. The app serves JavaScript with the configured public origin (`server.base_url`) or the request origin. The generated links use `/search?header=…&auto=0` with an optional title and NZB password.
+
 | URL | Behaviour |
 |---|---|
 | `GET /search?header=…&title=…&password=…[&group=…&group=…&date=…&engines=a,b&auto=1&send=0&cat=…]` | Serves the UI with the form filled in. `auto` defaults to `1` when `header` is present, which starts a job straight away. `send=1` sends the first hit to SABnzbd automatically once the job finishes, and the UI shows that it did. Short aliases `h`, `t`, `p`, `g`, `d` are accepted. |
