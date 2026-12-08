@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.7
+
+- History shows a distinct badge for every search engine that found results and a red badge for failed searches.
+
 ## 0.9.6
 
 - Schedule new header downloads every 30 minutes or nightly at midnight UTC. Scheduled runs start from your saved batches and reuse completed work after a restart.

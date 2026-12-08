@@ -98,7 +98,7 @@ Select the **ⓘ** beside a setting to see what it controls and how to enter its
 
 On the Search page, open **Direct search options** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. The empty **Search groups** input shows the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
-Open **History** to filter past searches by title or header, see the outcome and SABnzbd status, or repeat a search. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
+Open **History** to filter past searches by title or header, see which engines found results and check SABnzbd status, or repeat a search. A red **Failed** badge indicates that the search failed. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
 
 ### Keep the archive current
 

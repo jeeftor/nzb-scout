@@ -294,6 +294,7 @@ func testProvider(t *testing.T, calls ...[]exchange) *nntp.Provider {
 					{"AUTHINFO PASS fixture", "281 authenticated\r\n"},
 				}, commands...)
 				for _, step := range authenticated {
+					_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 					command, err := reader.ReadString('\n')
 					if err != nil || strings.TrimSpace(command) != step.command {
 						t.Errorf("command = %q (%v), want %q", command, err, step.command)
@@ -302,6 +303,7 @@ func testProvider(t *testing.T, calls ...[]exchange) *nntp.Provider {
 					_, _ = io.WriteString(conn, step.response)
 				}
 				// Read through EOF so an unexpected repeated command fails the test.
+				_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
 				if unexpected, err := reader.ReadString('\n'); !errors.Is(err, io.EOF) {
 					t.Errorf("expected session shutdown, got %q (%v)", unexpected, err)
 				}
