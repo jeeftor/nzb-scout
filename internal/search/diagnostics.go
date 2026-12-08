@@ -45,6 +45,10 @@ func (s *Service) logEngineOutcome(engine, operation, jobID, resultID string, du
 	}
 	if failure == nil {
 		attrs = append(attrs, slog.String("outcome", "ok"), slog.Int("count", count))
+		if operation == "diagnostic" {
+			s.options.Logger.LogAttrs(context.Background(), slog.LevelInfo, "Search engine test passed", attrs...)
+			return
+		}
 		s.options.Logger.LogAttrs(context.Background(), slog.LevelDebug, "Search engine completed", attrs...)
 		return
 	}

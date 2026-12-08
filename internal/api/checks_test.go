@@ -2,6 +2,7 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -46,7 +47,8 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer database.Close()
-	logger := slog.New(slog.DiscardHandler)
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
 	index := &fixtureIndex{results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
 	service := search.New(database, []search.Registration{{Engine: index, Timeout: time.Second}}, nil, search.Options{
 		DataDir: dir, Limit: 2, Logger: logger, CheckProviders: providers,
@@ -71,6 +73,12 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("provider test returned %d: %s (%v)", probe.Code, probe.Body, err)
 	}
 	checkContract(t, http.MethodPost, providerPath, probe)
+	missingGroupProbe := requestAPI(handler, http.MethodPost, providerPath, `{"group":"alt.binaries.missing"}`)
+	var missingProbeResult search.EngineTest
+	if err := json.Unmarshal(missingGroupProbe.Body.Bytes(), &missingProbeResult); err != nil ||
+		missingGroupProbe.Code != http.StatusOK || !missingProbeResult.OK || missingProbeResult.OverviewError == "" {
+		t.Fatalf("missing-group provider test returned %d: %s (%v)", missingGroupProbe.Code, missingGroupProbe.Body, err)
+	}
 
 	coveragePath := "/api/v1/providers/fixture/groups/coverage"
 	coverage := requestAPI(handler, http.MethodPost, coveragePath, `{"group":"alt.binaries.fixture"}`)
@@ -88,6 +96,32 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 		t.Fatalf("partial coverage returned %d: %s (%v)", partial.Code, partial.Body, err)
 	}
 	checkContract(t, http.MethodPost, coveragePath, partial)
+	logged := make(map[string]map[string]any)
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatal(err)
+		}
+		logged[fmt.Sprint(entry["msg"])] = entry
+	}
+	for _, check := range []struct {
+		message, level, field string
+		value                 any
+	}{
+		{"NNTP provider test passed", "INFO", "overview", "over"},
+		{"NNTP provider test failed", "WARN", "stage", "overview"},
+		{"NNTP group coverage check passed", "INFO", "estimatedArticles", float64(1)},
+		{"NNTP group coverage check failed", "WARN", "estimatedArticles", float64(2)},
+	} {
+		entry := logged[check.message]
+		if entry["level"] != check.level || entry[check.field] != check.value ||
+			entry["provider"] != "fixture" || entry["durationMs"] == nil {
+			t.Fatalf("unexpected diagnostic log for %q: %v", check.message, entry)
+		}
+	}
+	if bytes.Contains(logs.Bytes(), []byte(provider.Username)) || bytes.Contains(logs.Bytes(), []byte(provider.Password)) {
+		t.Fatal("diagnostic logs contain provider credentials")
+	}
 	for _, test := range []struct {
 		input string
 		code  int
