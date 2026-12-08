@@ -53,7 +53,7 @@
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
-  const directPrimary = ['groups', 'provider', 'hours_back', 'hours_forward', 'enabled']
+  const directPrimary = ['groups', 'provider', 'enabled']
   const directLabels: Record<string, string | undefined> = {
     groups: 'Search groups',
     provider: 'NNTP provider',
@@ -71,7 +71,7 @@
     'engines.enabled': 'Make this engine available for new searches.',
     'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
     [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
-    'engines.directsearch.provider': 'Name of the NNTP provider to scan. Use a provider listed under Connections.',
+    'engines.directsearch.provider': 'Choose an NNTP provider from Connections. The hostname identifies which server the name refers to.',
     'engines.directsearch.hours_back': 'How many hours to scan before the post date or time you enter.',
     'engines.directsearch.hours_forward': 'How many hours to scan after the post time. With a date alone, count forward from the end of that day.',
     'engines.directsearch.step': 'Maximum number of article headers requested in one scan batch.',
@@ -94,6 +94,7 @@
     'server.setup_key': 'Key that authorizes changing connections through Settings.',
     'server.trusted_user_headers': 'Reverse proxy headers checked to identify who started a search.',
     'data_dir': 'Location of the search history database and NZB cache.',
+    'header_archive_dir': 'Directory for compressed header batches. Set it in your deployment and restart nzb-scout to enable archive writes.',
   }
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
@@ -122,7 +123,7 @@
     for (const [path, field] of Object.entries(view?.fields ?? {})) {
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
-      let group = name
+      let group = name === 'header_archive_dir' ? 'data_dir' : name
       if (name === 'engines' && item === 'directsearch') {
         group = directPrimary.includes(key) ? 'directsearch' : 'direct-tuning'
       }
@@ -220,6 +221,8 @@
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
     if (path === 'sabnzbd.url') return 'URL'
+    if (path === 'data_dir') return 'Data directory'
+    if (path === 'header_archive_dir') return 'Header archive directory'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
@@ -405,6 +408,18 @@
       {:else if field.editable}
         {#if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
+        {:else if path === directProviderPath}
+          <select id={fieldId} value={directProvider?.name ?? String(value ?? '')}
+            disabled={!providers?.length}
+            aria-describedby={`${fieldId}-source`}
+            onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#if !directProvider}
+              <option value={String(value ?? '')} disabled>{String(value || 'Choose a provider')}</option>
+            {/if}
+            {#each providers ?? [] as option (option.name)}
+              <option value={option.name}>{option.name}{option.host ? ' · ' + option.host : ''}{option.disabledReason ? ' (unavailable)' : ''}</option>
+            {/each}
+          </select>
         {:else if path === 'sabnzbd.priority'}
           <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
             {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
@@ -421,7 +436,7 @@
           <input id={fieldId} type="text" value={String(value ?? '')} aria-describedby={`${fieldId}-source`} oninput={(event) => edit(path, field, event.currentTarget.value)} />
         {/if}
       {:else}
-        <span class="mono field-readonly">{formatValue(field.value)}</span>
+        <span class="mono field-readonly">{path === 'header_archive_dir' && !field.value ? 'Not configured' : formatValue(field.value)}</span>
       {/if}
       {#if field.set === undefined && Object.hasOwn(field, 'pending')}
         <p class="field-note">Active {formatValue(field.value)}. After restart {formatValue(field.pending)}.</p>

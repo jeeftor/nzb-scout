@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.1/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.2/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.1
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.2
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.1/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.2/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -80,7 +80,7 @@ When the search finds no matches and Direct search needs a date, choose **Prepar
 
 **Check availability** samples Usenet articles if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
 
-Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. You can paste multiple group names separated by commas and reorder them before saving. Open **Advanced tuning** for limits such as the timeout and connections. Save the changes and restart nzb-scout.
+Use **Settings → Direct search** to set your default **Search groups** and choose an NNTP provider. You can paste multiple group names separated by commas and reorder them before saving. Open **Advanced tuning** for the live scan date window, timeout, and connection limits. Save the changes and restart nzb-scout.
 
 Choose **Check coverage** on a group to see the selected NNTP provider's article estimate and dates sampled at the edges of its article range. You can check a group before saving it. The oldest date is an observation from a small sample. An article header at that date does not establish that all parts of a post remain available.
 
@@ -92,11 +92,11 @@ At the default log level, `docker compose logs --since 10m nzb-scout` shows the 
 
 Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
 
-For the archive pilot, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a bounded run. You can cancel after any completed batch. Repeating a run reuses saved article ranges for that provider and group. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. The files can be used to build a search index in a future version. [Pilot setup and storage layout](../spec/header-archive-pilot.md)
+For the archive pilot, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Open **Header archive** beneath a saved group and choose a bounded run. You can cancel after any completed batch. Repeating a run reuses saved article ranges for that provider and group. The run shows elapsed time, and the storage totals refresh when it stops. Use **Load saved dates** to see which months contain archived headers. The files can be used to build a search index in a future version. [Pilot setup and storage layout](../spec/header-archive-pilot.md)
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
-On the Search page, open **Direct search groups and post date** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
+On the Search page, open **Direct search options** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. The empty **Search groups** input shows the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
 Open **History** to filter past searches by title or header, see the outcome and SABnzbd status, or repeat a search. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
 

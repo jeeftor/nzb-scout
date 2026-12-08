@@ -10,7 +10,7 @@ type CheckReport = components['schemas']['CheckReport'];
 const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
 const resultId = '01ARZ3NDEKTSV4RRFFQ69G5FAW';
 const createdAt = '2026-11-18T18:20:00Z';
-const fixtureVersion = '0.9.1';
+const fixtureVersion = '0.9.2';
 const job: Job = {
   id: jobId,
   status: 'done',
@@ -60,6 +60,8 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
             'engines.directsearch.hours_back': { value: 12, source: 'default', editable: true },
+            'engines.directsearch.hours_forward': { value: 12, source: 'default', editable: true },
+            header_archive_dir: { value: '/header-archive', source: 'env', editable: false, envVar: 'NZBSCOUT_HEADER_ARCHIVE_DIR' },
             'engines.directsearch.provider': { value: 'primary', source: 'file', editable: true },
             'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             'engines.directsearch.step': { value: 20000, source: 'default', editable: true },
@@ -432,11 +434,18 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(tuning).toBeVisible();
   await expect(batchSize).toBeHidden();
   const windowInfo = page.getByRole('button', { name: 'About Hours before post date', exact: true });
+  const before = page.getByLabel('Hours before post date', { exact: true });
+  const after = page.getByLabel('Hours after post date', { exact: true });
+  await expect(before).toBeHidden();
+  await expect(after).toBeHidden();
   const groupInfo = page.getByRole('button', { name: 'About Search groups', exact: true });
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'false');
   await groupInfo.press('Enter');
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('Default newsgroups for Direct search. You can override them on the Search page.')).toBeVisible();
+  await tuning.click();
+  await expect(before).toHaveValue('12');
+  await expect(after).toHaveValue('12');
   await windowInfo.click();
   await expect(groupInfo).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByText('How many hours to scan before the post date or time you enter.')).toBeVisible();
@@ -444,6 +453,7 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await page.screenshot({ path: testInfo.outputPath('direct-search-settings.png'), fullPage: true, animations: 'disabled' });
   await windowInfo.press('Space');
   await expect(windowInfo).toHaveAttribute('aria-expanded', 'false');
+  await tuning.click();
   await finder.fill('direct search step');
   await expect(batchSize).toHaveValue('20000');
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
@@ -464,6 +474,11 @@ test('Settings shows default groups under Direct search and preserves edits acro
   await expect(groups).toHaveCount(0);
   await expect(page.getByLabel('BinSearch enabled', { exact: true })).toBeVisible();
   await expect(page.getByLabel('BinSearch connections', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await page.getByText('Storage', { exact: true }).press('Enter');
+  await expect(page.getByText('Header archive directory', { exact: true })).toBeVisible();
+  await expect(page.getByText('/header-archive', { exact: true })).toBeVisible();
+  await expect(page.getByText('NZBSCOUT_HEADER_ARCHIVE_DIR', { exact: true })).toHaveClass(/\benv-var\b/);
   await page.getByRole('button', { name: 'Direct search', exact: true }).click();
   await expect(groups.getByText('alt.binaries.fixture', { exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Save changes' }).click();
@@ -515,10 +530,11 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
 
   const provider = page.getByLabel('NNTP provider', { exact: true });
   const check = (group: string) => page.getByRole('button', { name: `Check coverage for ${group}`, exact: true });
-  await provider.fill('disabled');
+  await expect(provider.locator('option[value="Backup"]')).toHaveText('Backup · backup.example.net');
+  await provider.selectOption('disabled');
   await expect(check('alt.binaries.fixture')).toBeDisabled();
   await expect(page.getByRole('region', { name: 'Direct search', exact: true }).getByText('Missing NNTP credentials', { exact: true })).toBeVisible();
-  await provider.fill('BACKUP');
+  await provider.selectOption('Backup');
   await check('alt.binaries.fixture').click();
   await expect(page.getByText('12,345', { exact: true })).toBeVisible();
   await expect(page.getByText('2015-06-10', { exact: true })).toBeVisible();
@@ -553,7 +569,7 @@ test('Settings edits and probes unsaved groups on the selected provider', async 
   await page.screenshot({ path: testInfo.outputPath('group-coverage.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: 'Save changes' }).click();
   expect(changes).toEqual([{ engines: [{
-    name: 'directsearch', provider: 'BACKUP', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse', 'alt.binaries.partial'],
+    name: 'directsearch', provider: 'Backup', groups: ['alt.binaries.fixture', 'alt.binaries.mp3.abooks', 'alt.binaries.sparse', 'alt.binaries.partial'],
   }] }]);
 });
 
@@ -657,16 +673,18 @@ test('Search shows the active Direct search groups and accepts per-search overri
   ] }));
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/search');
-  await page.getByText('Direct search groups and post date', { exact: true }).click();
+  await page.getByText('Direct search options', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Stop at first hit' })).toBeHidden();
-  await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
-  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/limit the header scan/);
+  const groupField = page.getByLabel('Search groups', { exact: true });
+  await expect(groupField).toHaveAttribute('placeholder', 'alt.binaries.mp3.abooks');
+  await expect(groupField).toHaveValue('');
+  await expect(page.getByLabel('Post date', { exact: true })).toHaveAccessibleDescription(/live header scan/);
   await page.screenshot({ path: testInfo.outputPath('direct-search-options.png'), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
   await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
-  await page.getByLabel('Search groups', { exact: true }).fill('alt.binaries.fixture');
+  await groupField.fill('alt.binaries.fixture');
   await page.getByText('Search engine options', { exact: true }).click();
   await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
   await expect(page.getByRole('checkbox', { name: 'Direct search', exact: true })).toBeChecked();

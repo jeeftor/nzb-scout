@@ -88,7 +88,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 │ │ ▌b7Kq2LmZx9Pw4T                                     (mono, --t-hero) │ │
 │ │──────────────────────────────────────────────────────────────────────│ │
 │ │ Title [                    ]  Password [          ◉]                  │ │
-│ │ Direct search groups and post date                                  │ │
+│ │ Direct search options                                               │ │
 │ │ Search engine options                                                │ │
 │ │                                                   [ Search ]         │ │
 │ └──────────────────────────────────────────────────────────────────────┘ │
@@ -159,7 +159,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 ## Components
 | Component | Notes and states |
 |---|---|
-| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Direct search groups and post date** holds the group chip input (Enter or comma adds) and post date. **Search engine options** holds engine checkboxes and **Stop at first hit**. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
+| **HeaderSlip** (QueryForm) | Expanded while idle, and collapses to one line once a job runs. Clicking **Edit** expands it again. Header field: mono `--t-hero`, autofocus, `spellcheck=false`, `autocapitalize=off`. The optional NZB archive password is visible in its input. **Direct search options** holds the group chip input (Enter or comma adds) and post date. **Search engine options** holds engine checkboxes and **Stop at first hit**. ⌘/Ctrl+Enter submits. The URL updates with `replaceState` while typing. |
 | **NzblnkPaste** | Listens for a paste anywhere. If the text starts with `nzblnk://`, it fills the form, runs the search, and shows the toast "Filled from nzblnk link". |
 | **Sweep / Lane** | As above. |
 | **ResultsTable** | Sticky header, sortable columns (Newest, Size, Files, Completeness). Subject in mono, with the header substring highlighted by an underline in `--sodium`, not a background. Rows expand inline to show poster, groups, source engines, per-provider check bars and actions. Keyboard: `j` / `k` move, `Enter` opens send, `c` checks, `d` downloads. |
@@ -190,9 +190,9 @@ Show **Download NZB** on each result. When SABnzbd is configured, **Send to SABn
 
 Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, indexer settings, common search defaults and completeness. **Direct search** covers the default groups, provider and scan settings. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
 
-Under **Settings → Direct search**, show **Search groups** first. In the search form, show the active defaults beside the per-search **Search groups** input and explain that the post date narrows the Direct search scan.
+Under **Settings → Direct search**, show **Search groups** first. In the search form, show the saved defaults in the empty **Search groups** input and explain that the optional post date is for a live NNTP scan.
 
-Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, provider, enable control and post-date window when Direct search opens. Put scan tuning behind **Advanced tuning**. The settings finder can still surface each tuning field while the disclosure is closed.
+Use a side navigation on wide Settings layouts and a compact section grid on narrow layouts. Show the default groups, a provider selector with server hostnames, and the enable control when Direct search opens. Put the date window for live scans and other scan tuning behind **Advanced tuning**. Show the deployment-managed header archive directory under **Advanced → Storage**. The settings finder can still surface each tuning field while the disclosure is closed.
 
 Settings puts a labeled information button beside options that need explanation. It opens accented help below the label on click, tap or keyboard activation. Each explanation stays open until its own button closes it while you use Settings. Across the web UI, display environment variable names with the action color. Style YAML keys as ordinary code.
 
