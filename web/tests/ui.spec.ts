@@ -34,6 +34,7 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
   const searches: Record<string, unknown>[] = [];
   const oneShots: URLSearchParams[] = [];
   const changes: Record<string, unknown>[] = [];
+  let activeJob = job;
   await page.route(/\/(?:api\/v1\/|version(?:\?|$)|readyz(?:\?|$))/, async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
@@ -81,12 +82,17 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
       case '/api/v1/search':
         oneShots.push(new URL(request.url()).searchParams);
         return route.fulfill({ status: 202, json: { job } });
-      case '/api/v1/jobs':
-        searches.push(request.postDataJSON() as Record<string, unknown>);
-        return route.fulfill({ status: 201, headers: { Location: `/api/v1/jobs/${jobId}` }, json: job });
-      case `/api/v1/jobs/${jobId}`: return route.fulfill({ json: job });
+      case '/api/v1/jobs': {
+        const input = request.postDataJSON() as Job['query'];
+        searches.push(input);
+        activeJob = input.sourceBoard ? {
+          ...job, query: { ...job.query, sourceUrl: input.sourceUrl, sourceBoard: input.sourceBoard },
+        } : job;
+        return route.fulfill({ status: 201, headers: { Location: `/api/v1/jobs/${jobId}` }, json: activeJob });
+      }
+      case `/api/v1/jobs/${jobId}`: return route.fulfill({ json: activeJob });
       case `/api/v1/jobs/${jobId}/events`: return route.fulfill({
-        contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
+        contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(activeJob)}\n\n`,
       });
       case `/api/v1/results/${resultId}/send`:
         sent.push(request.postDataJSON() as Record<string, unknown>);
@@ -509,6 +515,97 @@ for (const scenario of [
     }
   });
 }
+
+test('Send offers to remember a category only for a known eligible board', async ({ page }, testInfo) => {
+  const capabilities: components['schemas']['Capabilities'] = {
+    sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true,
+  };
+  const { sent } = await mockAPI(page, capabilities);
+  const mappingRequests: unknown[] = [];
+  await page.route(`**/api/v1/results/${resultId}/board-category`, (route) => {
+    expect(sent).toHaveLength(0);
+    mappingRequests.push(route.request().postDataJSON());
+    capabilities.sabAbookCategoryMappings = ['kids-children-12=audio'];
+    return route.fulfill({ status: 204 });
+  });
+  const board = 'kids-children-12';
+  await page.goto('/search?header=EXAMPLE123');
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const remember = drawer.getByRole('checkbox', { name: 'Remember this category for this board' });
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  await expect(drawer.getByText('abook.link board')).toHaveCount(0);
+  await expect(remember).toHaveCount(0);
+
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: board });
+  await page.goto(`/search?${source}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await expect(drawer.getByRole('link', { name: board })).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+  await expect(remember).toHaveCount(0);
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  await expect(remember).toBeVisible();
+  await expect(remember).not.toBeChecked();
+  await drawer.screenshot({ path: testInfo.outputPath('remember-board.png'), animations: 'disabled' });
+  await remember.check();
+  await drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['audio']);
+  expect(mappingRequests).toEqual([{ category: 'audio' }]);
+
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  await expect(drawer.getByRole('combobox', { name: 'Category', exact: true })).toHaveValue('audio');
+  await expect(remember).toHaveCount(0);
+});
+
+test('The Send drawer refreshes a board mapping without overriding a category chosen while it loads', async ({ page }) => {
+  await mockAPI(page);
+  const capabilities = { sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true };
+  let requests = 0;
+  let release: () => void;
+  await page.route('**/api/v1/capabilities', async (route) => {
+    if (++requests === 1) return route.fulfill({ json: capabilities });
+    await new Promise<void>((resolve) => { release = resolve; });
+    return route.fulfill({ json: { ...capabilities, sabAbookCategoryMappings: ['kids-children-12=test'] } });
+  });
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: 'kids-children-12' });
+  await page.goto(`/search?${source}`);
+  const open = page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const category = drawer.getByRole('combobox', { name: 'Category', exact: true });
+  await open.click();
+  await expect.poll(() => requests).toBe(2);
+  await expect(drawer.getByText('Loading the saved board category…')).toBeVisible();
+  release!();
+  await expect(category).toHaveValue('test');
+  await drawer.getByRole('button', { name: 'Close', exact: true }).click();
+
+  await open.click();
+  await expect.poll(() => requests).toBe(3);
+  await category.selectOption('audio');
+  const refreshed = page.waitForResponse('**/api/v1/capabilities');
+  release!();
+  await refreshed;
+  await expect(category).toHaveValue('audio');
+});
+
+test('A failed board rule save leaves the result unsent and allows a single ordinary send', async ({ page }) => {
+  const { sent } = await mockAPI(page, { sabConfigured: true, checksAvailable: false, sabCanRememberBoard: true });
+  await page.route(`**/api/v1/results/${resultId}/board-category`, (route) =>
+    route.fulfill({ status: 409, json: { error: { message: 'Settings are locked.' } } }));
+  const source = new URLSearchParams({ header: 'EXAMPLE123', source_url: 'https://abook.link/d/101', source_board: 'kids-children-12' });
+  await page.goto(`/search?${source}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await drawer.getByRole('combobox', { name: 'Category', exact: true }).selectOption('audio');
+  const remember = drawer.getByRole('checkbox', { name: 'Remember this category for this board' });
+  await remember.check();
+  const submit = drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true });
+  await submit.click();
+  await expect(drawer.getByRole('alert')).toContainText('Settings are locked.');
+  expect(sent).toEqual([]);
+  await remember.uncheck();
+  await submit.click();
+  await expect.poll(() => sent.map((entry) => entry.category)).toEqual(['audio']);
+});
 
 test('Search shows links for a valid original post and board in the form and saved result', async ({ page }) => {
   await mockAPI(page);

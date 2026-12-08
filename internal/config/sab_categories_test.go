@@ -58,12 +58,35 @@ func TestAbookCategoryMappingsSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if pending, ok := view.Fields[field].Pending.([]string); !ok ||
-		!slices.Equal(pending, []string{want}) || !view.RestartRequired {
-		t.Fatalf("unexpected pending board mapping: %+v", view.Fields[field])
+	if active, ok := view.Fields[field].Value.([]string); !ok ||
+		!slices.Equal(active, []string{want}) || view.Fields[field].Pending != nil || view.RestartRequired {
+		t.Fatalf("board mapping should be active immediately: %+v", view.Fields[field])
 	}
 	restarted, err := Load(editor.options)
 	if err != nil || !slices.Equal(restarted.SABnzbd.AbookCategoryMappings, []string{want}) {
 		t.Fatalf("saved board mapping did not survive restart: %v", err)
+	}
+}
+
+func TestRememberAbookCategoryPreservesOtherRulesAndLocks(t *testing.T) {
+	editor := newTestEditor(t, "sabnzbd:\n  abook_category_mappings: [other-board=books]\n", Options{})
+	for _, category := range []string{"audio", "kids"} {
+		if err := editor.RememberAbookCategory("kids-board", category); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mappings, editable, err := editor.AbookCategoryMappings()
+	if err != nil || !editable || !slices.Equal(mappings, []string{"other-board=books", "kids-board=kids"}) {
+		t.Fatalf("unexpected current mappings %v, editable %v, error %v", mappings, editable, err)
+	}
+
+	t.Setenv("NZBSCOUT_SABNZBD_ABOOK_CATEGORY_MAPPINGS", "kids-board=locked")
+	locked := newTestEditor(t, "{}\n", Options{})
+	if err := locked.RememberAbookCategory("kids-board", "different"); !errors.Is(err, ErrLocked) {
+		t.Fatalf("expected locked mapping, got %v", err)
+	}
+	mappings, editable, err = locked.AbookCategoryMappings()
+	if err != nil || editable || !slices.Equal(mappings, []string{"kids-board=locked"}) {
+		t.Fatalf("unexpected locked mappings %v, editable %v, error %v", mappings, editable, err)
 	}
 }

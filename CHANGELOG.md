@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.5
+
+- See the abook.link board in the Send drawer and remember a selected SABnzbd category for that board. Saved board mappings take effect immediately.
+
 ## 0.11.4
 
 - Save or discard Settings edits from a bar that stays in view while scrolling.

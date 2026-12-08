@@ -8,6 +8,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
+	"slices"
+	"strings"
 	"time"
 
 	apispec "github.com/jeeftor/nzb-scout/api"
@@ -51,6 +53,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	if options.ConfigEditor != nil {
 		routes.HandleFunc("GET /api/v1/config", handlers.configView)
 		routes.HandleFunc("PATCH /api/v1/config", handlers.mutation(handlers.configPatch))
+		routes.HandleFunc("POST /api/v1/results/{id}/board-category", handlers.mutation(handlers.rememberBoardCategory))
 		mountSetup(routes, handlers)
 	}
 	if options.Config != nil {
@@ -240,6 +243,56 @@ func (h searchHandlers) send(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, record)
 }
 
+func (h searchHandlers) rememberBoardCategory(w http.ResponseWriter, r *http.Request) {
+	var input struct {
+		Category string `json:"category"`
+	}
+	if err := decodeJSON(w, r, &input, true); err != nil {
+		h.failure(w, err)
+		return
+	}
+	if !validInput(input.Category, 128) || strings.TrimSpace(input.Category) == "" || input.Category == "*" {
+		h.failure(w, invalidQuery("Choose a SABnzbd category to remember."))
+		return
+	}
+	result, err := h.database.GetResult(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	job, err := h.database.GetJob(r.Context(), result.JobID)
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	board := job.Query.SourceBoard
+	if !sourcePermalink.MatchString(job.Query.SourceURL) || !domain.ValidSourceBoard(board) {
+		h.failure(w, invalidQuery("This search has no abook.link board."))
+		return
+	}
+	if h.options.Config != nil {
+		visible := h.options.Config.SABnzbd.VisibleCategories
+		if len(visible) > 0 && !slices.Contains(visible, input.Category) {
+			h.failure(w, invalidQuery("Choose a visible SABnzbd category."))
+			return
+		}
+	}
+	categories, err := h.service.Categories(r.Context())
+	if err != nil {
+		h.failure(w, search.SendProblem(err))
+		return
+	}
+	if !slices.Contains(categories, input.Category) {
+		h.failure(w, invalidQuery("This category is no longer available in SABnzbd."))
+		return
+	}
+	if err := h.options.ConfigEditor.RememberAbookCategory(board, input.Category); err != nil {
+		h.configFailure(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 	categories, err := h.service.Categories(r.Context())
 	if err != nil {
@@ -259,6 +312,7 @@ func (h searchHandlers) capabilities(w http.ResponseWriter, r *http.Request) {
 		SABDefaultCategory       string   `json:"sabDefaultCategory,omitempty"`
 		SABVisibleCategories     []string `json:"sabVisibleCategories,omitempty"`
 		SABAbookCategoryMappings []string `json:"sabAbookCategoryMappings,omitempty"`
+		SABCanRememberBoard      bool     `json:"sabCanRememberBoard,omitempty"`
 		DirectArchiveGroups      []string `json:"directArchiveGroups,omitempty"`
 	}{
 		SABConfigured:   h.service.SABConfigured(),
@@ -269,6 +323,12 @@ func (h searchHandlers) capabilities(w http.ResponseWriter, r *http.Request) {
 		result.SABVisibleCategories = h.options.Config.SABnzbd.VisibleCategories
 		result.SABAbookCategoryMappings = h.options.Config.SABnzbd.AbookCategoryMappings
 		result.DirectArchiveGroups = h.searchableHeaderGroups(r.Context())
+	}
+	if editor := h.options.ConfigEditor; editor != nil {
+		if mappings, editable, err := editor.AbookCategoryMappings(); err == nil {
+			result.SABAbookCategoryMappings = mappings
+			result.SABCanRememberBoard = editable && result.SABConfigured
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }

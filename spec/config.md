@@ -136,4 +136,4 @@ A configured archive imports into SQLite automatically. Set `header_index_auto_i
 
 Set `sabnzbd.visible_categories` in **Settings → Downloads**, in YAML, or with the comma-separated `NZBSCOUT_SABNZBD_VISIBLE_CATEGORIES` environment variable. The setting applies after restart and only changes which explicit choices appear in the Send drawer. Choose **Edit connection in Connections** from Downloads to set the SABnzbd connection.
 
-Set `sabnzbd.abook_category_mappings` in Downloads, in YAML as a list of `board-slug=category` strings, or with the comma-separated `NZBSCOUT_SABNZBD_ABOOK_CATEGORY_MAPPINGS` environment variable. Each board slug can appear once. An empty list keeps the standard category defaults. The mapping applies after restart.
+Set `sabnzbd.abook_category_mappings` in Downloads, in YAML as a list of `board-slug=category` strings, or with the comma-separated `NZBSCOUT_SABNZBD_ABOOK_CATEGORY_MAPPINGS` environment variable. Each board slug can appear once. An empty list keeps the standard category defaults. Saved board mapping changes apply immediately. Other settings retain their restart behavior.
