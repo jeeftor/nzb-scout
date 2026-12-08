@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+
+- Open the original abook.link post or board directly from Search.
+
 ## 0.11.0
 
 - Search imported headers and download or send NZBs from regular Direct search without a date. Dated links still search the provider live.

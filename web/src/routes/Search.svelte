@@ -634,6 +634,17 @@
   {/if}
 {/snippet}
 
+{#snippet forumSource(post?: string, board?: string)}
+  {#if post && /^https:\/\/abook\.link\/d\/[1-9][0-9]{0,19}(\/[1-9][0-9]{0,19})?$/.test(post)}
+    <div class="forum-source" role="group" aria-label="Forum source">
+      <a href={post} target="_blank" rel="noopener noreferrer">Original post on abook.link</a>
+      {#if board && board.length <= 128 && /^[a-z0-9]+(-[a-z0-9]+)*$/.test(board)}
+        <a href={`https://abook.link/t/${board}`} target="_blank" rel="noopener noreferrer"><span>Board</span> <code>{board}</code></a>
+      {/if}
+    </div>
+  {/if}
+{/snippet}
+
 {#snippet engineDetails(current: Job)}
   {#key current.id}
     {#if engines.length || Object.keys(current.engines).length}
@@ -666,6 +677,7 @@
         <label><span>Title <small>Optional</small></span> <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
         <label><span>Archive password <small>Optional</small></span> <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
+      {@render forumSource(sourceUrl, sourceBoard)}
       <details class="query-options">
         <summary>Search engine options
           {#if enginesPicked}<span class="selected-count">{applicableEngines.length} selected</span>{/if}
@@ -778,6 +790,7 @@
       <div>
         <h1 class:mono={!hasTitle}>{hasTitle ? job.query.title : job.query.header}</h1>
         {#if hasTitle}<p>Usenet header <code>{job.query.header}</code></p>{/if}
+        {@render forumSource(job.query.sourceUrl, job.query.sourceBoard)}
         {#if job.query.limitGroups}
           <p>Limited to <code>{job.query.groups?.join(', ')}</code></p>
         {/if}
@@ -978,6 +991,10 @@
   .header-field { min-block-size: 0; font: 650 var(--t-base)/1.4 var(--sans); }
   .header-field input { padding: .625rem .75rem; font-size: var(--t-hero, 1.8rem); font-weight: 500; }
   .query-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .forum-source { display: flex; flex-wrap: wrap; gap: .25rem 1rem; font-size: var(--t-small); }
+  .forum-source a { overflow-wrap: anywhere; }
+  .forum-source span { color: var(--lichen); }
+  .query-summary .forum-source { margin-block-start: .5rem; }
   .query-fields input, .header-field input { width: 100%; min-width: 0; }
   .query-fields small { margin-inline-start: .25rem; font-weight: 400; }
   .query-note { margin: .375rem 0 0; font-size: var(--t-small); overflow-wrap: anywhere; }

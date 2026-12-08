@@ -510,6 +510,36 @@ for (const scenario of [
   });
 }
 
+test('Search shows links for a valid original post and board in the form and saved result', async ({ page }) => {
+  await mockAPI(page);
+  const sourceUrl = 'https://abook.link/d/101/2';
+  const sourceBoard = 'kids-children-12';
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({
+    json: { ...job, query: { ...job.query, sourceUrl, sourceBoard } },
+  }));
+  const source = page.getByRole('group', { name: 'Forum source' });
+  const post = source.getByRole('link', { name: 'Original post on abook.link' });
+  const board = source.getByRole('link', { name: 'Board kids-children-12' });
+  const input = new URLSearchParams({ header: 'EXAMPLE123', auto: '0', source_url: sourceUrl });
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(`/search?${input}`);
+  await expect(post).toHaveAttribute('href', sourceUrl);
+  await expect(board).toHaveCount(0);
+
+  input.set('source_board', sourceBoard);
+  await page.goto(`/search?${input}`);
+  await expect(board).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+
+  await page.goto(`/jobs/${jobId}`);
+  await expect(post).toHaveAttribute('href', sourceUrl);
+  await expect(board).toHaveAttribute('href', 'https://abook.link/t/kids-children-12');
+
+  input.set('source_url', 'https://abook.link.example.net/d/101');
+  await page.goto(`/search?${input}`);
+  await expect(source).toHaveCount(0);
+});
+
 test('Downloads settings save only selected live SABnzbd categories', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   const { changes } = await mockAPI(page);

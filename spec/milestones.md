@@ -70,4 +70,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M51 | **Archive-backed Direct search** (header-index-pilot.md, engines.md, ui.md). Find complete or partial posts in imported headers from Search without a date. | Verify the legacy and compact indexes, actual NZB segments, group overrides, readiness, limits, cancellation, and dated live searches. |
 
+| M52 | **Forum links on Search** (ui.md). Show the original abook.link post and board with a search. | Verify both form and result views, older links with only a post, and hidden links for untrusted URL values. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
