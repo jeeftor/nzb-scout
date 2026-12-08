@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.4
+
+- Continue archiving older headers in bounded runs. Completed batches are reused after cancellation or restart.
+
 ## 0.9.3
 
 - Import your saved NAS header batches into a local SQLite index without downloading them again.

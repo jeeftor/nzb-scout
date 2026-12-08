@@ -638,10 +638,10 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   await expect(storage.getByText('64 kB', { exact: true }).first()).toBeVisible();
   await checkAccessibility(page);
   await page.getByLabel(`Header archive for ${group}`, { exact: true }).click();
-  const positions = page.getByRole('combobox', { name: 'Recent article positions to archive' });
+  const positions = page.getByRole('combobox', { name: 'Article positions per run' });
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
-  await page.getByRole('button', { name: `Start archive for ${group}`, exact: true }).click();
+  await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   expect(starts).toEqual([{ positions: 1000000 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
@@ -653,6 +653,9 @@ test('Headers shows archive storage and starts and cancels the opt-in archive fo
   const month = page.getByRole('cell', { name: 'March 2026, 1,234 saved headers' });
   await expect(month).toBeVisible();
   await expect.poll(() => timelineRequests).toBe(2);
+  await positions.selectOption('100000');
+  await page.getByRole('button', { name: `Continue older for ${group}`, exact: true }).click();
+  await expect.poll(() => starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 

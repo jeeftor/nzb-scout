@@ -606,7 +606,7 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
     post:
       operationId: startGroupArchive
-      summary: Start a bounded archive pilot run
+      summary: Archive recent article positions or continue below the saved range
       requestBody:
         required: true
         content:
@@ -617,6 +617,9 @@ paths:
               required: [positions]
               properties:
                 positions: {type: integer, minimum: 1, maximum: 1000000}
+                older:
+                  type: boolean
+                  description: Continue below the newest continuous saved range within current retention. Defaults to archiving recent positions.
       responses:
         '202': {$ref: '#/components/responses/GroupArchiveStatus'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
