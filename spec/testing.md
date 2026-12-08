@@ -6,7 +6,7 @@
 | NZBLNK | Parse/format round-trip, date forms, repeated `g` | Go unit tests plus fuzzing (`FuzzParse`) |
 | Engines | Each adapter's parsing and request shape | `httptest` server replaying recorded fixtures in `internal/engines/testdata/`. Fixtures are scrubbed of credentials and personal data before commit. |
 | NZB | Normalization, title and password metadata, plain and opt-in password-bearing filenames, rejection when a password is missing or unsafe in a filename, dedupe, msgset hashing | golden files and HTTP handler tests |
-| Search | Public hit skips later stages; public misses and errors advance; Easynews hit skips NNTP; direct search requires a group and date; exhaustive search runs all eligible stages; first-hit cancellation and event ordering | fake engines with controllable latency |
+| Search | Public hit skips later stages; public misses and errors advance; Easynews hit skips NNTP; dated direct search uses configured groups or explicit overrides; exhaustive search runs all eligible stages; first-hit cancellation and event ordering | fake engines with controllable latency and NNTP fixtures |
 | NNTP | Provider login and limits, bounded date-window search, generated NZB, sample and full `STAT` checks, interruption recovery | loopback NNTP and fixed NZB fixtures |
 | SAB client | addfile multipart shape, optional password and its precedence, title without password, error passthrough, status mapping | `httptest` |
 | API | Handlers match `api/openapi.yaml`; one-shot search accepts URL-encoded input without credentials; cross-origin sends are refused | kin-openapi request/response validation and HTTP handler tests |

@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 func validProviderName(name string) bool {
@@ -117,6 +119,12 @@ func (cfg *Config) validate() error {
 		case "directsearch":
 			provider := providers[strings.ToLower(engine.Provider)]
 			check(provider != nil, "directsearch references unknown provider %q", engine.Provider)
+			check(len(engine.Groups) <= 32, "engines.directsearch.groups can contain at most 32 newsgroups")
+			for index, group := range engine.Groups {
+				check(group != "" && len(group) <= 255 && utf8.ValidString(group) && !strings.ContainsFunc(group, func(r rune) bool {
+					return unicode.IsSpace(r) || unicode.IsControl(r)
+				}), "engines.directsearch.groups[%d] must be a valid newsgroup name up to 255 bytes without whitespace or control characters", index)
+			}
 			check(engine.HoursBack >= 0 && engine.HoursForward >= 0, "directsearch hours_back and hours_forward must be zero or greater")
 			check(engine.Step > 0 && engine.Connections > 0, "directsearch step and connections must be positive")
 			if provider == nil || provider.DisabledReason != "" {

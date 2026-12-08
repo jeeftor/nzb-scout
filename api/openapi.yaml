@@ -743,8 +743,8 @@ components:
         header: {type: string, minLength: 1}
         title: {type: string}
         password: {type: string, description: Optional archive password.}
-        groups: {type: array, items: {type: string}}
-        date: {type: string}
+        groups: {type: array, items: {type: string}, description: Explicit groups override the configured defaults for Direct search.}
+        date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
     Query:

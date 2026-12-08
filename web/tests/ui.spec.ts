@@ -53,6 +53,9 @@ async function mockAPI(page: Page, capabilities = { sabConfigured: true, checksA
             'sabnzbd.url': { value: 'https://sab.example.net', source: 'env', editable: false },
             'sabnzbd.api_key': { set: true, source: 'env-file', editable: false },
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
+            'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
+            'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
+            'engines.directsearch.groups': { value: ['alt.binaries.mp3.abooks'], source: 'default', editable: true },
             'log.level': { value: 'info', source: 'default', editable: true },
           },
           restartRequired: changes.length > 0,
@@ -286,12 +289,13 @@ test('Search shows URL examples that can prefill the form on a phone', async ({ 
   await page.getByText('Search from a URL', { exact: true }).press('Enter');
   const shortcuts = page.getByRole('complementary', { name: 'Search shortcuts' });
   await expect(shortcuts.getByText('/search?header=EXAMPLE123', { exact: true })).toBeVisible();
-  const example = shortcuts.getByText(/^\/search\?header=.*&title=.*&password=/);
+  const example = shortcuts.getByText('/search?header=EXAMPLE%20POST&title=Example%20Book&password=sample', { exact: true });
   await expect(example).toBeVisible();
+  await expect(shortcuts.getByText(/for a space.*for a literal plus sign/)).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   const url = await example.textContent();
   await page.goto(`${url}&auto=0`);
-  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
+  await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE POST');
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Example Book');
   const password = page.getByLabel('Password', { exact: true });
   await expect(password).toHaveValue('sample');
@@ -330,15 +334,56 @@ test('settings lock environment fields and save file edits for restart', async (
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
   await expect(page.getByRole('region', { name: 'SABnzbd', exact: true }).getByText('API key verified', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   const server = page.locator('details').filter({ has: page.getByText('Server', { exact: true }) });
   await server.getByText('Server', { exact: true }).click();
   await expect(server.getByText('Environment', { exact: true })).toBeVisible();
   await expect(server.getByText('https://nzb.example.net', { exact: true })).toBeVisible();
   await expect(server.getByRole('textbox')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   await page.getByRole('checkbox', { name: 'First hit' }).uncheck();
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+});
+
+test('Settings separates sections, filters fields, and preserves the search group list while editing', async ({ page }) => {
+  const { changes } = await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto('/settings');
+  await expect(page.getByRole('region', { name: 'Connection setup' })).toBeVisible();
+  await expect(page.getByLabel('Search groups', { exact: true })).toHaveCount(0);
+  const finder = page.getByLabel('Find a setting', { exact: true });
+  await finder.fill('search groups');
+  const groups = page.getByLabel('Search groups', { exact: true });
+  await expect(groups).toHaveValue('alt.binaries.mp3.abooks');
+  await groups.fill('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await finder.fill('server.base_url');
+  await expect(page.getByText('https://nzb.example.net', { exact: true })).toBeVisible();
+  await finder.fill('');
+  await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
+  const engines = page.locator('details').filter({ has: page.getByText('Engines', { exact: true }) });
+  await engines.getByText('Engines', { exact: true }).click();
+  await expect(groups).toHaveValue('alt.binaries.mp3.abooks, alt.binaries.fixture');
+  await expect(page.getByLabel('BinSearch enabled', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('BinSearch connections', { exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  expect(changes).toEqual([{ engines: [{ name: 'directsearch', groups: ['alt.binaries.mp3.abooks', 'alt.binaries.fixture'] }] }]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await checkAccessibility(page);
+});
+
+test('Search shows the active Direct search groups and accepts per-search overrides', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.goto('/search');
+  await page.getByText('More options', { exact: true }).click();
+  await expect(page.getByText('Direct search uses alt.binaries.mp3.abooks by default.')).toBeVisible();
+  await page.getByLabel('Header', { exact: true }).fill('EXAMPLE POST');
+  await page.getByLabel('Post date', { exact: true }).fill('2026-12-07');
+  await page.getByLabel('Search groups', { exact: true }).fill('alt.binaries.fixture');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${jobId}$`));
+  expect(searches).toEqual([expect.objectContaining({ groups: ['alt.binaries.fixture'], date: '2026-12-07' })]);
 });
 
 test('direct search displays the fraction of headers scanned', async ({ page }) => {
@@ -439,6 +484,7 @@ test('an engine diagnostic shows the current HTTP error beside the recorded succ
     ok: false, latencyMs: 42, code: 'http_status', httpStatus: 403, error: 'The search engine returned HTTP 403.',
   } }));
   await page.goto('/settings');
+  await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   const row = page.getByRole('listitem').filter({ hasText: 'BinSearch' });
   await expect(row.getByText(/Latest attempt passed/)).toBeVisible();
   await row.getByRole('button', { name: 'Test BinSearch', exact: true }).click();
@@ -649,6 +695,7 @@ test('Settings tells you which origin setting to change when a test is rejected'
   }));
   await page.goto('/settings');
   await expect(page.getByText('NZBSCOUT_SERVER_SETUP_KEY', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   await page.getByRole('button', { name: 'Test NZBIndex' }).click();
   await expect(page.getByText(/NZBSCOUT_SERVER_BASE_URL \(YAML server\.base_url\)/)).toBeVisible();
 });

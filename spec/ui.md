@@ -106,7 +106,7 @@ The wordmark collapses, and the header slip shrinks to one line, with the header
 │  BinSearch     ━━━━━━━━━━━━━━━━━━━━━━━━━━━━  Stopped, NZBIndex found it  │
 │  NZBKing       ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Turned off in settings      │
 │  Easynews      ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Skipped, NZBIndex found it  │
-│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a group and post date  │
+│  Direct search ┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄┄  Needs a post date            │
 │                0s        1s        2s        3s                          │
 │                                                                          │
 │  3 posts                                                 Sort: Newest ▾  │
@@ -158,7 +158,7 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 | none | `--lichen` solid to the stop time | Nothing found in 2.1 s |
 | error | `--lichen` to the stop time, ending in a `--signal` cap | NZBIndex didn't respond in 30 s. Try again |
 | skipped (first hit) | solid `--line` if stopped, dotted `--line` before starting | Stopped, NZBIndex found it / Skipped, NZBIndex found it |
-| skipped (validation) | dotted `--line` | Needs a group and post date |
+| skipped (validation) | dotted `--line` | Needs a post date or at least one search group |
 | disabled | dotted `--line`, name in `--lichen` | Add Easynews credentials in config to use this |
 
 - **Interaction:** clicking a lane filters results to that engine, and clicking again clears the filter. Lanes are buttons with `aria-pressed`.
@@ -193,6 +193,10 @@ This is the signature element. Each engine is one horizontal lane: the engine na
 - **User Script** (`/user-script`). Show the nzb-scout destination and provide a ready-to-install abook.link userscript. Use the configured public origin when present and the current request origin otherwise. After you manually thank a post, the script adds an amber **Search in nzb-scout** button with the radar icon beside **Unlocked**. Allow the button to wrap on narrow screens. If an unlocked release has a recognized Search or Code field and no status row, place the button under that field. Clicking the link starts a search in a new tab. Sending a result to SABnzbd requires a separate action. Pass the optional NZB password when present. Read labeled title and author lines in the release's General Information first and use the existing discussion heading and author metadata for missing fields. Detect release blocks that render after navigation or unlock.
 
 Search results use **Download NZB** as the primary action until SABnzbd is configured. Show why completeness checks are unavailable when there is no enabled check provider, and keep past check reports readable. Settings distinguishes an optional service that is not configured from a configured connection that returned an error.
+
+Settings shows one section at a time. **Connections** covers SABnzbd, NNTP, Easynews and connection setup. **Search & engines** covers engine diagnostics, search defaults and completeness. **Advanced** covers storage, history, server and logging settings. **Shortcuts** covers search links, the bookmarklet and protocol registration. **Find a setting** filters configuration by label or key across sections. Keep draft values as the user switches sections or filters the list.
+
+Under **Settings → Search & engines**, show **Search groups** for Direct search as a comma-separated list. Public indexer settings show their applicable fields. In the search form's **More options**, show the active default groups beside the per-search **Search groups** input and post date.
 - **Job permalink** (`/jobs/:id`): the same view as Search, read from the stored job. If the job is still running, it attaches to SSE.
 
 ## Copy
@@ -202,7 +206,7 @@ Plain verbs, sentence case, and an action keeps its name throughout the flow.
 |---|---|
 | Primary search button | Search |
 | Send button / toast / pill | Send to SABnzbd / Sent to SABnzbd as "<name>" / Queued |
-| No results, direct search unused | Nothing found on the indexers. Add a newsgroup and post date to scan Usenet directly. |
+| No results, direct search unused | Nothing found on the indexers. Add a post date to scan your search groups directly. |
 | No results, everything ran | Nothing found anywhere. Check the header for typos, or widen the post-date window in settings. |
 | SAB unreachable | Can't reach SABnzbd at <url>. Check that it's running and that this host is on its host whitelist. |
 | SAB rejected | SABnzbd refused the NZB: "<sab message>". |

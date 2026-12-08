@@ -21,7 +21,7 @@ type Engine interface {
 | `nzbindex` | `GET https://nzbindex.com/api/search?q=<header>` → `data.content[]` (`id, name, poster, posted, size, fileCount, complete, groups`) | `GET https://nzbindex.com/api/download/<id>.nzb` | JSON API. |
 | `binsearch` | `GET https://binsearch.info/search?q=<header>`, HTML parsed with goquery | `GET https://binsearch.info/nzb?<id>=on` | Result and empty-page layouts are covered by fixture tests. |
 | `nzbking` | `GET https://www.nzbking.com/?q=<header>`, HTML parsed with goquery | `GET https://www.nzbking.com/nzb:<id>/` | Disabled by default. |
-| `directsearch` | Probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires Groups and Date. Uses the provider named in config. Reports progress. |
+| `directsearch` | Probe article ranges for `[date − hours_back, date + hours_forward]` (plus one day when only a date is given), then match overview subjects for each group in order | Built from matched overview records with nzbparser and stored in the content-addressed cache | Requires a post date. Uses explicit groups when supplied or configured groups otherwise. Uses the provider named in config. Reports progress. |
 
 BinSearch may show an empty results table containing only its column headers. Treat that page as a successful search with no matches. Keep reporting an unrecognized page when the expected result structure is missing or candidate rows cannot be parsed.
 
@@ -43,7 +43,7 @@ Both direct search and completeness use the same context-aware NNTP transport wi
 1. A job is created from `POST /api/v1/jobs` or from a query-string entry point.
 2. Engines that fail `Validate` are marked `skipped`, with the reason.
 3. Run eligible engines in three stages: public indexers (`nzbindex`, `binsearch`, and `nzbking` when enabled), Easynews, then direct NNTP. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages.
-4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct NNTP only runs if the request has a group and post date.
+4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct NNTP requires a post date and at least one explicit or configured group.
 5. **Without `FirstHit`:** complete every eligible engine in each stage, then advance even when results were found.
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.
 7. The job ends `done` if any engine succeeded, even with no results. It ends `failed` only if every engine errored.

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,88 @@ func TestCredentiallessDefaultsDisableDependentServices(t *testing.T) {
 	}
 	if !cfg.Engines[0].Enabled || cfg.Engines[0].DisabledReason != "" {
 		t.Fatal("the public NZBIndex search engine should remain available")
+	}
+}
+
+func TestLoadDirectSearchGroups(t *testing.T) {
+	const oldConfig = "engines:\n  - name: nzbindex\n  - name: directsearch\n"
+	const groupVariable = "NZBSCOUT_ENGINES_DIRECTSEARCH_GROUPS"
+	for _, test := range []struct {
+		name, yaml string
+		env        *string
+		want       []string
+	}{
+		{
+			name: "inherited by older files",
+			yaml: oldConfig,
+			want: []string{"alt.binaries.mp3.abooks"},
+		},
+		{
+			name: "file order",
+			yaml: oldConfig + "    groups: [alt.binaries.z, alt.binaries.a]\n",
+			want: []string{"alt.binaries.z", "alt.binaries.a"},
+		},
+		{
+			name: "empty YAML disables default groups",
+			yaml: oldConfig + "    groups: []\n",
+			want: []string{},
+		},
+		{
+			name: "environment list overrides YAML",
+			yaml: oldConfig + "    groups: [alt.binaries.file]\n",
+			env:  new("alt.binaries.z, alt.binaries.a"),
+			want: []string{"alt.binaries.z", "alt.binaries.a"},
+		},
+		{
+			name: "empty environment disables default groups",
+			yaml: oldConfig,
+			env:  new(""),
+			want: []string{},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if test.env != nil {
+				t.Setenv(groupVariable, *test.env)
+			}
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			writeTestFile(t, path, test.yaml)
+			cfg, err := Load(Options{ConfigPath: path})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(cfg.Engines) != 2 || cfg.Engines[1].Name != "directsearch" || !slices.Equal(cfg.Engines[1].Groups, test.want) {
+				t.Fatalf("loaded engines = %+v, want direct search groups %v", cfg.Engines, test.want)
+			}
+			printed, err := cfg.Print()
+			if err != nil {
+				t.Fatal(err)
+			}
+			var effective Config
+			if err := yaml.Unmarshal(printed, &effective); err != nil || len(effective.Engines) != 2 ||
+				effective.Engines[1].Groups == nil || !slices.Equal(effective.Engines[1].Groups, test.want) {
+				t.Fatalf("printed configuration did not preserve direct search groups: %s, error %v", printed, err)
+			}
+		})
+	}
+}
+
+func TestLoadRejectsInvalidDirectSearchGroups(t *testing.T) {
+	const yamlPrefix = "engines:\n  - name: nzbindex\n  - name: directsearch\n    groups: "
+	tests := map[string]string{
+		"empty name": `[""]`,
+		"null entry": `[null]`,
+		"whitespace": `["alt.binaries.\u2003fixture"]`,
+		"control":    `["alt.binaries.\u0007fixture"]`,
+		"long name":  "[" + strings.Repeat("a", 256) + "]",
+		"too many":   "[" + strings.Repeat("alt.binaries.fixture,", 32) + "alt.binaries.last]",
+	}
+	for name, value := range tests {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.yaml")
+			writeTestFile(t, path, yamlPrefix+value+"\n")
+			if _, err := Load(Options{ConfigPath: path}); err == nil || !strings.Contains(err.Error(), "engines.directsearch.groups") {
+				t.Fatalf("expected a direct search group validation error, got %v", err)
+			}
+		})
 	}
 }
