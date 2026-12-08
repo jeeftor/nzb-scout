@@ -237,7 +237,7 @@
   }
 </script>
 
-<div class="group-editor">
+<div class="group-editor" class:archive-workspace={!editable}>
   {#if editable}
     <div class="entry">
       <input
@@ -524,6 +524,12 @@
   .group-list { list-style: none; display: grid; gap: .375rem; padding: 0; margin: 0; }
   .group-list li { min-inline-size: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .group-row { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .75rem; justify-content: space-between; }
+  .archive-workspace .group-list > li { background: light-dark(#fcfbff, var(--surface-subtle)); }
+  .archive-workspace .group-row {
+    padding: .375rem .5rem;
+    border-radius: .375rem;
+    background: light-dark(var(--surface-subtle), transparent);
+  }
   .group-name, .group-actions { display: flex; align-items: center; gap: .375rem; }
   .group-name { min-inline-size: 0; overflow-wrap: anywhere; font-size: var(--t-small); }
   .group-position { flex: none; color: var(--lichen); padding-inline-end: .25rem; font-variant-numeric: tabular-nums; }

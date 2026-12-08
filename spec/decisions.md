@@ -49,3 +49,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 43 | 2026-12-08 | Require confirmation to archive a snapshot of the full retained group range | One user-started run can cover the group. Completed batches provide the resume point after cancellation or restart. |
 | 44 | 2026-12-08 | Save scheduled new positions in ascending order after the newest verified batch | Completed batches are durable checkpoints. A partial catch-up leaves the next unsaved position discoverable after restart, with no separate scheduler database. |
 | 45 | 2026-12-08 | Show one History badge per engine that found results | Use saved engine and result data to show all contributors, including when engines returned the same result. |
+| 46 | 2026-12-08 | Use configured Direct search groups as the choices in Search | Settings owns the group names and priority. Existing search links, saved searches, and the API preserve explicit group overrides. |

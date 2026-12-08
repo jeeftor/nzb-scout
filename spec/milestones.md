@@ -44,4 +44,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M38 | **History engine outcome badges** (ui.md). Show every engine that found results, with red for search failures. | Verify multi-engine hits, deduplicated results, legacy hits, other outcomes, contrast in both themes, and wrapping at phone width. |
 
+| M39 | **Search group picker** (ui.md). Choose from configured Direct search groups in the Search form. | Verify zero, one, and multiple configured groups, priority order, the minimum selection, and preserved group overrides from links and History. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

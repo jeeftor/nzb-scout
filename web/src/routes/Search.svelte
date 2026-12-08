@@ -31,11 +31,10 @@
   let title = $state('')
   let password = $state('')
   let groups = $state<string[]>([])
-  let groupDraft = $state('')
-  let defaultGroups = $state<string[]>()
-  const groupPlaceholder = $derived(groups.length > 0
-    ? 'Add a newsgroup'
-    : defaultGroups?.join(', ') || 'alt.binaries.example')
+  let configuredGroups = $state<string[]>()
+  let groupConfigError = $state(false)
+  const selectedGroups = $derived(configuredGroups?.filter((group) => !groups.length || groups.includes(group)) ?? [])
+  const groupsFromSearch = $derived(groups.some((group, index) => group !== selectedGroups[index]))
   let date = $state('')
   let engines = $state<Engine[]>([])
   let selectedEngines = $state<string[]>([])
@@ -94,8 +93,12 @@
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
       const configured = config.fields['engines.directsearch.groups']?.value
-      if (Array.isArray(configured)) defaultGroups = configured.filter((group): group is string => typeof group === 'string')
-    }).catch(() => {})
+      configuredGroups = Array.isArray(configured)
+        ? [...new Set(configured.filter((group): group is string => typeof group === 'string'))]
+        : []
+    }).catch(() => {
+      if (!lifetime.signal.aborted) groupConfigError = true
+    })
     const activeServices = request<Capabilities>('/api/v1/capabilities', { signal: lifetime.signal })
       .then((available) => { capabilities = available; return available })
       .catch(() => {
@@ -206,7 +209,7 @@
       header: header.trim(),
       title: title.trim() || undefined,
       password: password || undefined,
-      groups: [...new Set([...groups, ...groupDraft.split(',').map((value) => value.trim()).filter(Boolean)])],
+      groups: [...new Set(groups)],
       date: date || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
@@ -257,7 +260,6 @@
       status = {}
       filter = ''
       expanded = ''
-      groupDraft = ''
       attach(next)
       history.replaceState(null, '', `/jobs/${encodeURIComponent(next.id)}`)
     } catch (failure) {
@@ -442,12 +444,11 @@
     void start(clipboard.replace(/^web\+/i, ''))
   }
 
-  function groupEntry(event: KeyboardEvent) {
-    if (event.key !== 'Enter' && event.key !== ',') return
-    event.preventDefault()
-    const items = groupDraft.split(',').map((value) => value.trim()).filter(Boolean)
-    groups = [...new Set([...groups, ...items])]
-    groupDraft = ''
+  function selectGroup(group: string, checked: boolean) {
+    if (!configuredGroups) return
+    const chosen = configuredGroups.filter((name) => name === group ? checked : selectedGroups.includes(name))
+    if (!chosen.length) return
+    groups = chosen.length === configuredGroups.length ? [] : chosen
     syncURL()
   }
 
@@ -650,24 +651,42 @@
       <details class="query-options" bind:this={directOptions}>
         <summary>Direct search options</summary>
         <div class="query-fields">
-          <div>
-            <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder={groupPlaceholder} aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
-            {#if defaultGroups}
-              <p id="search-group-defaults" class="muted query-note">
-                {#if defaultGroups.length > 1}Leave blank to search {defaultGroups.join(', ')}.
-                {:else if defaultGroups.length}Leave blank to use the configured group.
-                {:else}Choose groups for each direct search.
-                {/if}
-              </p>
-            {/if}
-            {#if groups.length}
-              <ul class="group-list">
+          <fieldset class="search-group-options">
+            <legend>Search groups</legend>
+            {#if groupsFromSearch}
+              <ul class="group-list" role="list" aria-label="Groups from this search">
                 {#each groups as group}
-                  <li><button type="button" class="mono" aria-label={`Remove ${group}`} onclick={() => { groups = groups.filter((entry) => entry !== group); syncURL() }}>{group} ×</button></li>
+                  <li><code>{group}</code></li>
                 {/each}
               </ul>
+              {#if configuredGroups}
+                <button type="button" class="button-ghost" onclick={() => { groups = []; syncURL() }}>
+                  {configuredGroups.length ? 'Use configured groups' : 'Clear group override'}
+                </button>
+              {/if}
+            {:else if groupConfigError}
+              <p class="muted query-note">Could not load search groups. <a href="/settings">Open Settings</a>.</p>
+            {:else if !configuredGroups}
+              <p class="muted query-note">Loading search groups…</p>
+            {:else if configuredGroups.length > 1}
+              {#each configuredGroups as group (group)}
+                <label class="inline-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={selectedGroups.includes(group)}
+                    disabled={selectedGroups.length === 1 && selectedGroups[0] === group}
+                    onchange={(event) => selectGroup(group, event.currentTarget.checked)}
+                  />
+                  <code>{group}</code>
+                </label>
+              {/each}
+              <p class="muted query-note">{selectedGroups.length} of {configuredGroups.length} selected. Keep at least one group.</p>
+            {:else if configuredGroups.length === 1}
+              <p class="query-note"><code>{configuredGroups[0]}</code></p>
+            {:else}
+              <p class="muted query-note">Add search groups under <a href="/settings">Settings</a> → Direct search.</p>
             {/if}
-          </div>
+          </fieldset>
           <div>
             <label>Post date <input type="date" bind:this={postDateInput} value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
             <p id="direct-search-date" class="muted query-note">Enter an approximate posting date for a live header scan. Indexers can search without a date.</p>
@@ -937,8 +956,13 @@
   summary { padding-block: .5rem; font-weight: 600; }
   fieldset { display: flex; flex-wrap: wrap; gap: 0 1rem; margin-block-end: .25rem; }
   .inline-checkbox { display: inline-flex; align-items: center; gap: .375rem; min-height: 2.75rem; }
-  .group-list { display: flex; flex-wrap: wrap; gap: .375rem; padding: 0; margin: .5rem 0 0; list-style: none; }
-  .group-list button { overflow-wrap: anywhere; white-space: normal; max-width: 100%; }
+  .search-group-options { display: grid; gap: .25rem; }
+  .search-group-options legend { font-weight: 600; }
+  .search-group-options .inline-checkbox { display: flex; padding-inline: .25rem; }
+  .search-group-options input[type='checkbox'] { width: auto; flex: none; }
+  .search-group-options code { overflow-wrap: anywhere; }
+  .search-group-options button { justify-self: start; }
+  .group-list { display: grid; gap: .25rem; padding: 0; margin: .375rem 0; list-style: none; }
   .query-summary { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; padding-block: clamp(1rem, 2vw, 1.5rem); }
   .query-summary > div { min-width: 0; }
   .query-summary h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
