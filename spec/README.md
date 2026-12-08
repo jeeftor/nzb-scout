@@ -6,6 +6,7 @@ These files are the source of truth for nzb-scout. Change the spec first, then t
 |---|---|
 | [overview.md](overview.md) | Purpose, goals, non-goals, glossary |
 | [architecture.md](architecture.md) | Components, repository layout, domain model, persistence |
+| [header-archive-pilot.md](header-archive-pilot.md) | Opt-in NNTP header downloads and NAS storage |
 | [engines.md](engines.md) | Search engines, NZBLNK, orchestration, NZB handling, completeness check |
 | [sabnzbd.md](sabnzbd.md) | Handoff to SABnzbd |
 | [api.md](api.md) | Query-string entry points, REST, SSE, auth |

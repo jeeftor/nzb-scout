@@ -104,7 +104,7 @@ func frontendOrigin(publicURL *url.URL, r *http.Request) string {
 
 func isFrontendRoute(path string) bool {
 	switch path {
-	case "/", "/search", "/nzblnk", "/history", "/settings", "/user-script":
+	case "/", "/search", "/nzblnk", "/history", "/headers", "/settings", "/user-script":
 		return true
 	}
 	id, cut := strings.CutPrefix(path, "/jobs/")

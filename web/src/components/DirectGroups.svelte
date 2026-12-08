@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { HTTPError, post } from '../lib/api'
+  import { onDestroy } from 'svelte'
+  import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
 
   type Provider = components['schemas']['ProviderInfo']
@@ -8,8 +9,10 @@
   type Check = { state: 'checking' } | { state: 'ready'; coverage: Coverage } | { state: 'failed'; message: string }
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
+  type ArchiveProgress = components['schemas']['GroupArchiveStatus']
+
   let {
-    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange,
+    id, groups, editable, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false,
   }: {
     id: string
     groups: string[]
@@ -17,6 +20,7 @@
     entry: string
     provider: Provider | undefined
     providerProblem: string
+    archiveAvailable?: boolean
     onChange: (groups: string[]) => void
   } = $props()
 
@@ -28,7 +32,38 @@
   let checks = $state<Record<string, Check>>({})
   let samples = $state<Record<string, Sample>>({})
   let sampleSizesByGroup = $state<Record<string, number>>({})
+  const archiveSizes = [10000, 100000, 1000000]
+  const lifetime = new AbortController()
+  const archivePolls = new Map<string, symbol>()
+  let archiveOpen = $state<Record<string, boolean>>({})
+  let archives = $state<Record<string, ArchiveProgress>>({})
+  let archiveSizesByGroup = $state<Record<string, number>>({})
+  let archiveActions = $state<Record<string, 'POST' | 'DELETE'>>({})
+  let archiveErrors = $state<Record<string, string>>({})
+  let archiveStatusErrors = $state<Record<string, string>>({})
   let inputError = $state('')
+
+  onDestroy(() => lifetime.abort())
+
+  $effect(() => {
+    const providerName = provider?.name
+    if (!archiveAvailable || !providerName || providerProblem) return
+    const openGroups = [...new Set(groups.filter((group) => archiveOpen[group]))]
+    if (!openGroups.length) return
+
+    const controller = new AbortController()
+    const poll = () => {
+      for (const group of openGroups) {
+        void refreshArchive(providerName, group, controller.signal)
+      }
+    }
+    const timer = setInterval(poll, 1500)
+    queueMicrotask(poll)
+    return () => {
+      clearInterval(timer)
+      controller.abort()
+    }
+  })
 
   const rows = $derived.by(() => {
     const occurrences = new Map<string, number>()
@@ -102,6 +137,56 @@
     }
   }
 
+  function archivePath(providerName: string, group: string) {
+    return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive?${new URLSearchParams({ group })}`
+  }
+
+  async function refreshArchive(providerName: string, group: string, signal: AbortSignal) {
+    const key = checkKey(providerName, group)
+    if (signal.aborted || archiveActions[key] || archivePolls.has(key)) return
+    const poll = Symbol()
+    archivePolls.set(key, poll)
+    try {
+      const result = await request<ArchiveProgress>(archivePath(providerName, group), { signal })
+      if (signal.aborted || archivePolls.get(key) !== poll) return
+      archives[key] = result
+      delete archiveStatusErrors[key]
+    } catch (error) {
+      if (signal.aborted || archivePolls.get(key) !== poll) return
+      archiveStatusErrors[key] = error instanceof Error ? error.message : 'Could not read archive status.'
+    } finally {
+      if (archivePolls.get(key) === poll) archivePolls.delete(key)
+    }
+  }
+
+  async function changeArchive(group: string, method: 'POST' | 'DELETE', positions?: number) {
+    if (!archiveAvailable || !provider || providerProblem) return
+    const providerName = provider.name
+    const key = checkKey(providerName, group)
+    if (archiveActions[key]) return
+
+    // A status response started before the action must not replace its result.
+    archivePolls.delete(key)
+    archiveActions[key] = method
+    delete archiveErrors[key]
+    try {
+      archives[key] = await request<ArchiveProgress>(archivePath(providerName, group), {
+        method,
+        signal: lifetime.signal,
+        ...(method === 'POST' ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ positions }),
+        } : {}),
+      })
+      delete archiveStatusErrors[key]
+    } catch (error) {
+      if (lifetime.signal.aborted) return
+      archiveErrors[key] = error instanceof Error ? error.message : 'Could not update the header archive.'
+    } finally {
+      delete archiveActions[key]
+    }
+  }
+
   function formatSampleSize(bytes: number) {
     const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB']
     let unit = 0
@@ -151,6 +236,9 @@
         {@const check = checks[providerGroup]}
         {@const sample = samples[providerGroup]}
         {@const positions = sampleSizesByGroup[providerGroup] ?? sampleSizes[0]}
+        {@const archive = archives[providerGroup]}
+        {@const archivePositions = archiveSizesByGroup[providerGroup] ?? archiveSizes[0]}
+        {@const archiveAction = archiveActions[providerGroup]}
         <li>
           <div class="group-row">
             <div class="group-name">
@@ -253,6 +341,70 @@
               {/if}
             </div>
           </details>
+          {#if archiveAvailable}
+            <details class="header-sample" ontoggle={(event) => { archiveOpen[name] = event.currentTarget.open }}>
+              <summary aria-label={`Header archive for ${name}`}>Header archive</summary>
+              <p class="muted">Save recent headers in compressed batches. The archive reuses ranges it has already saved.</p>
+              <div class="sample-controls">
+                <label>
+                  Recent article positions to archive
+                  <select
+                    value={archivePositions}
+                    disabled={!provider || !!providerProblem || !!archiveAction || archive?.state === 'running'}
+                    onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+                  >
+                    {#each archiveSizes as size (size)}
+                      <option value={size}>{articleCount.format(size)}</option>
+                    {/each}
+                  </select>
+                </label>
+                {#if archive?.state === 'running'}
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Cancel archive for ${name}`}
+                    disabled={!!archiveAction}
+                    onclick={() => { void changeArchive(name, 'DELETE') }}
+                  >{archiveAction === 'DELETE' ? 'Cancelling…' : 'Cancel'}</button>
+                {:else}
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Start archive for ${name}`}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    onclick={() => { void changeArchive(name, 'POST', archivePositions) }}
+                  >{archiveAction === 'POST' ? 'Starting…' : 'Start archive'}</button>
+                {/if}
+              </div>
+              <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
+                {#if archiveErrors[providerGroup]}<p class="failed">{archiveErrors[providerGroup]}</p>{/if}
+                {#if archiveStatusErrors[providerGroup]}<p class="failed">{archiveStatusErrors[providerGroup]}</p>{/if}
+                {#if archive && archive.state !== 'idle'}
+                  {#if archive.state === 'running'}
+                    <p>Archiving headers…</p>
+                  {:else if archive.state === 'complete'}
+                    <p>Archive run complete.</p>
+                  {:else if archive.state === 'cancelled'}
+                    <p>Archive run cancelled. Completed batches remain available.</p>
+                  {:else}
+                    <p class="failed">{archive.error ?? 'The archive run failed.'}</p>
+                  {/if}
+                  {#if archive.targetPositions > 0}
+                    {@const processed = archive.scannedPositions + archive.reusedPositions}
+                    <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>
+                    <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed</p>
+                  {/if}
+                  <dl class="archive-totals">
+                    <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
+                    <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
+                    <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
+                  </dl>
+                {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
+                  <p class="muted">Checking archive status…</p>
+                {/if}
+              </div>
+            </details>
+          {/if}
         </li>
       {/each}
     </ol>
@@ -288,6 +440,8 @@
   .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
   .sample-controls button { font-size: inherit; }
+  .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--lichen); }
+  .check-result .archive-totals { margin-block-start: .375rem; }
   .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }
 </style>

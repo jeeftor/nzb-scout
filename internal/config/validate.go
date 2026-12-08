@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"net/url"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"unicode"
@@ -52,6 +53,7 @@ func (cfg *Config) validate() error {
 	check(listenErr == nil && portInRange(port), "server.listen must be a host and port, such as :8080")
 	check(cfg.Server.BaseURL == "" || isHTTPURL(cfg.Server.BaseURL), "server.base_url must be an HTTP or HTTPS URL")
 	check(strings.TrimSpace(cfg.DataDir) != "", "data_dir must not be empty")
+	check(cfg.HeaderArchiveDir == "" || filepath.IsAbs(cfg.HeaderArchiveDir), "header_archive_dir must be an absolute path")
 	switch cfg.Log.Level {
 	case "debug", "info", "warn", "error":
 	default:

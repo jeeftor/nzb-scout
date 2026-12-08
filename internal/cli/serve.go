@@ -16,6 +16,7 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/engines"
+	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
@@ -104,11 +105,15 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Server.Listen, err)
 	}
+	var archive *headerarchive.Pilot
+	if cfg.HeaderArchiveDir != "" {
+		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
+	}
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
-			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers,
+			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

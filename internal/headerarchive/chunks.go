@@ -1,0 +1,312 @@
+// Package headerarchive stores reusable NNTP overview records.
+package headerarchive
+
+import (
+	"cmp"
+	"compress/gzip"
+	"context"
+	"crypto/rand"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+
+	"github.com/jeeftor/nzb-scout/internal/nntp"
+)
+
+const (
+	// MaxPositions is the maximum number of article positions in one pilot run.
+	MaxPositions = 1_000_000
+	// BatchPositions bounds the size of one independently published chunk.
+	BatchPositions = 10_000
+)
+
+// ErrArchiveUnavailable means the configured archive root or its marker is unavailable.
+var ErrArchiveUnavailable = errors.New("header archive mount or marker is unavailable")
+
+var (
+	providerPath = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+	groupPath    = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
+	active       sync.Map
+)
+
+// Progress counts positions and bytes after each durable chunk or reused range.
+type Progress struct {
+	ScannedPositions int64 `json:"scannedPositions"`
+	TargetPositions  int64 `json:"targetPositions"`
+	FetchedHeaders   int64 `json:"fetchedHeaders"`
+	ReusedPositions  int64 `json:"reusedPositions"`
+	StoredBytes      int64 `json:"storedBytes"`
+}
+
+type bounds struct {
+	First int64 `json:"first"`
+	Last  int64 `json:"last"`
+}
+
+type chunkHeader struct {
+	Version  int    `json:"version"`
+	Provider string `json:"provider"`
+	Group    string `json:"group"`
+	bounds
+}
+
+// Run archives the newest bounded range of the selected group. Each completed
+// batch remains usable if a later batch fails or the run is canceled.
+func Run(ctx context.Context, root, providerName, group string, positions int, provider *nntp.Provider, update func(Progress)) error {
+	if positions < 1 || positions > MaxPositions {
+		return fmt.Errorf("header archive range must contain between 1 and %d positions", MaxPositions)
+	}
+	if len(group) > 255 || !groupPath.MatchString(group) {
+		return nntp.ErrInvalidGroup
+	}
+	if !providerPath.MatchString(providerName) {
+		return errors.New("invalid archive provider name")
+	}
+
+	if provider == nil {
+		return errors.New("header archive requires an NNTP provider")
+	}
+	if update == nil {
+		update = func(Progress) {}
+	}
+	if root == "" {
+		return ErrArchiveUnavailable
+	}
+	archive, err := os.OpenRoot(root)
+	if err != nil {
+		return fmt.Errorf("%w: open archive root: %w", ErrArchiveUnavailable, err)
+	}
+	defer archive.Close()
+	if err := validateMarker(archive); err != nil {
+		return err
+	}
+	datasetPath := filepath.Join("pilot-v1", providerName, group)
+	key := filepath.Join(root, datasetPath)
+	if _, loaded := active.LoadOrStore(key, struct{}{}); loaded {
+		return errors.New("a header archive run is already active for this provider and group")
+	}
+	defer active.Delete(key)
+
+	session, err := provider.Open(ctx)
+	if err != nil {
+		return fmt.Errorf("open NNTP session: %w", err)
+	}
+	defer session.Close()
+	first, last, err := session.Group(group)
+	if err != nil {
+		return fmt.Errorf("read newsgroup bounds: %w", err)
+	}
+	if first == 0 {
+		update(Progress{})
+		return nil
+	}
+	target := bounds{First: max(first, last-int64(positions)+1), Last: last}
+	progress := Progress{TargetPositions: target.Last - target.First + 1}
+	update(progress)
+
+	if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
+		return fmt.Errorf("prepare header archive group: %w", err)
+	}
+	dataset, err := archive.OpenRoot(datasetPath)
+	if err != nil {
+		return fmt.Errorf("open header archive group: %w", err)
+	}
+	defer dataset.Close()
+	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
+	covered, err := coveredRanges(ctx, dataset, header, target)
+	if err != nil {
+		return err
+	}
+
+	for cursor, index := target.Last, len(covered)-1; cursor >= target.First; {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if index >= 0 && covered[index].Last >= cursor {
+			earliest := max(target.First, covered[index].First)
+			progress.ReusedPositions += cursor - earliest + 1
+			cursor = earliest - 1
+			index--
+		} else {
+			earliest := max(target.First, cursor-BatchPositions+1)
+			if index >= 0 {
+				earliest = max(earliest, covered[index].Last+1)
+			}
+			header.bounds = bounds{First: earliest, Last: cursor}
+			count, size, err := publishChunk(ctx, dataset, header, session.Overview)
+			if err != nil {
+				return fmt.Errorf("archive article positions %d to %d: %w", earliest, cursor, err)
+			}
+			progress.ScannedPositions += cursor - earliest + 1
+			progress.FetchedHeaders += count
+			progress.StoredBytes += size
+			cursor = earliest - 1
+		}
+		update(progress)
+	}
+	return nil
+}
+
+func validateMarker(archive *os.Root) error {
+	const (
+		name     = ".nzb-scout-header-archive"
+		expected = "nzb-scout-header-archive-v1"
+	)
+	info, err := archive.Lstat(name)
+	if err != nil {
+		return fmt.Errorf("%w: inspect archive marker: %w", ErrArchiveUnavailable, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: archive marker must be a regular file", ErrArchiveUnavailable)
+	}
+	marker, err := archive.Open(name)
+	if err != nil {
+		return fmt.Errorf("%w: open archive marker: %w", ErrArchiveUnavailable, err)
+	}
+	defer marker.Close()
+	value, err := io.ReadAll(io.LimitReader(marker, int64(len(expected)+2)))
+	if err != nil {
+		return fmt.Errorf("%w: read archive marker: %w", ErrArchiveUnavailable, err)
+	}
+	if string(value) != expected && string(value) != expected+"\n" {
+		return fmt.Errorf("%w: invalid archive marker", ErrArchiveUnavailable)
+	}
+	return nil
+}
+
+func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, target bounds) ([]bounds, error) {
+	entries, err := fs.ReadDir(dataset.FS(), ".")
+	if err != nil {
+		return nil, fmt.Errorf("list archived ranges: %w", err)
+	}
+	var ranges []bounds
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		batch, ok := parseChunkName(entry.Name())
+		if !ok || batch.Last < target.First || batch.First > target.Last {
+			continue
+		}
+		if !entry.Type().IsRegular() {
+			return nil, fmt.Errorf("archive chunk %s is not a regular file", entry.Name())
+		}
+		identity.bounds = batch
+		if err := verifyChunk(dataset, entry.Name(), identity); err != nil {
+			return nil, fmt.Errorf("validate archive chunk %s: %w", entry.Name(), err)
+		}
+		ranges = append(ranges, batch)
+	}
+	slices.SortFunc(ranges, func(left, right bounds) int { return cmp.Compare(left.First, right.First) })
+	merged := ranges[:0]
+	for _, batch := range ranges {
+		if len(merged) > 0 && batch.First-1 <= merged[len(merged)-1].Last {
+			merged[len(merged)-1].Last = max(merged[len(merged)-1].Last, batch.Last)
+		} else {
+			merged = append(merged, batch)
+		}
+	}
+	return merged, nil
+}
+
+func chunkName(batch bounds) string {
+	return fmt.Sprintf("%d-%d.jsonl.gz", batch.First, batch.Last)
+}
+
+func parseChunkName(name string) (bounds, bool) {
+	stem, hasSuffix := strings.CutSuffix(name, ".jsonl.gz")
+	firstText, lastText, hasSeparator := strings.Cut(stem, "-")
+	first, firstErr := strconv.ParseInt(firstText, 10, 64)
+	last, lastErr := strconv.ParseInt(lastText, 10, 64)
+	batch := bounds{First: first, Last: last}
+	return batch, hasSuffix && hasSeparator && firstErr == nil && lastErr == nil &&
+		first > 0 && last >= first && last-first < BatchPositions && chunkName(batch) == name
+}
+
+func verifyChunk(dataset *os.Root, name string, expected chunkHeader) error {
+	file, err := dataset.Open(name)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	compressed, err := gzip.NewReader(file)
+	if err != nil {
+		return err
+	}
+	defer compressed.Close()
+	var header chunkHeader
+	if err := json.NewDecoder(compressed).Decode(&header); err != nil {
+		return err
+	}
+	if header != expected {
+		return errors.New("chunk metadata does not match its archive path")
+	}
+	// Reaching EOF checks the gzip checksum, including the metadata record.
+	_, err = io.Copy(io.Discard, compressed)
+	return err
+}
+
+func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {
+	temporary := ".pending-" + rand.Text()
+	file, err := dataset.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer dataset.Remove(temporary)
+	defer file.Close()
+
+	compressed := gzip.NewWriter(file)
+	encoder := json.NewEncoder(compressed)
+	if err := encoder.Encode(header); err != nil {
+		return 0, 0, err
+	}
+	var count int64
+	if err := read(header.First, header.Last, func(article nntp.Overview) error {
+		if err := encoder.Encode(article); err != nil {
+			return err
+		}
+		count++
+		return nil
+	}); err != nil {
+		return 0, 0, err
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, 0, err
+	}
+	if err := compressed.Close(); err != nil {
+		return 0, 0, err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, 0, err
+	}
+	if err := file.Sync(); err != nil {
+		return 0, 0, err
+	}
+	if err := file.Close(); err != nil {
+		return 0, 0, err
+	}
+
+	// A hard link publishes a complete inode and cannot replace an existing chunk.
+	if err := dataset.Link(temporary, chunkName(header.bounds)); err != nil {
+		return 0, 0, err
+	}
+	directory, err := dataset.Open(".")
+	if err != nil {
+		return 0, 0, err
+	}
+	defer directory.Close()
+	if err := directory.Sync(); err != nil {
+		return 0, 0, err
+	}
+	return count, info.Size(), nil
+}
