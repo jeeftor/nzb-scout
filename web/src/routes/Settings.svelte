@@ -41,6 +41,7 @@
     { key: 'engines', label: 'Engines', section: 'search' },
     { key: 'check', label: 'Completeness checks', section: 'search' },
     { key: 'directsearch', label: 'Direct search', section: 'directsearch' },
+    { key: 'direct-tuning', label: 'Advanced tuning', section: 'directsearch' },
     { key: 'log', label: 'Logging', section: 'advanced' },
     { key: 'history', label: 'History', section: 'advanced' },
     { key: 'server', label: 'Server', section: 'advanced' },
@@ -48,6 +49,18 @@
   ]
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
+  const directPrimary = ['groups', 'provider', 'hours_back', 'hours_forward', 'enabled']
+  const directLabels: Record<string, string | undefined> = {
+    groups: 'Search groups',
+    provider: 'NNTP provider',
+    hours_back: 'Hours before post date',
+    hours_forward: 'Hours after post date',
+    enabled: 'Enable Direct search',
+    step: 'Headers per batch',
+    connections: 'Parallel connections',
+    first_group_only: 'First available group only',
+    timeout: 'Scan timeout',
+  }
   const settingHelp: Record<string, string | undefined> = {
     'search.concurrency': 'Maximum number of engines that can run at once in the same search stage.',
     'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
@@ -105,14 +118,19 @@
     for (const [path, field] of Object.entries(view?.fields ?? {})) {
       const [name, item, key] = path.split('.')
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
-      const group = name === 'engines' && item === 'directsearch' ? 'directsearch' : name
+      let group = name
+      if (name === 'engines' && item === 'directsearch') {
+        group = directPrimary.includes(key) ? 'directsearch' : 'direct-tuning'
+      }
       const fields = grouped.get(group) ?? []
-      if (path === directGroupsPath) fields.unshift([path, field])
-      else fields.push([path, field])
+      fields.push([path, field])
       grouped.set(group, fields)
     }
     return configGroups.flatMap((group) => {
       const fields = grouped.get(group.key)
+      if (group.key === 'directsearch') {
+        fields?.sort(([left], [right]) => directPrimary.indexOf(left.split('.')[2]) - directPrimary.indexOf(right.split('.')[2]))
+      }
       return fields ? [{ ...group, fields }] : []
     })
   })
@@ -122,7 +140,8 @@
     if (!filtering) return groups.filter((group) => group.section === section)
     return groups.flatMap((group) => {
       const fields = group.fields.filter(([path, field]) => {
-        const terms = settingTerms(`${path} ${displayName(path)} ${group.label} ${field.envVar ?? ''} ${field.envFileVar ?? ''}`)
+        const context = group.key === 'direct-tuning' ? 'Direct search' : ''
+        const terms = settingTerms(`${path} ${displayName(path)} ${group.label} ${context} ${field.envVar ?? ''} ${field.envFileVar ?? ''}`)
         return searchWords.every((word) => terms.includes(word))
       })
       return fields.length ? [{ ...group, fields }] : []
@@ -178,10 +197,10 @@
   }
 
   function displayName(path: string) {
-    if (path === directGroupsPath) return 'Search groups'
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
+    if (parts[0] === 'engines' && parts[1] === 'directsearch') return directLabels[name] ?? `Direct search ${label}`
     if (parts.length === 3) return `${engineLabels[parts[1]] ?? parts[1]} ${label}`
     return label.charAt(0).toUpperCase() + label.slice(1)
   }
@@ -389,11 +408,13 @@
   <h1>Settings</h1>
   <label class="setting-search">Find a setting <input type="search" bind:value={settingSearch} /></label>
 </header>
+<div class="settings-layout">
 <nav class="settings-sections" aria-label="Settings sections">
   {#each sections as item (item.key)}
     <button type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
   {/each}
 </nav>
+<div class="settings-content">
 
 {#if !filtering && section === 'search'}
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
@@ -525,7 +546,7 @@
               {/each}
             </div>
           {:else}
-            <details open={group.key === 'search'}>
+            <details open={group.key === 'search'} class:direct-tuning={group.key === 'direct-tuning'}>
               <summary>{group.label}</summary>
               {#each group.fields as [path, field] (path)}
                 {@render configurationField(path, field)}
@@ -576,6 +597,8 @@
     {#if buildDate}<span>Built <time datetime={buildDate}>{new Date(buildDate).toLocaleDateString()}</time></span>{/if}
   </footer>
 {/if}
+</div>
+</div>
 
 <style>
   .settings-heading { display: grid; gap: .75rem 1.5rem; margin-block-end: 1rem; }
@@ -583,7 +606,8 @@
   .setting-search { display: grid; gap: .375rem; }
   .settings-sections { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin-block-end: 1rem; }
   .settings-sections button { min-block-size: 2.75rem; padding-inline: .5rem; }
-  .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); }
+  .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); color: var(--action); }
+  .settings-content { min-inline-size: 0; }
   .service-grid { display: grid; gap: 16px; min-inline-size: 0; margin-block-end: 16px; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
   .engine-panel, .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
@@ -606,6 +630,8 @@
   summary { min-block-size: 44px; padding: 10px 8px; align-content: center; border-radius: 8px; font-weight: 600; cursor: pointer; }
   summary:hover, details[open] summary { background: var(--surface-subtle); }
   summary::marker { color: var(--lichen); }
+  details.direct-tuning { margin-block-start: .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
+  details.direct-tuning summary { padding-inline: .75rem; }
   .matching-group + .matching-group { margin-block-start: 1.5rem; }
   .matching-group h3 { margin-block: 0 .5rem; }
   .config-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; border-block-start: 1px solid var(--line); padding: 12px 8px; align-items: start; }
@@ -635,11 +661,18 @@
   .build-info { border-block-start: 1px solid var(--line); gap: 4px 12px; padding-block: 12px; font-size: var(--t-small); }
   @media (min-width: 820px) {
     .settings-heading { grid-template-columns: minmax(0, 1fr) minmax(16rem, 22rem); align-items: end; }
-    .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
     .config-row { grid-template-columns: minmax(12rem, 1fr) minmax(0, 2fr); }
   }
+  @media (min-width: 1000px) {
+    .settings-layout { display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: clamp(1rem, 3vw, 2rem); align-items: start; }
+    .settings-sections { position: sticky; inset-block-start: 1rem; grid-template-columns: minmax(0, 1fr); gap: .25rem; }
+    .settings-sections button { justify-content: flex-start; padding-inline: .75rem; border-color: transparent; background: transparent; }
+    .settings-sections button:hover { background: var(--surface-subtle); }
+    .service-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+  }
   @media (max-width: 639px) {
-    .settings-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .settings-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
+    .settings-sections button { font-size: var(--t-small); padding-inline: .25rem; }
     .provider-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
     .provider-row button { justify-self: start; }
     .connection-info .mono { font-size: var(--t-small); }

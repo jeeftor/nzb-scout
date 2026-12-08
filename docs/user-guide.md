@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.1/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.2/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.5.1
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.5.2
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.1/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.2/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -78,11 +78,11 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 **Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
 
-Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. Add groups separated by commas in the order you want them searched. Save the changes and restart nzb-scout.
+Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. Add groups separated by commas in the order you want them searched. Open **Advanced tuning** for limits such as the timeout and connections. Save the changes and restart nzb-scout.
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value.
 
-On the Search page, open **Direct search groups and post date** and enter the post date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
+On the Search page, open **Direct search groups and post date** and enter the post date to limit the header scan. The default window covers the selected day, plus 12 hours before and after. If you only know the header, use the indexers without entering a date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
 ## Install the abook.link userscript
 
