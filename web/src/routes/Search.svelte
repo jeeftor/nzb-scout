@@ -611,7 +611,7 @@
         <label>Password <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
       <details class="query-options">
-        <summary>More options</summary>
+        <summary>Direct search groups and post date</summary>
         <div class="query-fields">
           <div>
             <label>Search groups <input class="mono" bind:value={groupDraft} oninput={syncURL} onkeydown={groupEntry} placeholder="alt.binaries.example" aria-describedby={defaultGroups ? 'search-group-defaults' : undefined} /></label>
@@ -635,6 +635,9 @@
             <p id="direct-search-date" class="muted query-note">Required for direct search.</p>
           </div>
         </div>
+      </details>
+      <details class="query-options">
+        <summary>Search engine options</summary>
         {#if engines.length}
           <fieldset>
             <legend>Search engines</legend>

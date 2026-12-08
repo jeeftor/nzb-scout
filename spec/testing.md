@@ -55,4 +55,4 @@ Append `/events` to the job's `Location` URL and use `curl -N` to confirm the st
 
 ### Direct search and availability
 
-Configure an NNTP provider and use **Test connection** in Settings. Enter a known header, newsgroup, and post date in Search and choose **Direct search** under More options. Verify progress, download the generated NZB, and check the reported availability for sample and full checks. If enabled, verify NZBKing separately using a known header.
+Configure an NNTP provider and use **Test connection** in Settings. Enter a known header, newsgroup, and post date in Search and choose **Direct search** under **Search engine options**. Verify progress, download the generated NZB, and check the reported availability for sample and full checks. If enabled, verify NZBKing separately using a known header.

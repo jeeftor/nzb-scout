@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.0/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.1/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.5.0
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.5.1
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.0/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.5.1/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -71,14 +71,18 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 ## Search and send
 
 1. Open **Search**, enter a known header, and optionally add a title and archive password. You can also paste an NZBLNK or open `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching. In a URL, use `%20` for a space and `%2B` for a literal plus sign.
-2. Select **Search**. The engine table shows which indexers ran and which found results. To compare all enabled engines, clear **Stop at first hit** under **More options**.
+2. Select **Search**. The engine table shows which indexers ran and which found results. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
 
 **Download NZB** saves the descriptor for manual import. **Include password in filename** adds the archive password to the downloaded filename in SABnzbd's `{{password}}` format. When you send a result directly, the drawer passes the archive password to SABnzbd separately.
 
 **Check** samples Usenet article availability if you've configured an NNTP provider. Use **Check all segments** in the result details to check every article. Add a provider in **Connection setup** and select it under **Settings → Search & engines → Completeness checks**. Restart nzb-scout to activate the changes. [Provider settings](../spec/config.md#schema)
 
-**Direct search** scans the groups you enter under **More options → Search groups** around the supplied post date. Leave the field blank to use the configured list, which starts with `alt.binaries.mp3.abooks`. To change the list, enter `Search groups` in **Settings → Find a setting**. Add groups separated by commas in the order you want them searched. Save the changes and restart.
+Use **Settings → Direct search** to set your default **Search groups**, NNTP provider, and scan window. Add groups separated by commas in the order you want them searched. Save the changes and restart nzb-scout.
+
+Select the **ⓘ** beside a setting to see what it controls and how to enter its value.
+
+On the Search page, open **Direct search groups and post date** and enter the post date. Leave **Search groups** blank to use the saved defaults, which start with `alt.binaries.mp3.abooks`. Enter groups to override the defaults for this search. To run only Direct search, open **Search engine options** and select only **Direct search**.
 
 ## Install the abook.link userscript
 
