@@ -6,13 +6,14 @@
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let {
-    job, engines, filter, onFilter, scan,
+    job, engines, filter, onFilter, scan, onPrepareDirect,
   }: {
     job: Job
     engines: Engine[]
     filter: string
     onFilter: (name: string) => void
     scan?: { scanned: number; total: number; group?: string }
+    onPrepareDirect?: () => void
   } = $props()
 
   const names: Record<string, string> = {
@@ -94,22 +95,22 @@
 </script>
 
 {#if lanes.length}
-  <section class="sweep" aria-labelledby="sweep-title">
-    <h2 id="sweep-title">Search engines</h2>
+  <section class="sweep" aria-label="Search engine activity">
     <div class="sweep-lanes">
       {#each lanes as lane (lane.name)}
+        {@const prepare = lane.name === 'directsearch' ? onPrepareDirect : undefined}
         <button
           type="button"
           class="lane"
           data-status={lane.state?.status || 'disabled'}
           data-lock={firstFound === lane.name ? 'true' : undefined}
           data-stopped={lane.state?.status === 'skipped' && lane.state.durationMs ? 'true' : undefined}
-          aria-pressed={filter === lane.name}
-          onclick={() => onFilter(filter === lane.name ? '' : lane.name)}
+          aria-pressed={prepare ? undefined : filter === lane.name}
+          onclick={() => prepare ? prepare() : onFilter(filter === lane.name ? '' : lane.name)}
         >
           <span class="lane-name">{names[lane.name] || lane.name}</span>
           <span class="lane-track" class:elapsed-track={lane.name !== 'directsearch' || !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
-          <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
+          <span class="lane-status">{prepare ? 'Add a post date to run Direct search' : label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
     </div>
@@ -128,12 +129,8 @@
 
 <style>
   .sweep {
-    padding: clamp(.625rem, 1.75vw, 1rem);
-    border: 1px solid var(--line);
-    border-radius: var(--panel-radius);
-    background: var(--petrol-raised);
+    padding: 0 clamp(.625rem, 1.75vw, 1rem) .625rem;
   }
-  .sweep h2 { margin: .25rem .5rem .875rem; }
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
@@ -151,7 +148,6 @@
   .axis-ticks span:last-child { grid-column: 6; justify-self: end; }
   .sr-update { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   @media (max-width: 639px) {
-    .sweep h2 { margin: .25rem .25rem .625rem; }
     .lane-axis { display: none; }
   }
 </style>

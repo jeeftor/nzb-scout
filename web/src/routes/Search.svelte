@@ -63,6 +63,10 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
+  let postDateInput = $state<HTMLInputElement>()
+  let directOptions = $state<HTMLDetailsElement>()
+  const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
+  const canPrepareDirect = $derived(noMatches && !job?.query.date && engines.some(({ name, enabled }) => name === 'directsearch' && enabled))
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
@@ -443,11 +447,22 @@
     syncURL()
   }
 
-  function edit() {
+  function edit(prepareDirect = false) {
+    if (prepareDirect) {
+      enginesPicked = true
+      selectedEngines = ['directsearch']
+    }
     editing = true
     confirmSend = false
     syncURL()
-    requestAnimationFrame(() => headerInput?.focus())
+    requestAnimationFrame(() => {
+      if (prepareDirect && directOptions) {
+        directOptions.open = true
+        postDateInput?.focus()
+      } else {
+        headerInput?.focus()
+      }
+    })
   }
 
   function keydown(event: KeyboardEvent) {
@@ -587,12 +602,27 @@
       {:else if report?.status === 'failed'}Check failed
       {:else if report && percent !== undefined}{percent.toFixed(1)}%
       {:else if report}View check
-      {:else}Check
+      {:else}Check availability
       {/if}
     </button>
   {:else if capabilities?.checksAvailable === false}
     <span class="muted">NNTP required</span>
   {/if}
+{/snippet}
+
+{#snippet engineDetails(current: Job)}
+  {#key current.id}
+    {#if engines.length || Object.keys(current.engines).length}
+      <details class="engine-details" open={current.status !== 'done' || !!filter}>
+        <summary>Search engines</summary>
+        <SearchSweep
+          job={current} {engines} {filter} {scan}
+          onFilter={(value) => { filter = value }}
+          onPrepareDirect={canPrepareDirect ? () => edit(true) : undefined}
+        />
+      </details>
+    {/if}
+  {/key}
 {/snippet}
 
 <div class="search-page" class:editing>
@@ -610,7 +640,7 @@
         <label>Title <input bind:value={title} oninput={syncURL} maxlength="512" /></label>
         <label>Password <input type="text" bind:value={password} oninput={syncURL} maxlength="512" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
       </div>
-      <details class="query-options">
+      <details class="query-options" bind:this={directOptions}>
         <summary>Direct search groups and post date</summary>
         <div class="query-fields">
           <div>
@@ -631,7 +661,7 @@
             {/if}
           </div>
           <div>
-            <label>Post date <input type="date" value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
+            <label>Post date <input type="date" bind:this={postDateInput} value={displayDate(date)} onchange={(event) => { date = event.currentTarget.value; syncURL() }} aria-describedby="direct-search-date" /></label>
             <p id="direct-search-date" class="muted query-note">Direct search uses this date to limit the header scan. Indexers can search without a date.</p>
           </div>
         </div>
@@ -683,19 +713,18 @@
       </details>
     </aside>
   {:else if job}
+    {@const hasTitle = !!job.query.title && job.query.title !== job.query.header}
     <div class="header-slip query-summary">
       <div>
-        <h1 class="mono">{job.query.header}</h1>
-        {#if job.query.title !== job.query.header}<p>{job.query.title}</p>{/if}
+        <h1 class:mono={!hasTitle}>{hasTitle ? job.query.title : job.query.header}</h1>
+        {#if hasTitle}<p>Usenet header <code>{job.query.header}</code></p>{/if}
       </div>
       <div class="form-actions">
-        <button type="button" class="button-ghost" onclick={edit}>Edit</button>
+        <button type="button" class="button-ghost" onclick={() => edit()}>Edit</button>
         <button type="button" onclick={() => { confirmSend = false; void start() }} disabled={busy}>Search again</button>
       </div>
     </div>
-    {#key job.id}
-      <SearchSweep {job} {engines} {filter} {scan} onFilter={(value) => { filter = value }} />
-    {/key}
+    {#if !noMatches}{@render engineDetails(job)}{/if}
   {/if}
 
   {#if error || job?.error || job?.send?.error}
@@ -728,21 +757,26 @@
         {/if}
         <div class="results-toolbar">
           <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
-          <label>Sort
-            <select bind:value={sort}>
-              <option value="newest">Newest</option>
-              <option value="size">Size</option>
-              <option value="files">Files</option>
-              <option value="complete">Completeness</option>
-            </select>
-          </label>
+          <div class="results-tools">
+            {#if filter && shown.length}
+              <button type="button" class="button-ghost" aria-label={`Clear ${engineNames[filter] || filter} filter`} onclick={() => { filter = '' }}>{engineNames[filter] || filter} ×</button>
+            {/if}
+            <label>Sort
+              <select bind:value={sort}>
+                <option value="newest">Newest</option>
+                <option value="size">Size</option>
+                <option value="files">Files</option>
+                <option value="complete">Completeness</option>
+              </select>
+            </label>
+          </div>
         </div>
         {#if filter && !shown.length}
           <p class="empty-state">This engine has no matches. <button class="button-ghost" type="button" onclick={() => { filter = '' }}>Clear filter</button></p>
         {:else}
           <table class="result-table">
             <thead>
-              <tr><th scope="col">Subject</th><th scope="col">Size</th><th scope="col">Files</th><th scope="col">Age</th><th scope="col">Complete</th><th scope="col">Actions</th></tr>
+              <tr><th scope="col">Subject</th><th scope="col">Size</th><th scope="col">Files</th><th scope="col">Age</th><th scope="col">Availability</th><th scope="col">Actions</th></tr>
             </thead>
             <tbody>
               {#each shown as result (result.id)}
@@ -765,6 +799,7 @@
                   <td class="result-actions">
                     {#if sabConfigured}
                       <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                      <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
                     {:else}
                       <button type="button" class="button-primary" onclick={() => saveResult(result.id)}>Download NZB</button>
                     {/if}
@@ -783,9 +818,7 @@
                         <span>{result.poster || 'Poster unavailable'}</span>
                         {#if result.groups?.length}<span class="mono">{result.groups.join(', ')}</span>{/if}
                         <span>{result.engines.map((engine) => engineNames[engine] || engine).join(', ')}</span>
-                        {#if sabConfigured}
-                          <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
-                        {:else}
+                        {#if !sabConfigured}
                           <button type="button" class="button-ghost" onclick={() => saveResult(result.id, true)}>Download with password in filename</button>
                         {/if}
                       </div>
@@ -824,10 +857,23 @@
       {:else if job.status === 'running'}
         <p class="empty-state" role="status">Searching for posts…</p>
       {:else if job.status === 'done'}
-        <p class="empty-state">Nothing found. Check the header for typos and try again.</p>
+        <div class="empty-outcome">
+          <div>
+            <h2>No matching posts</h2>
+            {#if canPrepareDirect}
+              <p>Direct search can scan your provider’s headers around the post date.</p>
+            {:else}
+              <p>Review the engine results or try another header.</p>
+            {/if}
+          </div>
+          {#if canPrepareDirect && !editing}
+            <button type="button" class="button-action" onclick={() => edit(true)}>Prepare Direct search</button>
+          {/if}
+        </div>
       {/if}
     </section>
   {/if}
+  {#if !editing && noMatches && job}{@render engineDetails(job)}{/if}
 
   {#if target}
     <SendDrawer
@@ -874,7 +920,11 @@
   .query-summary > div { min-width: 0; }
   .query-summary h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
   .query-summary p { margin-block: .375rem 0; color: var(--lichen); overflow-wrap: anywhere; }
-  .form-actions, .results-toolbar, .result-actions, .search-notice { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+  .query-summary { border-inline-start: .2rem solid var(--action); }
+  .engine-details { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); }
+  .engine-details summary { padding: .75rem 1rem; min-block-size: 2.75rem; font-weight: 700; cursor: pointer; }
+  .engine-details summary::marker { color: var(--lichen); }
+  .form-actions, .results-toolbar, .results-tools, .result-actions, .search-notice { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
   .form-actions { justify-content: end; }
   .search-form .button-action { min-inline-size: 7rem; }
   .results { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
@@ -902,6 +952,7 @@
   .indexer-complete { display: block; font-size: var(--t-small); }
   .mobile-check { display: none; }
   .result-table td.result-actions { display: table-cell; }
+  .result-actions button { margin-block: .125rem; }
   .result-actions span { margin-block-start: .375rem; }
   .status-pill { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 2rem; white-space: nowrap; }
   .status-pill[data-status="completed"] { color: var(--verdigris); }
@@ -911,17 +962,25 @@
   .search-notice { padding: .75rem 1rem; border-block-end: 1px solid var(--line); }
   .search-notice p { margin: 0; }
   .empty-state { min-height: 2.75rem; margin: 0; padding: 1rem; }
+  .empty-outcome { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 1rem; padding: clamp(1rem, 2.5vw, 1.75rem); border-radius: inherit; background: linear-gradient(110deg, var(--surface-subtle), var(--petrol-raised) 75%); }
+  .empty-outcome h2 { margin: 0 0 .375rem; }
+  .empty-outcome p { margin: 0; color: var(--lichen); }
   .toast { position: fixed; inset: auto auto 1rem 1rem; max-width: min(32rem, calc(100% - 2rem)); padding: .75rem 1rem; margin: 0; background: var(--petrol-raised); border: 1px solid var(--line); border-radius: 6px; z-index: 2; }
   @media (max-width: 767px) {
     .query-fields { grid-template-columns: 1fr; }
     .result-table, .result-table tbody, .result-table tr, .result-table td { display: block; }
     .result-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
     .result-table .desktop-result-meta { display: none; }
-    .result-table td.result-actions { display: flex; }
+    .result-table td.result-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .375rem; }
+    .result-actions > .button-primary { grid-column: 1 / -1; }
+    .result-actions button { padding-inline: .45rem; }
+    .result-actions .status-pill { grid-column: 1 / -1; justify-self: start; }
     .result-table tbody td { border: 0; padding: .25rem .875rem; }
     .result-table tbody tr { border-block-start: 1px solid var(--line); padding-block: .5rem; }
     .mobile-result-meta { display: block; margin: 0 0 .25rem; }
     .mobile-check { display: block; }
+    .mobile-check:empty { display: none; }
+    .mobile-check button { width: 100%; }
     .toast { inset: 1rem 1rem auto; }
   }
   @media (max-width: 639px) {
