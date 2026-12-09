@@ -43,6 +43,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
     permissions:
       contents: read
+      packages: write
 
   release:
     name: Publish the versioned release
@@ -105,8 +106,57 @@ jobs:
             printf '%s\n' "$output" >&2
             exit 1
           fi
-      - name: Build and publish the versioned image
+      - name: Promote the staged release images
+        id: staged
         if: steps.existing.outputs.found == 'false'
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}
+          VERSION: ${{ steps.metadata.outputs.version }}
+          COMMIT: ${{ steps.metadata.outputs.commit }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          refs=()
+          for arch in amd64 arm64; do
+            ref="$IMAGE:ci-$tree-$arch"
+            if ! index=$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>/dev/null); then
+              printf 'No staged %s image at %s; building fresh images.\n' "$arch" "$ref"
+              exit 0
+            fi
+            if ! printf '%s' "$index" | jq -e --arg version "$VERSION" --arg arch "$arch" '
+              [.. | objects | .annotations? // empty | .["org.opencontainers.image.version"]? // empty] as $versions
+              | ($versions | any(. == $version))
+                and (((.manifests // []) | map(select(.platform.os == "linux")) | map(.platform.architecture)) as $archs
+                     | ($archs | length) == 0 or ($archs | index($arch) != null))
+            ' >/dev/null; then
+              printf 'Staged %s image at %s does not carry version %s; building fresh images.\n' "$arch" "$ref" "$VERSION"
+              exit 0
+            fi
+            refs+=("$ref")
+          done
+          if docker buildx imagetools create --dry-run \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              --annotation "index:org.opencontainers.image.revision=$COMMIT" \
+              -t "$IMAGE:$VERSION" "${refs[@]}" > "$RUNNER_TEMP/staged-index.json" &&
+             jq -e --arg version "$VERSION" --arg commit "$COMMIT" '
+               . as $index
+               | [.manifests[] | select(.platform.os == "linux")] as $images
+               | .annotations["org.opencontainers.image.version"] == $version
+                 and .annotations["org.opencontainers.image.revision"] == $commit
+                 and ([$images[].platform.architecture] | sort) == ["amd64", "arm64"]
+                 and all($images[]; .digest as $image | any($index.manifests[];
+                   .annotations["vnd.docker.reference.type"] == "attestation-manifest"
+                   and .annotations["vnd.docker.reference.digest"] == $image))
+             ' "$RUNNER_TEMP/staged-index.json" >/dev/null; then
+            docker buildx imagetools create \
+              --annotation "index:org.opencontainers.image.version=$VERSION" \
+              --annotation "index:org.opencontainers.image.revision=$COMMIT" \
+              -t "$IMAGE:$VERSION" "${refs[@]}"
+            printf 'promoted=true\n' >> "$GITHUB_OUTPUT"
+          else
+            printf 'Staged images failed index verification; building fresh images.\n'
+          fi
+      - name: Build and publish the versioned image
+        if: steps.existing.outputs.found == 'false' && steps.staged.outputs.promoted != 'true'
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .

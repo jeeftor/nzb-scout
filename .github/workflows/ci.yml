@@ -6,6 +6,7 @@ on:
 
 permissions:
   contents: read
+  packages: write
 
 jobs:
   go:
@@ -106,6 +107,36 @@ jobs:
         run: |
           date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
           printf 'date=%s\n' "$date" >> "$GITHUB_OUTPUT"
+      - name: Resolve the release candidate version
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          printf 'tree=%s\nimage=ghcr.io/%s/nzb-scout\n' "$tree" "$owner" >> "$GITHUB_OUTPUT"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          version=$(awk '/^## /{print $2; exit}' CHANGELOG.md)
+          count=1
+          if [[ $version =~ $semver ]] &&
+             refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref' 2>/dev/null); then
+            if printf '%s\n' "$refs" | grep -qxF "refs/tags/v$version"; then
+              count=1
+            else
+              count=0
+            fi
+          fi
+          push=false
+          if [[ $version =~ $semver && $count == "0" &&
+                ( $GITHUB_EVENT_NAME != pull_request || ( -n "$HEAD_REPO" && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ) ) ]]; then
+            push=true
+          fi
+          if [[ $push == true ]]; then
+            printf 'version=%s\npush=true\n' "$version" >> "$GITHUB_OUTPUT"
+          else
+            printf 'version=dev\npush=false\n' >> "$GITHUB_OUTPUT"
+          fi
       - name: Build and load the container image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -113,7 +144,7 @@ jobs:
           tags: ${{ env.IMAGE }}
           load: true
           build-args: |
-            VERSION=dev
+            VERSION=${{ steps.staging.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.metadata.outputs.date }}
           cache-from: type=gha,scope=nzb-scout-ci
@@ -139,6 +170,31 @@ jobs:
         run: sh scripts/compose-smoke.sh "$IMAGE"
       - name: Check writable and read-only config file binds
         run: sh scripts/config-bind-smoke.sh "$IMAGE"
+      - name: Sign in to GHCR for image staging
+        if: steps.staging.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage the amd64 image for release promotion
+        if: steps.staging.outputs.push == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.staging.outputs.image }}:ci-${{ steps.staging.outputs.tree }}-amd64
+          build-args: |
+            VERSION=${{ steps.staging.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          annotations: |
+            index:org.opencontainers.image.version=${{ steps.staging.outputs.version }}
+            index:org.opencontainers.image.revision=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=nzb-scout-ci
 
   image-arm64:
     name: arm64 image checks
@@ -161,6 +217,36 @@ jobs:
         run: |
           date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
           printf 'date=%s\n' "$date" >> "$GITHUB_OUTPUT"
+      - name: Resolve the release candidate version
+        id: staging
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          tree=$(git rev-parse 'HEAD^{tree}')
+          owner=$(printf '%s' "$GITHUB_REPOSITORY_OWNER" | tr '[:upper:]' '[:lower:]')
+          printf 'tree=%s\nimage=ghcr.io/%s/nzb-scout\n' "$tree" "$owner" >> "$GITHUB_OUTPUT"
+          semver='^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
+          version=$(awk '/^## /{print $2; exit}' CHANGELOG.md)
+          count=1
+          if [[ $version =~ $semver ]] &&
+             refs=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/v$version" --jq '.[].ref' 2>/dev/null); then
+            if printf '%s\n' "$refs" | grep -qxF "refs/tags/v$version"; then
+              count=1
+            else
+              count=0
+            fi
+          fi
+          push=false
+          if [[ $version =~ $semver && $count == "0" &&
+                ( $GITHUB_EVENT_NAME != pull_request || ( -n "$HEAD_REPO" && "$HEAD_REPO" == "$GITHUB_REPOSITORY" ) ) ]]; then
+            push=true
+          fi
+          if [[ $push == true ]]; then
+            printf 'version=%s\npush=true\n' "$version" >> "$GITHUB_OUTPUT"
+          else
+            printf 'version=dev\npush=false\n' >> "$GITHUB_OUTPUT"
+          fi
       - name: Export the arm64 image filesystem
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -168,7 +254,7 @@ jobs:
           platforms: linux/arm64
           outputs: type=local,dest=${{ runner.temp }}/nzb-scout-arm64
           build-args: |
-            VERSION=dev
+            VERSION=${{ steps.staging.outputs.version }}
             COMMIT=${{ github.sha }}
             BUILD_DATE=${{ steps.metadata.outputs.date }}
           cache-from: |
@@ -186,3 +272,30 @@ jobs:
           test -s "$notices/web/archivo-OFL.txt"
           test -s "$notices/web/martian-mono-OFL.txt"
           "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-arm64/nzb-scout"
+      - name: Sign in to GHCR for image staging
+        if: steps.staging.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Stage the arm64 image for release promotion
+        if: steps.staging.outputs.push == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ steps.staging.outputs.image }}:ci-${{ steps.staging.outputs.tree }}-arm64
+          build-args: |
+            VERSION=${{ steps.staging.outputs.version }}
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          annotations: |
+            index:org.opencontainers.image.version=${{ steps.staging.outputs.version }}
+            index:org.opencontainers.image.revision=${{ github.sha }}
+          sbom: true
+          provenance: mode=max
+          cache-from: |
+            type=gha,scope=nzb-scout-ci
+            type=gha,scope=nzb-scout-ci-arm64
