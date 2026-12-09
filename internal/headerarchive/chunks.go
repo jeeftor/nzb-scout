@@ -54,7 +54,13 @@ type Progress struct {
 	// SkippedFailedPositions counts uncovered positions skipped because an
 	// earlier run exhausted its retry budget on them.
 	SkippedFailedPositions int64 `json:"skippedFailedPositions,omitempty"`
-	retentionGap           bool
+	// ActiveFirst and ActiveLast bound the article range of the chunk
+	// currently being fetched, serialized as strings because article
+	// positions can exceed JavaScript's safe integer range. Both are zero
+	// when no fetch is in flight.
+	ActiveFirst  int64 `json:"activeFirst,omitempty,string"`
+	ActiveLast   int64 `json:"activeLast,omitempty,string"`
+	retentionGap bool
 }
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
@@ -231,52 +237,65 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	overview := func(first, last int64, visit func(nntp.Overview) error) error {
 		return session.Overview(first, last, visit)
 	}
-	for _, gap := range gaps {
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
+	// The deferred clear keeps the reported range accurate when a run ends,
+	// cancels, or fails, including while a chunk is retrying in place.
+	err = func() error {
+		defer func() {
+			if progress.ActiveFirst != 0 || progress.ActiveLast != 0 {
+				progress.ActiveFirst, progress.ActiveLast = 0, 0
+				update(progress)
 			}
-			header.bounds = gap
-			if ascending {
-				header.Last = gap.First + min(BatchPositions-1, gap.Last-gap.First)
-			} else {
-				header.First = max(gap.First, gap.Last-BatchPositions+1)
-			}
-			count, size, err := fetchChunk(ctx, dataset, header, provider, &session, overview)
-			if err != nil {
-				if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
-					if markErr := options.index.MarkFailed(ctx, providerName, group, header.bounds, err); markErr != nil {
-						return fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
+		}()
+		for _, gap := range gaps {
+			for {
+				if err := ctx.Err(); err != nil {
+					return err
+				}
+				header.bounds = gap
+				if ascending {
+					header.Last = gap.First + min(BatchPositions-1, gap.Last-gap.First)
+				} else {
+					header.First = max(gap.First, gap.Last-BatchPositions+1)
+				}
+				progress.ActiveFirst, progress.ActiveLast = header.First, header.Last
+				update(progress)
+				count, size, err := fetchChunk(ctx, dataset, header, provider, &session, overview)
+				if err != nil {
+					if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
+						if markErr := options.index.MarkFailed(ctx, providerName, group, header.bounds, err); markErr != nil {
+							return fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
+						}
+					}
+					return err
+				}
+				if options.index != nil {
+					if info, statErr := dataset.Stat(chunkName(header.bounds)); statErr == nil {
+						if markErr := options.index.MarkSaved(ctx, providerName, group, header.bounds, info.Size(), info.ModTime().UnixNano()); markErr != nil {
+							return fmt.Errorf("record saved archive range: %w", markErr)
+						}
 					}
 				}
-				return err
-			}
-			if options.index != nil {
-				if info, statErr := dataset.Stat(chunkName(header.bounds)); statErr == nil {
-					if markErr := options.index.MarkSaved(ctx, providerName, group, header.bounds, info.Size(), info.ModTime().UnixNano()); markErr != nil {
-						return fmt.Errorf("record saved archive range: %w", markErr)
-					}
+				if options.onChunkSaved != nil {
+					options.onChunkSaved(header.bounds)
 				}
-			}
-			if options.onChunkSaved != nil {
-				options.onChunkSaved(header.bounds)
-			}
-			progress.ScannedPositions += header.Last - header.First + 1
-			progress.FetchedHeaders += count
-			progress.StoredBytes += size
-			progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
-			update(progress)
-			if header.bounds == gap {
-				break
-			}
-			if ascending {
-				gap.First = header.Last + 1
-			} else {
-				gap.Last = header.First - 1
+				progress.ScannedPositions += header.Last - header.First + 1
+				progress.FetchedHeaders += count
+				progress.StoredBytes += size
+				progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
+				update(progress)
+				if header.bounds == gap {
+					break
+				}
+				if ascending {
+					gap.First = header.Last + 1
+				} else {
+					gap.Last = header.First - 1
+				}
 			}
 		}
-	}
-	return nil
+		return nil
+	}()
+	return err
 }
 
 func uncoveredRanges(target bounds, covered []bounds) []bounds {

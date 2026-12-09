@@ -572,6 +572,8 @@ paths:
                     properties:
                       processedPositions: {type: integer, format: int64, minimum: 0}
                       targetPositions: {type: integer, format: int64, minimum: 1}
+                      activeFirst: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk currently being fetched.}
+                      activeLast: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk currently being fetched.}
   /api/v1/header-archive:
     get:
       operationId: headerArchiveInventory
@@ -1401,6 +1403,8 @@ components:
         fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
         skippedFailedPositions: {type: integer, format: int64, minimum: 0, description: Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.}
+        activeFirst: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk currently being fetched. Present only while a fetch is in flight.}
+        activeLast: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk currently being fetched. Present only while a fetch is in flight.}
         failedRanges:
           type: array
           description: Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared.
