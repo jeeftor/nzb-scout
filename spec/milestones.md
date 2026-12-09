@@ -108,4 +108,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M70 | **Userscript install indicator** (ui.md). Let the userscript report its version on the nzb-scout User Script page. | Verify the page shows not-detected by default, installed with the served version after injection, and the metadata version stays in sync. |
 
+| M71 | **Archive index and failure memory** (header-archive-pilot.md). Track saved/failed ranges in a local SQLite index, skip failed ranges on later runs, and treat dial timeouts as transient. | Verify coverage loads from the index, a dead range is recorded once and skipped, clearing failed marks restores retries, and a flaky dial recovers within the retry budget. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
