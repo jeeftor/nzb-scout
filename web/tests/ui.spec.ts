@@ -107,7 +107,7 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
   return { sent, searches, oneShots, changes };
 }
 
-test('the first-visit guide keeps Search usable and can be reopened from Settings', async ({ page }) => {
+test('the first-visit guide keeps Search usable and can be reopened from Settings', async ({ page }, testInfo) => {
   const { searches, changes } = await mockAPI(page, { sabConfigured: false, checksAvailable: false });
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
     { name: 'nzbindex', enabled: true, order: 1 },
@@ -134,6 +134,7 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await expect(header).toBeEditable();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
+  await page.screenshot({ path: testInfo.outputPath('first-visit-search-guide-phone-dark.png'), fullPage: true, animations: 'disabled' });
   await guide.getByRole('button', { name: 'Start searching' }).press('Enter');
   await expect(guide).toHaveCount(0);
   await expect(header).toBeFocused();
@@ -316,7 +317,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
 }
 
 for (const colorScheme of ['dark', 'light'] as const) {
-  test(`Search shows each result source before and after a merge in ${colorScheme} theme`, async ({ page }) => {
+  test(`Search shows each result source before and after a merge in ${colorScheme} theme`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 320, height: 844 });
     await mockAPI(page);
@@ -371,13 +372,14 @@ for (const colorScheme of ['dark', 'light'] as const) {
       node instanceof HTMLImageElement && node.alt === '' && node.naturalWidth > 0
       && new URL(node.src).origin === window.location.origin,
     ))).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`search-engine-activity-and-merged-result-${colorScheme}.png`), fullPage: true, animations: 'disabled' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     await checkAccessibility(page);
   });
 }
 
 for (const colorScheme of ['dark', 'light'] as const) {
-  test(`History shows every result engine and distinct failure status in ${colorScheme} theme`, async ({ page }) => {
+  test(`History shows every result engine and distinct failure status in ${colorScheme} theme`, async ({ page }, testInfo) => {
     await page.emulateMedia({ colorScheme });
     await page.setViewportSize({ width: 320, height: 844 });
     await mockAPI(page);
@@ -433,6 +435,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(row('Active search').getByText('Searching')).toBeVisible();
     await expect(row('Cancelled search').getByText('Cancelled', { exact: true })).toBeVisible();
     await expect(row('Empty search').getByText('Nothing found')).toBeVisible();
+    await page.screenshot({ path: testInfo.outputPath(`history-outcomes-${colorScheme}.png`), fullPage: true, animations: 'disabled' });
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
     await checkAccessibility(page);
   });
@@ -771,7 +774,7 @@ test('reduced motion keeps the sweep and send drawer static', async ({ page }) =
   await expect(drawer).toHaveCSS('transition-duration', '0s');
 });
 
-test('the userscript walkthrough has install links and accessible screenshot previews', async ({ page }) => {
+test('the userscript walkthrough has install links and accessible screenshot previews', async ({ page }, testInfo) => {
   await mockAPI(page);
   await page.goto('/user-script');
   await expect(page.getByRole('link', { name: 'Violentmonkey' })).toHaveAttribute('href', 'https://violentmonkey.github.io/get-it/');
@@ -807,6 +810,8 @@ test('the userscript walkthrough has install links and accessible screenshot pre
   expect(bounds).not.toBeNull();
   expect(bounds!.y).toBeGreaterThanOrEqual(0);
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(720);
+  await expect.poll(() => lastPreview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+  await page.screenshot({ path: testInfo.outputPath('userscript-send-preview-desktop.png'), animations: 'disabled' });
   await page.keyboard.press('Escape');
   await expect(lastPreview).toBeHidden();
 
@@ -1607,7 +1612,7 @@ for (const date of ['2026-12-08', undefined]) {
   });
 }
 
-test('a search with no matches offers diagnostics without prompting for a date', async ({ page }) => {
+test('a search with no matches offers diagnostics without prompting for a date', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
   const emptyJob: Job = {
     ...job, hit: undefined, results: [],
@@ -1631,6 +1636,7 @@ test('a search with no matches offers diagnostics without prompting for a date',
   await expect(page.getByRole('button', { name: /Direct search.*needs a post date/ })).toBeVisible();
   await expect(page.getByText('Review the engine results or try another header.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Prepare Direct search' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('search-no-matches-and-diagnostics.png'), fullPage: true, animations: 'disabled' });
   expect(searches).toEqual([]);
 });
 

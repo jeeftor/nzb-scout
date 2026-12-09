@@ -57,6 +57,7 @@ test('searches abook.link and retries a page without losing results or submitted
   await page.screenshot({ path: testInfo.outputPath('abook-catalogue-phone.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 1440, height: 900 });
   await expect(signIn).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('abook-catalogue-desktop.png'), fullPage: true, animations: 'disabled' });
   await page.setViewportSize({ width: 640, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);
 
@@ -65,6 +66,7 @@ test('searches abook.link and retries a page without losing results or submitted
   await more.click();
   await expect(page.getByRole('alert')).toHaveText('Try again in 15 seconds.');
   await expect(discussion).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('abook-catalogue-pagination-retry.png'), fullPage: true, animations: 'disabled' });
 
   await more.click();
   await expect(page.getByRole('heading', { name: 'Older Release' })).toBeVisible();
@@ -81,7 +83,7 @@ test('searches abook.link and retries a page without losing results or submitted
   expect(Object.fromEntries(queries[3])).toEqual({ title: 'Another Book', narrator: 'Test Reader' });
 });
 
-test('directs an unconfigured catalogue to Settings and checks a configured key explicitly', async ({ page }) => {
+test('directs an unconfigured catalogue to Settings and checks a configured key explicitly', async ({ page }, testInfo) => {
   await mockShell(page, false);
   await page.setViewportSize({ width: 320, height: 844 });
   await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields: {} } }));
@@ -96,6 +98,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await page.goto('/abook');
   await expect(page.getByText('Catalogue search requires an abook.link API key.', { exact: false })).toBeVisible();
   await expect(page.getByRole('form', { name: 'Search abook.link' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('abook-catalogue-setup-required.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('link', { name: 'Open connection settings' }).click();
   const connection = page.getByRole('region', { name: 'abook.link' });
   await expect(connection.getByText('Security → API keys', { exact: true })).toBeVisible();
@@ -124,6 +127,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
     await expect(page.getByRole('region', { name: 'Connection setup' })).toBeVisible();
     await expect(page.getByText('No settings match your search.')).toBeHidden();
   }
+  await page.screenshot({ path: testInfo.outputPath('settings-find-abook-forum-account.png'), fullPage: true, animations: 'disabled' });
   await settingsSearch.fill('nonexistent setting');
   await expect(connection).toBeHidden();
   await expect(page.getByText('No settings match your search.')).toBeVisible();
