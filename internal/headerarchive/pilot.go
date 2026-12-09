@@ -3,6 +3,7 @@ package headerarchive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"sync"
 	"time"
@@ -116,7 +117,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 		p.status.Error = "Check the archive mount, its marker file, and write permissions."
 	default:
 		p.status.State = "failed"
-		p.status.Error = "The header archive stopped. Check the provider connection and server logs. Run again to reuse completed ranges."
+		p.status.Error = fmt.Sprintf("The header archive stopped: %v. Completed ranges are kept; run again to resume.", err)
 	}
 	if err != nil && p.status.State == "failed" {
 		p.logger.Warn("Header archive run stopped", "provider", name, "group", group, "scheduled", options.catchup, "error", err)

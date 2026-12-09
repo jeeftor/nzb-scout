@@ -283,9 +283,28 @@ func (s *Session) readLine() (string, error) {
 	return strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r"), nil
 }
 
+// ErrTransient marks NNTP failures that may succeed on a fresh session, such as
+// dropped connections, read timeouts, and server-side errors. Callers can retry
+// these; other errors (cancellation, local faults, permanent responses) are not
+// wrapped and fail fast.
+var ErrTransient = errors.New("transient NNTP error")
+
+func transient(message string) error {
+	return fmt.Errorf("%w: %s", ErrTransient, message)
+}
+
+func IsTransient(err error) bool {
+	return errors.Is(err, ErrTransient)
+}
+
 func unexpected(operation string, code int) error {
 	// Response text can contain query data or credentials echoed by the server.
-	return fmt.Errorf("unexpected NNTP %s response (%d)", operation, code)
+	message := fmt.Sprintf("unexpected NNTP %s response (%d)", operation, code)
+	// NNTP 4xx answers are permanent for the request; 5xx and 423 are worth a retry.
+	if code >= 500 || code == 423 {
+		return transient(message)
+	}
+	return errors.New(message)
 }
 
 func connectionError(ctx context.Context, message string) error {
@@ -295,7 +314,7 @@ func connectionError(ctx context.Context, message string) error {
 	if deadline, ok := ctx.Deadline(); ok && !deadline.After(time.Now()) {
 		return fmt.Errorf("%s: %w", message, context.DeadlineExceeded)
 	}
-	return errors.New(message)
+	return transient(message)
 }
 
 func validCredential(value string, allowSpace bool) bool {

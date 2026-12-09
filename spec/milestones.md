@@ -100,4 +100,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M66 | **abook.link forum account test and board picker** (abook-catalogue.md). Test the two connections separately and load visible boards. | Verify fixture login, secret handling, scope display, board selection, and manual fallback. |
 
+| M67 | **Archive fetch retries** (header-archive-pilot.md). Retry transient NNTP failures during archive runs with backoff and a bounded budget, then report the exhausted error on Headers. | Verify a flaky provider recovers mid-run, a dead provider fails after the budget with saved ranges intact, and fatal errors still stop immediately. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

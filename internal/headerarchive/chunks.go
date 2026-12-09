@@ -196,6 +196,9 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		slices.Reverse(gaps)
 	}
 	fetchStarted := time.Now()
+	overview := func(first, last int64, visit func(nntp.Overview) error) error {
+		return session.Overview(first, last, visit)
+	}
 	for _, gap := range gaps {
 		for {
 			if err := ctx.Err(); err != nil {
@@ -207,9 +210,9 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 			} else {
 				header.First = max(gap.First, gap.Last-BatchPositions+1)
 			}
-			count, size, err := publishChunk(ctx, dataset, header, session.Overview)
+			count, size, err := fetchChunk(ctx, dataset, header, provider, &session, overview)
 			if err != nil {
-				return fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
+				return err
 			}
 			if options.onChunkSaved != nil {
 				options.onChunkSaved(header.bounds)
@@ -405,6 +408,62 @@ func verifyChunk(dataset *os.Root, name string, expected chunkHeader) error {
 	// Reaching EOF checks the gzip checksum, including the metadata record.
 	_, err = io.Copy(io.Discard, compressed)
 	return err
+}
+
+// Transient NNTP failures retry a batch on a fresh session with exponential
+// backoff. These bounds keep a flapping provider from killing a long run while
+// still failing a dead one in bounded time. Tests shrink them.
+var (
+	chunkRetryBudget     = 30 * time.Minute
+	chunkRetryMinBackoff = 10 * time.Second
+	chunkRetryMaxBackoff = 5 * time.Minute
+)
+
+// fetchChunk publishes one batch, retrying transient NNTP failures on a fresh
+// session until the retry budget is spent. Non-transient errors return wrapped
+// with the batch bounds.
+func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {
+	deadline := time.Now().Add(chunkRetryBudget)
+	backoff := chunkRetryMinBackoff
+	sessionLive := true
+	for {
+		var count, size int64
+		var err error
+		if sessionLive {
+			count, size, err = publishChunk(ctx, dataset, header, read)
+		} else {
+			(*session).Close()
+			next, openErr := provider.Open(ctx)
+			if openErr == nil {
+				_, _, openErr = next.Group(header.Group)
+				if openErr == nil {
+					*session = next
+					sessionLive = true
+					continue
+				}
+				next.Close()
+			}
+			err = openErr
+		}
+		if err == nil {
+			return count, size, nil
+		}
+		wrapped := fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
+		if ctx.Err() != nil || !nntp.IsTransient(err) {
+			return 0, 0, wrapped
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return 0, 0, fmt.Errorf("archive article positions %d to %d: NNTP stayed unavailable for %s: %w", header.First, header.Last, chunkRetryBudget, err)
+		}
+		sessionLive = false
+		select {
+		case <-ctx.Done():
+			return 0, 0, ctx.Err()
+		case <-time.After(min(backoff, remaining)):
+		}
+		backoff = min(backoff*2, chunkRetryMaxBackoff)
+	}
 }
 
 func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {
