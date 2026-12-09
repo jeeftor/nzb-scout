@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.20.1
+
+- CI checks now run as four parallel jobs (Go, web UI, amd64 image, arm64 image) instead of one serial job, cutting pull-request verification from ~10 to ~4 minutes. No application changes.
+
 ## 0.20.0
 
 - Archive runs now report what they're doing: a phase label (connecting, checking saved ranges, fetching, finishing), per-chunk attempt count and last error on in-flight ranges, and a live activity feed of recent batch events — completions with counts and duration, retries with backoff, and failures — on the Headers cards.
