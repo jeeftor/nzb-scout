@@ -1149,6 +1149,8 @@ test('Settings probes read-only groups with the pending provider', async ({ page
 });
 
 test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
+  // The dense coverage grid renders ~10k cells; give the flow room.
+  test.setTimeout(90000);
   await mockAPI(page);
   let cancelled = false;
   let backfillSaved = false;
@@ -1199,9 +1201,11 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const starts: unknown[] = [];
   let statusReads = 0;
   let failedCleared = false;
+  // Failed ranges are int64 JSON numbers, so keep spans wide: doubles lose
+  // precision above 2^53 and the fixture bounds sit near that limit.
   const failedRanges = [
-    { first: 123, last: 456, attempts: 3, lastError: 'NNTP timeout', updatedAt: createdAt },
-    { first: 789, last: 999, attempts: 1, lastError: 'Connection reset', updatedAt: createdAt },
+    { first: Number(firstArticle + 4000n), last: Number(firstArticle + 8000n), attempts: 3, lastError: 'NNTP timeout', updatedAt: createdAt },
+    { first: Number(firstArticle + 14000n), last: Number(firstArticle + 16000n), attempts: 1, lastError: 'Connection reset', updatedAt: createdAt },
   ];
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
     const request = route.request();
@@ -1267,6 +1271,8 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
   const chips = page.locator('.group-chips');
   await expect(chips.getByText('Running', { exact: true })).toBeVisible();
+  await expect(page.locator('svg.throughput-graph')).toBeVisible({ timeout: 10000 });
+  await expect(page.locator('svg.throughput-graph polyline')).toHaveAttribute('points', /\d/);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   expect(starts).toEqual([{ positions: 1000000 }]);
@@ -1287,13 +1293,27 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();
   const failedStrip = page.locator('.failed-strip');
   await expect(failedStrip.getByText('2 ranges failed to archive and will be skipped.', { exact: true })).toBeVisible();
-  await expect(failedStrip.getByText('Positions 123–999', { exact: false })).toBeVisible();
+  await expect(failedStrip.getByText(/Positions [\d,]+–[\d,]+/)).toBeVisible();
   await expect(failedStrip.getByText(/last error: Connection reset/)).toBeVisible();
+  const coverageGrid = page.getByRole('region', { name: 'Article position coverage grid' });
+  const gridCells = coverageGrid.locator('.cell');
+  expect(await gridCells.count()).toBeGreaterThan(5000);
+  expect(await coverageGrid.locator('.cell-saved').count()).toBeGreaterThan(1000);
+  const failedCell = coverageGrid.locator('.cell-failed').first();
+  await expect(failedCell).toBeVisible();
+  await failedCell.hover();
+  await expect(coverageGrid.locator('.grid-detail')).toContainText('Failed');
+  await expect(coverageGrid.locator('.grid-detail')).toContainText('last error:');
+  await coverageGrid.locator('.coverage-grid').focus();
+  await page.keyboard.press('ArrowRight');
+  await expect(coverageGrid.locator('.grid-detail')).toContainText('Positions');
   const retryFailed = page.getByRole('button', { name: `Retry failed ranges for ${group}`, exact: true });
   await expect(retryFailed).toBeEnabled();
   await retryFailed.click();
   await expect(failedStrip).toHaveCount(0);
   await expect(chips.getByText('2 failed ranges', { exact: true })).toHaveCount(0);
+  await expect(coverageGrid.locator('.cell-failed')).toHaveCount(0);
+  await expect(coverageGrid.locator('.cell-saved').first()).toBeVisible();
   await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
   await expect(retention.getByText('14,000 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('(70%)', { exact: true })).toBeVisible();

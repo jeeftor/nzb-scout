@@ -1,0 +1,238 @@
+<script lang="ts">
+  import type { components } from '../lib/schema'
+
+  type Coverage = components['schemas']['GroupCoverage']
+  type SavedRange = components['schemas']['HeaderArchiveInventory']['datasets'][number]['savedRanges'][number]
+  type FailedRange = components['schemas']['ArchiveFailedRange']
+
+  let { coverage, savedRanges, failedRanges = [] }: {
+    coverage?: Coverage
+    savedRanges: SavedRange[]
+    failedRanges?: FailedRange[]
+  } = $props()
+
+  const number = new Intl.NumberFormat()
+  const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 })
+  const cellTarget = 12000
+
+  type CellState = 'empty' | 'saved' | 'failed'
+  type Cell = { first: bigint; last: bigint; saved: number; failed: number; state: CellState; error?: string }
+
+  let grid = $state<HTMLElement>()
+  let active = $state(-1)
+
+  type Span = { first: bigint; last: bigint; lastError?: string }
+
+  function clipRanges(ranges: Span[], first: bigint, last: bigint): Span[] {
+    const clipped: Span[] = []
+    for (const range of ranges) {
+      if (range.last < first || range.first > last) continue
+      clipped.push({
+        ...range,
+        first: range.first < first ? first : range.first,
+        last: range.last > last ? last : range.last,
+      })
+    }
+    return clipped
+  }
+
+  // Sweep each clipped range into the uniform buckets it overlaps so the
+  // per-cell work stays proportional to coverage, not cells × ranges.
+  function bucketCover(
+    ranges: Span[],
+    first: bigint,
+    bucket: bigint,
+    count: number,
+  ) {
+    const cover = new Array<bigint>(count).fill(0n)
+    const errors: (string | undefined)[] = new Array(count)
+    for (const range of ranges) {
+      let cursor = range.first
+      while (cursor <= range.last) {
+        const index = Number((cursor - first) / bucket)
+        if (index >= count) break
+        const bucketEnd = first + BigInt(index + 1) * bucket - 1n
+        const stop = bucketEnd < range.last ? bucketEnd : range.last
+        cover[index] += stop - cursor + 1n
+        if (range.lastError) errors[index] = range.lastError
+        cursor = stop + 1n
+      }
+    }
+    return { cover, errors }
+  }
+
+  const cells = $derived.by((): Cell[] | undefined => {
+    if (!coverage?.firstArticle || !coverage.lastArticle) return
+    const first = BigInt(coverage.firstArticle)
+    const last = BigInt(coverage.lastArticle)
+    if (last < first) return
+    const total = last - first + 1n
+    const bucket = (total + BigInt(cellTarget) - 1n) / BigInt(cellTarget)
+    const count = Math.min(cellTarget, Number((total + bucket - 1n) / bucket))
+    if (!count) return
+
+    const saved = clipRanges(
+      savedRanges.map((range) => ({ first: BigInt(range.first), last: BigInt(range.last) })),
+      first, last,
+    )
+    const failed = clipRanges(
+      failedRanges.map((range) => ({ first: BigInt(range.first), last: BigInt(range.last), lastError: range.lastError })),
+      first, last,
+    )
+
+    const savedCover = bucketCover(saved, first, bucket, count)
+    const failedCover = bucketCover(failed, first, bucket, count)
+
+    const result: Cell[] = []
+    for (let index = 0; index < count; index++) {
+      const cellFirst = first + BigInt(index) * bucket
+      const cellLast = cellFirst + bucket - 1n > last ? last : cellFirst + bucket - 1n
+      const size = cellLast - cellFirst + 1n
+      const savedShare = Math.min(1, Number(savedCover.cover[index] * 10000n / size) / 10000)
+      const failedShare = Math.min(1, Number(failedCover.cover[index] * 10000n / size) / 10000)
+      // Failed ranges win where they overlap saved coverage.
+      const state: CellState = failedShare > 0 ? 'failed' : savedShare > 0 ? 'saved' : 'empty'
+      result.push({
+        first: cellFirst,
+        last: cellLast,
+        saved: savedShare,
+        failed: failedShare,
+        state,
+        error: failedCover.errors[index],
+      })
+    }
+    return result
+  })
+
+  function columnCount() {
+    const width = grid?.clientWidth ?? 320
+    return Math.max(1, Math.round(width / 5))
+  }
+
+  function onOver(event: MouseEvent) {
+    const index = Number((event.target as HTMLElement).dataset?.cell)
+    if (Number.isInteger(index) && index >= 0 && index < (cells?.length ?? 0)) active = index
+  }
+
+  function onFocus() {
+    if (active < 0 && cells?.length) active = Math.floor(cells.length / 2)
+  }
+
+  function onKeydown(event: KeyboardEvent) {
+    if (!cells?.length) return
+    const last = cells.length - 1
+    const step = columnCount()
+    let next = active
+    if (event.key === 'ArrowRight') next = active < 0 ? 0 : Math.min(last, active + 1)
+    else if (event.key === 'ArrowLeft') next = active < 0 ? last : Math.max(0, active - 1)
+    else if (event.key === 'ArrowDown') next = active < 0 ? 0 : Math.min(last, active + step)
+    else if (event.key === 'ArrowUp') next = active < 0 ? last : Math.max(0, active - step)
+    else return
+    event.preventDefault()
+    active = next
+  }
+
+  const detail = $derived.by(() => {
+    const cell = active >= 0 ? cells?.[active] : undefined
+    if (!cell) return 'Hover or use the arrow keys to inspect a position bucket.'
+    const parts = [`Positions ${number.format(cell.first)}–${number.format(cell.last)}`]
+    if (cell.state === 'failed') {
+      parts.push(`Failed · ${percentage.format(cell.failed)} of bucket failed`)
+      if (cell.error) parts.push(`last error: ${cell.error}`)
+    } else if (cell.state === 'saved') {
+      parts.push(`Saved · ${percentage.format(cell.saved)} of bucket saved`)
+    } else {
+      parts.push('Not yet archived')
+    }
+    return parts.join(' · ')
+  })
+</script>
+
+{#if cells?.length}
+  <section class="coverage-grid-section" aria-label="Article position coverage grid">
+    <div class="grid-heading">
+      <strong>Coverage grid</strong>
+      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent.</span>
+    </div>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need arrow keys to inspect cells.) -->
+    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The group is keyboard-navigable via arrow keys.) -->
+    <div
+      class="coverage-grid"
+      bind:this={grid}
+      tabindex="0"
+      role="group"
+      aria-label="Article position coverage by bucket. Use arrow keys to inspect cells."
+      onmouseover={onOver}
+      onclick={onOver}
+      onfocus={onFocus}
+      onkeydown={onKeydown}
+    >
+      {#each cells as cell, index (index)}
+        <span
+          class="cell"
+          class:cell-saved={cell.state === 'saved'}
+          class:cell-failed={cell.state === 'failed'}
+          class:cell-active={index === active}
+          data-cell={index}
+          style:--share={cell.state === 'failed' ? cell.failed : cell.saved}
+          aria-hidden="true"
+        ></span>
+      {/each}
+    </div>
+    <p class="grid-detail muted" aria-live="polite">{detail}</p>
+  </section>
+{/if}
+
+<style>
+  .coverage-grid-section {
+    display: grid;
+    gap: .375rem;
+    min-inline-size: 0;
+    margin-block-start: .75rem;
+    padding-block-start: .75rem;
+    border-block-start: 1px solid var(--line);
+    font-size: var(--t-small);
+  }
+
+  .grid-heading {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: .25rem .75rem;
+  }
+
+  .grid-heading .muted { font-size: var(--t-small); }
+
+  .coverage-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(4px, 1fr));
+    gap: 1px;
+    padding: .375rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--petrol-raised);
+  }
+
+  .cell {
+    display: block;
+    block-size: 4px;
+    background: var(--surface-subtle);
+  }
+
+  .cell-saved {
+    background: var(--timeline);
+    opacity: calc(.2 + .8 * var(--share));
+  }
+
+  .cell-failed {
+    background: var(--sodium);
+    opacity: calc(.35 + .65 * var(--share));
+  }
+
+  .cell-active {
+    outline: 1px solid var(--bone);
+    outline-offset: 0;
+  }
+
+  .grid-detail { margin: 0; overflow-wrap: anywhere; }
+</style>

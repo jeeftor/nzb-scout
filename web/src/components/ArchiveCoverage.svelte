@@ -3,16 +3,19 @@
 
   type Coverage = components['schemas']['GroupCoverage']
   type SavedRange = components['schemas']['HeaderArchiveInventory']['datasets'][number]['savedRanges'][number]
+  type FailedRange = components['schemas']['ArchiveFailedRange']
 
-  let { coverage, savedRanges, checking }: {
+  let { coverage, savedRanges, failedRanges = [], checking }: {
     coverage?: Coverage
     savedRanges: SavedRange[]
+    failedRanges?: FailedRange[]
     checking: boolean
   } = $props()
 
   const number = new Intl.NumberFormat()
   const percentage = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 2 })
   let bar = $state<HTMLCanvasElement>()
+  let probe = $state<HTMLElement>()
 
   const retained = $derived.by(() => {
     if (!coverage?.firstArticle || !coverage.lastArticle) return
@@ -40,9 +43,31 @@
     return { total, saved, gaps, spans }
   })
 
+  // Failed ranges share the saved-range coordinate space, so they can be
+  // drawn as inset warning segments at their true position spans.
+  const failedMarks = $derived.by(() => {
+    if (!coverage?.firstArticle || !coverage.lastArticle || !failedRanges.length) return
+    const first = BigInt(coverage.firstArticle)
+    const last = BigInt(coverage.lastArticle)
+    if (last < first) return
+    const total = last - first + 1n
+    const marks: [number, number][] = []
+    for (const range of failedRanges) {
+      const start = BigInt(range.first)
+      const end = BigInt(range.last)
+      if (end < first || start > last) continue
+      const clippedStart = start < first ? first : start
+      const clippedEnd = end > last ? last : end
+      marks.push([Number(clippedStart - first), Number(clippedEnd - first) + 1])
+    }
+    return { total: Number(total), marks }
+  })
+
   $effect(() => {
     const target = bar
     const data = retained
+    const marks = failedMarks
+    const swatch = probe
     const context = target?.getContext('2d')
     if (!target || !data || !context) return
     const draw = () => {
@@ -55,6 +80,19 @@
         const visibleWidth = Math.max(width, 2)
         const visibleLeft = Math.max(0, Math.min(left - (visibleWidth - width) / 2, target.width - visibleWidth))
         context.fillRect(visibleLeft, 0, visibleWidth, target.height)
+      }
+      if (marks?.marks.length && swatch) {
+        // The warning accent resolves through a probe element because
+        // light-dark() custom properties are not valid canvas colors.
+        context.fillStyle = getComputedStyle(swatch).color
+        const markScale = target.width / Number(marks.total)
+        for (const [start, end] of marks.marks) {
+          const left = Number(marks.total - end) * markScale
+          const width = Number(end - start) * markScale
+          const visibleWidth = Math.max(width, 2)
+          const visibleLeft = Math.max(0, Math.min(left - (visibleWidth - width) / 2, target.width - visibleWidth))
+          context.fillRect(visibleLeft, 3, visibleWidth, target.height - 6)
+        }
       }
     }
     draw()
@@ -73,6 +111,7 @@
       <span>({retained.saved > 0n && !share ? '<0.01%' : percentage.format(share)})</span>
     </p>
     <canvas class="track" bind:this={bar} width="1200" height="24" aria-hidden="true"></canvas>
+    <span class="color-probe" bind:this={probe} aria-hidden="true"></span>
     <div class="endpoints">
       <span>Newest position{#if coverage?.newestObservedAt}<time datetime={coverage.newestObservedAt}>{coverage.newestObservedAt.slice(0, 10)}</time>{/if}</span>
       <span>Oldest position{#if coverage?.oldestObservedAt}<time datetime={coverage.oldestObservedAt}>{coverage.oldestObservedAt.slice(0, 10)}</time>{/if}</span>
@@ -129,4 +168,11 @@
   .legend li { display: flex; align-items: center; gap: .375rem; }
   .key { inline-size: .75rem; block-size: .75rem; border: 1px solid var(--control-line); border-radius: .2rem; background: var(--petrol-raised); }
   .key.saved { background: var(--timeline); }
+  .color-probe {
+    position: absolute;
+    inline-size: 0;
+    block-size: 0;
+    overflow: hidden;
+    color: var(--sodium-text);
+  }
 </style>

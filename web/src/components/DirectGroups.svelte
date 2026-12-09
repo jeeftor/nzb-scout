@@ -3,6 +3,7 @@
   import ArchiveTimeline from './ArchiveTimeline.svelte'
   import ArchiveCoverage from './ArchiveCoverage.svelte'
   import ArchiveIndex from './ArchiveIndex.svelte'
+  import CoverageGrid from './CoverageGrid.svelte'
   import { onDestroy } from 'svelte'
   import { HTTPError, post, request } from '../lib/api'
   import type { components } from '../lib/schema'
@@ -46,9 +47,13 @@
   let samples = $state<Record<string, Sample>>({})
   let sampleSizesByGroup = $state<Record<string, number>>({})
   const archiveSizes = [10000, 100000, 1000000]
+  // Stable empties keep downstream $derived binning from recomputing every poll.
+  const noSavedRanges: ArchiveDataset['savedRanges'] = []
+  const noFailedRanges: NonNullable<ArchiveProgress['failedRanges']> = []
   const lifetime = new AbortController()
   const archivePolls = new Map<string, symbol>()
   let archives = $state<Record<string, ArchiveProgress>>({})
+  let archiveSamples = $state<Record<string, { at: number; headers: number }[]>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
   let archiveActions = $state<Record<string, ArchiveAction>>({})
@@ -191,6 +196,21 @@
   function applyArchiveStatus(key: string, result: ArchiveProgress) {
     const previous = archives[key]?.state
     archives[key] = result
+    if (result.state === 'running') {
+      // Sample cumulative headers on each status poll for the throughput graph.
+      if (previous !== 'running') archiveSamples[key] = []
+      const samples = (archiveSamples[key] ??= [])
+      const headers = result.fetchedHeaders
+      const at = Date.now()
+      const last = samples[samples.length - 1]
+      if (last && headers < last.headers) {
+        // The counter rolled back (new run or reused batches); restart the series.
+        archiveSamples[key] = [{ at, headers }]
+      } else {
+        samples.push({ at, headers })
+        if (samples.length > 240) samples.splice(0, samples.length - 240)
+      }
+    }
     if (previous === 'running' && result.state !== 'running') {
       timelineRefreshes[key] = (timelineRefreshes[key] ?? 0) + 1
       onArchiveInventoryChange?.(true)
@@ -327,6 +347,24 @@
     if (saved > total) saved = total
     if (saved <= 0n) return 0
     return Number(saved * 10000n / total) / 10000
+  }
+
+  // Headers-per-minute between consecutive status polls, plotted over the run.
+  function throughputGraph(samples: { at: number; headers: number }[]) {
+    const rates: { x: number; y: number }[] = []
+    for (let index = 1; index < samples.length; index++) {
+      const elapsed = samples[index].at - samples[index - 1].at
+      if (elapsed <= 0) continue
+      rates.push({ x: samples[index].at, y: (samples[index].headers - samples[index - 1].headers) * 60_000 / elapsed })
+    }
+    if (rates.length < 2) return
+    const start = rates[0].x
+    const span = Math.max(1, rates[rates.length - 1].x - start)
+    const peak = Math.max(...rates.map((rate) => rate.y), 1)
+    const points = rates
+      .map((rate) => `${(((rate.x - start) / span) * 118 + 1).toFixed(1)},${(30 - (rate.y / peak) * 27).toFixed(1)}`)
+      .join(' ')
+    return { points, latest: rates[rates.length - 1].y }
   }
 
   function formatSampleSize(bytes: number) {
@@ -618,6 +656,19 @@
                     {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
                     <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed ({processed > 0 && !share ? '<0.01%' : runPercentage.format(share)})</p>
                   {/if}
+                  {#if archive.state === 'running'}
+                    {@const throughput = throughputGraph(archiveSamples[providerGroup] ?? [])}
+                    {#if throughput}
+                      <svg
+                        class="throughput-graph"
+                        viewBox="0 0 120 32"
+                        role="img"
+                        aria-label={`Archive throughput for ${name}: about ${articleCount.format(Math.round(throughput.latest))} headers per minute`}
+                      >
+                        <polyline points={throughput.points}></polyline>
+                      </svg>
+                    {/if}
+                  {/if}
                   <dl class="archive-totals">
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
@@ -732,8 +783,14 @@
           {#if archiveAvailable && provider && !providerProblem}
             <ArchiveCoverage
               coverage={check?.state === 'ready' ? check.coverage : undefined}
-              savedRanges={archiveDataset?.savedRanges ?? []}
+              savedRanges={archiveDataset?.savedRanges ?? noSavedRanges}
+              failedRanges={archive?.failedRanges ?? noFailedRanges}
               checking={!check || check.state === 'checking'}
+            />
+            <CoverageGrid
+              coverage={check?.state === 'ready' ? check.coverage : undefined}
+              savedRanges={archiveDataset?.savedRanges ?? noSavedRanges}
+              failedRanges={archive?.failedRanges ?? noFailedRanges}
             />
           {/if}
           {#if workspace && archiveAvailable && provider && !providerProblem && canContinueOlder}
@@ -841,6 +898,8 @@
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
   .sample-controls button { font-size: inherit; }
   .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--lichen); }
+  .throughput-graph { display: block; inline-size: 100%; block-size: 2rem; margin-block: .25rem; color: var(--timeline); }
+  .throughput-graph polyline { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
   .check-result .archive-totals { margin-block-start: .375rem; }
   .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }
