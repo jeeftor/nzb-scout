@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.18.0
+
+- Header archive runs can fetch batches through concurrent NNTP sessions. The run controls offer a Fetch speed choice — Auto (default) ramps workers while batches succeed and backs off on transient failures, or a fixed count — and the coverage grid highlights every in-flight range.
+- The Headers throughput chart is now full-width with labeled axes, gridlines, and a current/peak readout.
+- Navigation labels the NZB header search as **NZB Search** to distinguish it from the abook.link catalogue.
+- New read-only MCP endpoint at `/mcp` for MCP clients: `header_search`, `abook_search`, `archive_status`, and `job_status` tools.
+
 ## 0.17.0
 
 - While a header archive run is active, the Headers coverage grid highlights the article range currently being fetched, updating as each batch completes.
