@@ -514,3 +514,28 @@ func serve(t *testing.T, conn net.Conn, exchanges []exchange) *bufio.Reader {
 	}
 	return reader
 }
+
+func TestProviderDialTimeoutIsTransient(t *testing.T) {
+	old := dialTimeout
+	dialTimeout = time.Nanosecond
+	defer func() { dialTimeout = old }()
+	provider := New(config.Provider{
+		Host: "127.0.0.1", Port: 1, Username: "fixture", Password: "fixture", Connections: 1,
+	})
+	_, err := provider.Open(t.Context())
+	if !IsTransient(err) {
+		t.Fatalf("a dial timeout should use the caller's retry budget, got %v", err)
+	}
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected the dial deadline in the error, got %v", err)
+	}
+}
+
+func TestDialConnectionErrorKeepsCallerCancellationPermanent(t *testing.T) {
+	caller, cancel := context.WithCancel(t.Context())
+	cancel()
+	err := dialConnectionError(caller, caller, "could not establish an NNTP connection")
+	if IsTransient(err) || !errors.Is(err, context.Canceled) {
+		t.Fatalf("caller cancellation should stay permanent, got %v", err)
+	}
+}

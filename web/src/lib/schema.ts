@@ -493,6 +493,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/archive/failed": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Clear failed range marks so later archive runs retry them */
+        delete: operations["clearArchiveFailedRanges"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/results/{id}": {
         parameters: {
             query?: never;
@@ -1003,7 +1024,32 @@ export interface components {
             fetchElapsedMs?: number;
             /** Format: int64 */
             storedBytes: number;
+            /**
+             * Format: int64
+             * @description Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.
+             */
+            skippedFailedPositions?: number;
+            /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
+            failedRanges?: components["schemas"]["ArchiveFailedRange"][];
             error?: string;
+        };
+        ArchiveFailedRange: {
+            /**
+             * Format: int64
+             * @description First article position of the failed range.
+             */
+            first: number;
+            /**
+             * Format: int64
+             * @description Last article position of the failed range.
+             */
+            last: number;
+            /** @description How many runs exhausted their retry budget on this range. */
+            attempts: number;
+            /** @description The last NNTP error recorded for the range. */
+            lastError?: string;
+            /** Format: date-time */
+            updatedAt: string;
         };
         GroupHeaderSample: {
             /** Format: int64 */
@@ -2207,6 +2253,37 @@ export interface operations {
         requestBody?: never;
         responses: {
             200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    clearArchiveFailedRanges: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The number of cleared failed ranges. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: int64 */
+                        cleared: number;
+                    };
+                };
+            };
             400: components["responses"]["InvalidRequest"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];

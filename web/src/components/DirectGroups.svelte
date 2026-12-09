@@ -15,7 +15,7 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
-  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel'
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed'
 
   let {
     id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
@@ -241,6 +241,29 @@
     } catch (error) {
       if (lifetime.signal.aborted) return
       archiveErrors[key] = error instanceof Error ? error.message : 'Could not update the header archive.'
+    } finally {
+      delete archiveActions[key]
+    }
+  }
+
+  function archiveFailedPath(providerName: string, group: string) {
+    return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive/failed?${new URLSearchParams({ group })}`
+  }
+
+  async function clearFailedRanges(group: string) {
+    if (!archiveAvailable || !provider || providerProblem) return
+    const providerName = provider.name
+    const key = checkKey(providerName, group)
+    if (archiveActions[key]) return
+    archivePolls.delete(key)
+    archiveActions[key] = 'clearFailed'
+    delete archiveErrors[key]
+    try {
+      await request(archiveFailedPath(providerName, group), { method: 'DELETE', signal: lifetime.signal })
+      if (!lifetime.signal.aborted) await refreshArchive(providerName, group, lifetime.signal)
+    } catch (error) {
+      if (lifetime.signal.aborted) return
+      archiveErrors[key] = error instanceof Error ? error.message : 'Could not clear the failed archive ranges.'
     } finally {
       delete archiveActions[key]
     }
@@ -488,6 +511,7 @@
                   <dl class="archive-totals">
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
+                    {#if archive.skippedFailedPositions}<div><dt>Positions skipped (failed)</dt><dd>{articleCount.format(archive.skippedFailedPositions)}</dd></div>{/if}
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
                     <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
                     {#if hasRate}
@@ -501,6 +525,26 @@
                   <p class="muted">Checking archive status…</p>
                 {/if}
               </div>
+              {#if archive?.failedRanges?.length}
+                <div class="failed-ranges">
+                  <p class="failed">{archive.failedRanges.length === 1 ? 'One range failed to archive and will be skipped:' : `${articleCount.format(archive.failedRanges.length)} ranges failed to archive and will be skipped:`}</p>
+                  <ul>
+                    {#each archive.failedRanges as range (JSON.stringify([range.first, range.last]))}
+                      <li>
+                        <code>{articleCount.format(range.first)}–{articleCount.format(range.last)}</code>
+                        {#if range.lastError}<span class="muted"> — <EnvironmentText text={range.lastError} /></span>{/if}
+                      </li>
+                    {/each}
+                  </ul>
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Retry failed ranges for ${name}`}
+                    disabled={!!archiveAction || archive.state === 'running'}
+                    onclick={() => { void clearFailedRanges(name) }}
+                  >{archiveAction === 'clearFailed' ? 'Clearing…' : 'Retry failed ranges'}</button>
+                </div>
+              {/if}
             </section>
           {/if}
           {#if check}
@@ -633,6 +677,10 @@
   .archive-toolbar button { font-size: inherit; }
   .archive-run > p, .header-sample > p, .sample-section > p { margin: .375rem 0; }
   .archive-run .sample-controls { padding-block: .25rem; }
+  .failed-ranges { margin-block-start: .5rem; font-size: inherit; }
+  .failed-ranges p { margin: .375rem 0; }
+  .failed-ranges ul { margin: .25rem 0 .5rem; padding-inline-start: 1.25rem; }
+  .failed-ranges li { margin-block: .125rem; overflow-wrap: anywhere; }
   .archive-tools .sample-section { margin-block-start: .625rem; }
   .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }

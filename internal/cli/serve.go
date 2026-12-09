@@ -68,7 +68,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	var archive *headerarchive.Pilot
 	var index *headerarchive.IndexPilot
 	if cfg.HeaderArchiveDir != "" {
-		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, logger)
+		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 	}
 	var adapters []search.Registration
