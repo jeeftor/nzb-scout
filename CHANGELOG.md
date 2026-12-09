@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.15.0
+
+- Header archive runs now keep a local range index: coverage loads instantly instead of rescanning every saved batch, ranges that exhaust their NNTP retry budget are marked failed and skipped by later runs, and a Headers control clears failed marks to retry them. NNTP dial timeouts now count as transient and retry within the same budget.
+
 ## 0.14.1
 
 - Removed the forum account sign-in test and board picker; the abook.link catalogue board filter now takes a typed slug.
