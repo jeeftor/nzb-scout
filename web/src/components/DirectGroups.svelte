@@ -372,11 +372,11 @@
   // Headers-per-minute between consecutive status polls, plotted as a chart
   // with labeled axes. viewBox is 640x140; the SVG scales to the card width.
   function throughputGraph(samples: { at: number; headers: number }[]) {
-    const rates: { x: number; y: number }[] = []
+    const rates: { x0: number; x: number; y: number }[] = []
     for (let index = 1; index < samples.length; index++) {
       const elapsed = samples[index].at - samples[index - 1].at
       if (elapsed <= 0) continue
-      rates.push({ x: samples[index].at, y: (samples[index].headers - samples[index - 1].headers) * 60_000 / elapsed })
+      rates.push({ x0: samples[index - 1].at, x: samples[index].at, y: (samples[index].headers - samples[index - 1].headers) * 60_000 / elapsed })
     }
     if (rates.length < 2) return
     const start = rates[0].x
@@ -389,11 +389,16 @@
     const height = 140 - top - 24
     const px = (x: number) => left + ((x - start) / span) * width
     const py = (y: number) => top + height - (y / peak) * height
-    const points = rates.map((rate) => `${px(rate.x).toFixed(1)},${py(rate.y).toFixed(1)}`).join(' ')
-    const area = `${left},${(top + height).toFixed(1)} ${points} ${px(end).toFixed(1)},${(top + height).toFixed(1)}`
+    const baseline = top + height
+    const bars = rates.map((rate) => ({
+      x: px(rate.x0),
+      width: Math.max(1, px(rate.x) - px(rate.x0)),
+      y: py(rate.y),
+      height: Math.max(0, baseline - py(rate.y)),
+    }))
     const yTicks = [0, 0.25, 0.5, 0.75, 1].map((fraction) => ({ value: peak * fraction, y: py(peak * fraction) }))
     const xTicks = [start, start + span / 2, end].map((at) => ({ at, x: px(at) }))
-    return { points, area, yTicks, xTicks, start, latest: rates[rates.length - 1].y, peak, elapsed: end - start }
+    return { bars, yTicks, xTicks, start, latest: rates[rates.length - 1].y, peak, elapsed: end - start }
   }
 
   function formatSampleSize(bytes: number) {
@@ -726,8 +731,9 @@
                           {#each throughput.xTicks as tick (tick.at)}
                             <text class="throughput-tick" x={tick.x} y="134" text-anchor="middle">{formatElapsed(tick.at - throughput.start)}</text>
                           {/each}
-                          <polygon class="throughput-area" points={throughput.area}></polygon>
-                          <polyline class="throughput-line" points={throughput.points}></polyline>
+                          {#each throughput.bars as bar, index (index)}
+                            <rect class="throughput-bar" x={bar.x.toFixed(1)} y={bar.y.toFixed(1)} width={bar.width.toFixed(1)} height={bar.height.toFixed(1)}></rect>
+                          {/each}
                         </svg>
                         <figcaption class="throughput-caption">Now {formatRatePerMinute(throughput.latest)} · peak {formatRatePerMinute(throughput.peak)} · {formatElapsed(throughput.elapsed)} elapsed</figcaption>
                       </figure>
@@ -968,8 +974,7 @@
   .throughput-graph { display: block; inline-size: 100%; block-size: auto; }
   .throughput-graph .throughput-grid { stroke: var(--line); stroke-width: 1; }
   .throughput-graph .throughput-tick { fill: var(--lichen); font-size: 11px; font-family: inherit; }
-  .throughput-graph .throughput-area { fill: var(--timeline); opacity: .12; }
-  .throughput-graph .throughput-line { fill: none; stroke: var(--timeline); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .throughput-graph .throughput-bar { fill: var(--timeline); opacity: .8; }
   .throughput-caption { margin: .125rem 0 0; color: var(--lichen); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
   .check-result .archive-totals { margin-block-start: .375rem; }
   .incomplete { color: var(--sodium-text); }
