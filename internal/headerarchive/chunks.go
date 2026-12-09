@@ -74,6 +74,11 @@ type Progress struct {
 	// is active, one entry per worker capped at MaxFetchWorkers. It empties
 	// once no fetch pool is running.
 	WorkerStates []WorkerState `json:"workerStates,omitempty"`
+	// DeferredCount is the number of batches parked in the deferred retry
+	// queue while a run is active. DeferredPositions sums their article
+	// positions. Both clear when no deferred work remains.
+	DeferredCount     int   `json:"deferredCount,omitempty"`
+	DeferredPositions int64 `json:"deferredPositions,omitempty"`
 	// Phase names the run's lifecycle stage while a run is active:
 	// connecting, reconciling, checkingSaved, fetching, or finishing.
 	Phase        string `json:"phase,omitempty"`
@@ -88,7 +93,7 @@ const archiveEventLimit = 100
 const (
 	eventStarted   = "started"
 	eventCompleted = "completed"
-	eventRetry     = "retry"
+	eventDeferred  = "deferred"
 	eventFailed    = "failed"
 )
 
@@ -96,15 +101,17 @@ const (
 // Article positions are strings because they can exceed JavaScript's safe
 // integer range and to keep MCP tool output schemas honest.
 type ArchiveEvent struct {
-	At      time.Time `json:"at"`
-	Kind    string    `json:"kind"`
-	First   string    `json:"first"`
-	Last    string    `json:"last"`
-	Attempt int       `json:"attempt,omitempty"`
+	At    time.Time `json:"at"`
+	Kind  string    `json:"kind"`
+	First string    `json:"first"`
+	Last  string    `json:"last"`
+	// Attempt is the upcoming fetch attempt on deferred events.
+	Attempt int `json:"attempt,omitempty"`
 	// Attempts counts every fetch try on a failed batch.
 	Attempts int    `json:"attempts,omitempty"`
 	Error    string `json:"error,omitempty"`
-	// BackoffMs is the wait before the next attempt on retry events.
+	// BackoffMs is the wait before the batch is eligible again on deferred
+	// events.
 	BackoffMs  int64 `json:"backoffMs,omitempty"`
 	Headers    int64 `json:"headers,omitempty"`
 	Bytes      int64 `json:"bytes,omitempty"`
@@ -128,7 +135,8 @@ type ActiveRange struct {
 	Last  string `json:"last"`
 	// Attempt is the current fetch attempt, where 1 is the first try.
 	Attempt int `json:"attempt,omitempty"`
-	// LastError is the last transient error while the chunk retries.
+	// LastError is the transient error that deferred the chunk's previous
+	// attempt, when it is being retried from the deferred queue.
 	LastError string `json:"lastError,omitempty"`
 	// ElapsedMs is how long the chunk has been in flight.
 	ElapsedMs int64 `json:"elapsedMs,omitempty"`
@@ -142,7 +150,6 @@ const (
 	workerWaiting    = "waiting"
 	workerConnecting = "connecting"
 	workerFetching   = "fetching"
-	workerRetrying   = "retrying"
 	workerWriting    = "writing"
 	workerRetiring   = "retiring"
 )
@@ -157,14 +164,14 @@ type WorkerState struct {
 	Stage string `json:"stage"`
 	First string `json:"first,omitempty"`
 	Last  string `json:"last,omitempty"`
-	// Attempt is the chunk's upcoming fetch attempt while it retries.
+	// Attempt is the chunk's current fetch attempt, including attempts made
+	// before the chunk entered the deferred queue.
 	Attempt int `json:"attempt,omitempty"`
-	// LastError is the chunk's last transient error while it retries.
+	// LastError is the transient error that deferred the chunk's previous
+	// attempt, when it is being retried from the deferred queue.
 	LastError string `json:"lastError,omitempty"`
 	// ElapsedMs is how long the worker has been in its current stage.
 	ElapsedMs int64 `json:"elapsedMs,omitempty"`
-	// RetryInMs counts down to the next attempt while the stage is retrying.
-	RetryInMs int64 `json:"retryInMs,omitempty"`
 }
 
 // activeChunk tracks one in-flight batch's observability state while the
@@ -183,7 +190,26 @@ type workerLiveState struct {
 	since    time.Time
 	batch    bounds
 	attached bool
-	retryAt  time.Time
+}
+
+// chunkRetryState carries one batch's cumulative NNTP retry state across
+// deferred-queue activations. The deadline is fixed at the first attempt so
+// time spent parked in the deferred queue counts against the same budget the
+// in-place retry loop used to spend sleeping.
+type chunkRetryState struct {
+	deadline time.Time
+	backoff  time.Duration
+	attempts int
+	lastErr  error
+}
+
+// deferredChunk is a batch parked in the fetch pool's deferred queue after a
+// transient NNTP failure. It becomes eligible for another worker once nextAt
+// passes and is resolved — saved or marked failed — before the run drains.
+type deferredChunk struct {
+	batch  bounds
+	state  *chunkRetryState
+	nextAt time.Time
 }
 
 const (
@@ -193,6 +219,14 @@ const (
 	// autoRampStreak is the number of consecutive saved chunks after which
 	// Auto mode adds one worker.
 	autoRampStreak = 3
+	// deferredAbortConsecutive is the number of consecutive batches that may
+	// exhaust their cumulative retry budgets before the run treats the
+	// failures as a provider outage and aborts. Four exhausted budgets means
+	// hours of consecutive NNTP silence at the default budget — far beyond
+	// what a few dead article ranges explains — while staying high enough
+	// that a corrupt stretch of the archive cannot trip it alone. Only a
+	// saved batch resets the count; deferrals leave it alone.
+	deferredAbortConsecutive = 4
 )
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
@@ -504,6 +538,18 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		// finish their current batch, then exit without pulling new work.
 		retiring = map[int]bool{}
 		active   = map[bounds]*activeChunk{}
+		// deferred holds batches parked after transient NNTP failures. Each
+		// entry keeps its cumulative retry state; the batch is handed out
+		// again once nextAt passes. deferredPositions sums their sizes for
+		// status.
+		deferred          []deferredChunk
+		deferredPositions int64
+		// consecutiveExhausted counts batches in a row that spent their whole
+		// retry budget; deferredAbortConsecutive trips the provider-outage
+		// guard. deferredPoisoned latches once the guard fires so no further
+		// ranges are marked failed during the abort.
+		consecutiveExhausted int
+		deferredPoisoned     bool
 		// workerStates tracks each worker's reported stage for status,
 		// keyed like workers. Entries are created in spawn and removed when
 		// the worker exits, so the list never outlives the pool.
@@ -573,9 +619,6 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					entry.Attempt = chunk.attempt
 					entry.LastError = chunk.lastError
 				}
-				if live.retryAt.After(now) {
-					entry.RetryInMs = live.retryAt.Sub(now).Milliseconds()
-				}
 			}
 			states = append(states, entry)
 		}
@@ -583,6 +626,8 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		snapshot.ActiveRanges = ranges
 		snapshot.WorkerStates = states
 		snapshot.Events = slices.Clone(progress.Events)
+		snapshot.DeferredCount = len(deferred)
+		snapshot.DeferredPositions = deferredPositions
 		snapshot.Workers = len(workers)
 		snapshot.Speed = speedLabel(modeWorkers, auto)
 		mu.Unlock()
@@ -615,7 +660,6 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		if stage == workerWaiting {
 			live.attached = false
 			live.batch = bounds{}
-			live.retryAt = time.Time{}
 		}
 	}
 
@@ -627,33 +671,58 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	var runWorker func(id int, wctx context.Context, stop context.CancelFunc, first *nntp.Session)
 	initialSession := initial
 
-	// pull hands out the next batch, preferring requeued work. A worker
-	// marked retiring stops pulling so a live speed decrease drains instead
-	// of killing its in-flight chunk. Callers must not hold mu.
-	pull := func(id int) (bounds, bool) {
+	// pull hands out the next batch. Requeued work wins first, then deferred
+	// batches whose backoff has elapsed — checked before fresh tasks so a
+	// flaky batch cannot starve behind a long queue — then new tasks. When no
+	// work is eligible it returns the earliest deferred eligibility time so
+	// the worker can wait for it instead of exiting while deferred work
+	// remains. A worker marked retiring stops pulling so a live speed
+	// decrease drains instead of killing its in-flight chunk.
+	pull := func(id int) (batch bounds, state *chunkRetryState, waitUntil time.Time, ok bool) {
 		mu.Lock()
 		defer mu.Unlock()
 		if retiring[id] {
-			return bounds{}, false
+			return bounds{}, nil, time.Time{}, false
 		}
-		var batch bounds
 		if n := len(pending); n > 0 {
 			batch = pending[n-1]
 			pending = pending[:n-1]
+			state = &chunkRetryState{}
 		} else {
-			if cursor >= len(tasks) {
-				return bounds{}, false
+			now := time.Now()
+			eligible := -1
+			for i := range deferred {
+				if deferred[i].nextAt.After(now) {
+					if waitUntil.IsZero() || deferred[i].nextAt.Before(waitUntil) {
+						waitUntil = deferred[i].nextAt
+					}
+					continue
+				}
+				eligible = i
+				break
 			}
-			batch = tasks[cursor]
-			cursor++
+			if eligible >= 0 {
+				entry := deferred[eligible]
+				deferred = append(deferred[:eligible], deferred[eligible+1:]...)
+				deferredPositions -= entry.batch.Last - entry.batch.First + 1
+				batch, state = entry.batch, entry.state
+			} else if cursor < len(tasks) {
+				batch = tasks[cursor]
+				cursor++
+				state = &chunkRetryState{}
+			} else {
+				// waitUntil is the earliest deferred eligibility, or zero
+				// when the deferred queue is empty and the pool drained.
+				return bounds{}, nil, waitUntil, false
+			}
 		}
 		inflight++
 		// Once every batch is claimed and work is already being saved or
 		// several batches publish together, the run is in its finishing tail.
-		if cursor >= len(tasks) && len(pending) == 0 && (inflight > 1 || progress.ScannedPositions > 0) {
+		if cursor >= len(tasks) && len(pending) == 0 && len(deferred) == 0 && (inflight > 1 || progress.ScannedPositions > 0) {
 			progress.Phase = "finishing"
 		}
-		return batch, true
+		return batch, state, time.Time{}, true
 	}
 
 	// release resolves a pulled batch. Requeued batches return to pending so a
@@ -666,11 +735,34 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		if requeue {
 			pending = append(pending, batch)
 		}
-		drained := cursor >= len(tasks) && len(pending) == 0 && inflight == 0
+		drained := cursor >= len(tasks) && len(pending) == 0 && len(deferred) == 0 && inflight == 0
 		mu.Unlock()
 		if drained {
 			cancelRun(nil)
 		}
+	}
+
+	// park moves a transiently failed batch into the deferred retry queue
+	// with its cumulative retry state and reports the transition. The worker
+	// is free to pull other work; the batch is handed out again once its
+	// backoff elapses.
+	park := func(batch bounds, state *chunkRetryState, wait time.Duration, attemptErr error, attempts int) {
+		mu.Lock()
+		deferred = append(deferred, deferredChunk{batch: batch, state: state, nextAt: time.Now().Add(wait)})
+		deferredPositions += batch.Last - batch.First + 1
+		delete(active, batch)
+		inflight--
+		mu.Unlock()
+		record(ArchiveEvent{
+			Kind:  eventDeferred,
+			First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
+			Attempt: attempts + 1, Error: attemptErr.Error(), BackoffMs: wait.Milliseconds(),
+		})
+		logger.Warn("Header archive chunk deferred",
+			"provider", providerName, "group", group,
+			"first", batch.First, "last", batch.Last,
+			"attempts", attempts, "retryInMs", wait.Milliseconds(), "error", attemptErr)
+		emit()
 	}
 
 	// noteTransient backs Auto mode off after a chunk reports a transient
@@ -769,9 +861,21 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		}()
 		for wctx.Err() == nil {
 			setWorkerStage(id, workerWaiting)
-			batch, ok := pull(id)
+			batch, state, waitUntil, ok := pull(id)
 			if !ok {
-				return
+				if waitUntil.IsZero() {
+					return
+				}
+				// Deferred work remains but nothing is eligible yet; wait for
+				// the earliest backoff instead of spinning or abandoning it.
+				timer := time.NewTimer(time.Until(waitUntil))
+				select {
+				case <-wctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
+				continue
 			}
 			if session == nil {
 				setWorkerStage(id, workerConnecting)
@@ -796,13 +900,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			header := chunkHeader{Version: 1, Provider: providerName, Group: group, bounds: batch}
 			started := time.Now()
 			mu.Lock()
-			active[batch] = &activeChunk{started: started, attempt: 1, worker: id}
+			active[batch] = &activeChunk{started: started, attempt: state.attempts + 1, worker: id}
+			if state.lastErr != nil {
+				active[batch].lastError = state.lastErr.Error()
+			}
 			if live := workerStates[id]; live != nil {
 				// Attach the chunk even for a retiring worker so the status
 				// strip keeps naming what it is draining.
 				live.batch = batch
 				live.attached = true
-				live.retryAt = time.Time{}
 				if !retiring[id] {
 					live.stage = workerFetching
 					live.since = started
@@ -818,45 +924,23 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				if live := workerStates[id]; live != nil && !retiring[id] {
 					live.stage = kind
 					live.since = time.Now()
-					live.retryAt = time.Time{}
 				}
 				mu.Unlock()
 			}
-			count, size, attempts, err := fetchChunk(wctx, dataset, header, provider, &session,
+			count, size, attempts, wait, err := fetchChunk(wctx, dataset, header, provider, &session,
 				func(first, last int64, visit func(nntp.Overview) error) error {
 					return session.Overview(first, last, visit)
-				},
-				func(attempt int, retryErr error, backoff time.Duration) {
-					mu.Lock()
-					if chunk := active[batch]; chunk != nil {
-						chunk.attempt = attempt
-						chunk.lastError = retryErr.Error()
-					}
-					if live := workerStates[id]; live != nil {
-						// The retry countdown keeps ticking for retiring
-						// workers even though their stage stays retiring.
-						live.retryAt = time.Now().Add(backoff)
-						if !retiring[id] {
-							live.stage = workerRetrying
-							live.since = time.Now()
-						}
-					}
-					mu.Unlock()
-					record(ArchiveEvent{
-						Kind:  eventRetry,
-						First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
-						Attempt: attempt, Error: retryErr.Error(), BackoffMs: backoff.Milliseconds(),
-					})
-					logger.Warn("Header archive chunk retrying",
-						"provider", providerName, "group", group,
-						"first", batch.First, "last", batch.Last,
-						"attempt", attempt, "backoffMs", backoff.Milliseconds(), "error", retryErr)
-					if transientSeen {
-						return
-					}
+				}, stage, state)
+			if wait > 0 {
+				// Transient NNTP failure with retry budget left: park the
+				// batch and keep pulling other work instead of blocking.
+				if !transientSeen {
 					transientSeen = true
 					noteTransient(id)
-				}, stage)
+				}
+				park(batch, state, wait, err, attempts)
+				continue
+			}
 			if err != nil {
 				switch {
 				case runCtx.Err() != nil:
@@ -867,6 +951,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					emit()
 					return
 				}
+				exhausted := errors.Is(err, errChunkRetriesExhausted)
 				record(ArchiveEvent{
 					Kind:  eventFailed,
 					First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
@@ -876,14 +961,40 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					"provider", providerName, "group", group,
 					"first", batch.First, "last", batch.Last,
 					"attempts", attempts, "error", err)
-				if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
+				if !exhausted {
+					// Non-transient failures still abort the run.
+					cancelRun(err)
+					release(batch, false)
+					return
+				}
+				// The batch spent its cumulative retry budget: mark the range
+				// failed and let the run continue with the remaining work.
+				mu.Lock()
+				skipMark := deferredPoisoned
+				consecutiveExhausted++
+				trip := !deferredPoisoned && consecutiveExhausted >= deferredAbortConsecutive
+				if trip {
+					deferredPoisoned = true
+				}
+				mu.Unlock()
+				if !skipMark && options.index != nil {
 					if markErr := options.index.MarkFailed(ctx, providerName, group, batch, err); markErr != nil {
-						err = fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
+						cancelRun(fmt.Errorf("record failed archive range: %w", markErr))
+						release(batch, false)
+						return
 					}
 				}
-				cancelRun(err)
+				if trip {
+					// Consecutive exhausted budgets point at a provider outage,
+					// not dead ranges; stop marking ranges and abort the run.
+					cancelRun(fmt.Errorf("NNTP provider appears unavailable: %d consecutive archive batches exhausted their retry budgets", consecutiveExhausted))
+				}
 				release(batch, false)
-				return
+				emit()
+				if trip {
+					return
+				}
+				continue
 			}
 			record(ArchiveEvent{
 				Kind:  eventCompleted,
@@ -913,6 +1024,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			progress.StoredBytes += size
 			progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
 			streak++
+			consecutiveExhausted = 0
 			if streak >= autoRampStreak {
 				streak = 0
 				if auto && target < ceiling {
@@ -1004,11 +1116,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	}
 	wg.Wait()
 	watcher.Wait()
-	emit()
-
+	// The pool is done; parked deferred batches drop with it so the final
+	// status snapshot does not report work nobody will retry.
 	mu.Lock()
+	deferred = nil
+	deferredPositions = 0
 	drained := cursor >= len(tasks) && len(pending) == 0 && inflight == 0
 	mu.Unlock()
+	emit()
+
 	if cause := context.Cause(runCtx); cause != nil {
 		if drained && (errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded)) {
 			return nil
@@ -1236,66 +1352,69 @@ var (
 	chunkRetryMaxBackoff = 5 * time.Minute
 )
 
-// fetchChunk publishes one batch, retrying transient NNTP failures on a fresh
-// session until the retry budget is spent. Non-transient errors return wrapped
-// with the batch bounds. onRetry, when set, runs before each backoff sleep with
-// the upcoming attempt number (the first try is attempt 1), the transient
-// error, and the wait before that attempt. stage, when set, reports the
-// worker's activity inside each attempt — connecting while a fresh session
-// opens, fetching while headers download, and writing while the batch file
-// is published. It returns the saved header count, stored bytes, the number
-// of fetch attempts made, and the terminal error.
-func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onRetry func(attempt int, err error, backoff time.Duration), stage func(string)) (int64, int64, int, error) {
-	deadline := time.Now().Add(chunkRetryBudget)
-	backoff := chunkRetryMinBackoff
-	sessionLive := true
-	attempt := 0
-	for {
-		attempt++
-		var count, size int64
-		var err error
-		if sessionLive {
-			count, size, err = publishChunkStage(ctx, dataset, header, read, stage)
-		} else {
-			if stage != nil {
-				stage(workerConnecting)
-			}
-			(*session).Close()
-			next, openErr := provider.Open(ctx)
+// fetchChunk makes one fetch attempt for a batch — reusing the worker's live
+// session or opening a fresh one — and reports the outcome. A transient NNTP
+// failure with retry budget remaining returns wait > 0 so the caller can park
+// the batch in the deferred queue; err then carries the raw transient error.
+// Terminal outcomes — success, non-transient errors, cancellation, local
+// failures, or an exhausted retry budget — return wait == 0. state carries
+// the batch's cumulative retry deadline, attempt count, and backoff across
+// deferred activations; a nil state starts a fresh budget. On a deferral the
+// session is closed and cleared so the next attempt opens a fresh one,
+// matching the old in-place retry behavior.
+func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, stage func(string), state *chunkRetryState) (count, size int64, attempts int, wait time.Duration, err error) {
+	if state == nil {
+		state = &chunkRetryState{}
+	}
+	if state.deadline.IsZero() {
+		state.deadline = time.Now().Add(chunkRetryBudget)
+	}
+	backoff := state.backoff
+	if backoff <= 0 {
+		backoff = chunkRetryMinBackoff
+	}
+	var attemptErr error
+	if *session != nil {
+		count, size, attemptErr = publishChunkStage(ctx, dataset, header, read, stage)
+	} else {
+		if stage != nil {
+			stage(workerConnecting)
+		}
+		next, openErr := provider.Open(ctx)
+		if openErr == nil {
+			_, _, openErr = next.Group(header.Group)
 			if openErr == nil {
-				_, _, openErr = next.Group(header.Group)
-				if openErr == nil {
-					*session = next
-					sessionLive = true
-					continue
-				}
+				*session = next
+				count, size, attemptErr = publishChunkStage(ctx, dataset, header, read, stage)
+			} else {
 				next.Close()
 			}
-			err = openErr
 		}
-		if err == nil {
-			return count, size, attempt, nil
+		if attemptErr == nil && openErr != nil {
+			attemptErr = openErr
 		}
-		wrapped := fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
-		if ctx.Err() != nil || !nntp.IsTransient(err) {
-			return 0, 0, attempt, wrapped
-		}
-		remaining := time.Until(deadline)
-		if remaining <= 0 {
-			return 0, 0, attempt, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, err)
-		}
-		sessionLive = false
-		wait := min(backoff, remaining)
-		if onRetry != nil {
-			onRetry(attempt+1, err, wait)
-		}
-		select {
-		case <-ctx.Done():
-			return 0, 0, attempt, ctx.Err()
-		case <-time.After(wait):
-		}
-		backoff = min(backoff*2, chunkRetryMaxBackoff)
 	}
+	state.attempts++
+	attempts = state.attempts
+	if attemptErr == nil {
+		return count, size, attempts, 0, nil
+	}
+	wrapped := fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, attemptErr)
+	if ctx.Err() != nil || !nntp.IsTransient(attemptErr) {
+		return 0, 0, attempts, 0, wrapped
+	}
+	remaining := time.Until(state.deadline)
+	if remaining <= 0 {
+		return 0, 0, attempts, 0, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, attemptErr)
+	}
+	wait = min(backoff, remaining)
+	state.backoff = min(backoff*2, chunkRetryMaxBackoff)
+	state.lastErr = attemptErr
+	if *session != nil {
+		(*session).Close()
+		*session = nil
+	}
+	return 0, 0, attempts, wait, attemptErr
 }
 
 func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {

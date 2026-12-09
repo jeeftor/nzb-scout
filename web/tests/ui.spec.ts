@@ -1222,17 +1222,17 @@ test('Headers exposes archive actions and progress without expanding the tools',
             activeRanges: [
               { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200, worker: '1' },
               { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300, worker: '2' },
-            ], workers: 4, phase: 'fetching',
+            ], workers: 4, phase: 'fetching', deferredCount: 1, deferredPositions: 10000,
             workerStates: [
-              { id: '1', stage: 'retrying', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200, retryInMs: 8000 },
+              { id: '1', stage: 'fetching', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200 },
               { id: '2', stage: 'fetching', first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300 },
               { id: '3', stage: 'waiting', elapsedMs: 150 },
               { id: '4', stage: 'connecting', elapsedMs: 40 },
             ],
             events: [
               { at: '2026-12-09T12:00:00Z', kind: 'started', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n) },
-              { at: '2026-12-09T12:00:04Z', kind: 'retry', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 2, error: 'TLS timeout', backoffMs: 4000 },
-              { at: '2026-12-09T12:00:11Z', kind: 'retry', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, error: 'TLS timeout', backoffMs: 8000 },
+              { at: '2026-12-09T12:00:04Z', kind: 'deferred', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 2, error: 'TLS timeout', backoffMs: 4000 },
+              { at: '2026-12-09T12:00:11Z', kind: 'deferred', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, error: 'TLS timeout', backoffMs: 8000 },
               { at: '2026-12-09T12:00:13Z', kind: 'started', first: String(firstArticle + 17000n), last: String(firstArticle + 17999n) },
               { at: '2026-12-09T12:00:14Z', kind: 'completed', first: String(firstArticle + 12000n), last: String(firstArticle + 12999n), headers: 10000, bytes: 512000, durationMs: 41800 },
             ] };
@@ -1240,7 +1240,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
     }
     if (request.method() === 'DELETE') {
       cancelled = true;
-      const { activeRanges: _activeRanges, workers: _workers, workerStates: _workerStates, ...rest } = status;
+      const { activeRanges: _activeRanges, workers: _workers, workerStates: _workerStates, deferredCount: _deferredCount, deferredPositions: _deferredPositions, ...rest } = status;
       status = { ...rest, state: 'cancelled', elapsedMs: 62000, failedRanges };
     }
     if (request.method() === 'GET') {
@@ -1303,27 +1303,27 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(fetchingCells).not.toHaveCount(0);
   expect(await fetchingCells.count()).toBeLessThan(2000);
   // The live activity feed shows the most recent chunk events, and a
-  // retrying in-flight range reports its attempt and last error.
+  // deferred-then-retried range reports its upcoming attempt and backoff.
   const activity = page.getByRole('list', { name: `Archive activity for ${group}` });
   await expect(activity).toBeVisible();
   await expect(page.getByText('Fetching batches', { exact: true })).toBeVisible();
   await expect(activity.locator('li')).toHaveCount(5);
-  await expect(activity).toContainText('retry 3 · TLS timeout');
+  await expect(activity).toContainText('retry 3 in 8 s · TLS timeout');
   await expect(activity).toContainText('10,000 headers in 41.8 s');
   // The per-worker strip names each session's stage, its chunk, and the
-  // retry countdown for the worker inside backoff.
+  // deferred-retry detail on the worker refetching a parked batch.
   const workerStrip = page.getByRole('list', { name: `Fetch workers for ${group}` });
   await expect(workerStrip).toBeVisible();
   await expect(workerStrip.locator('li')).toHaveCount(4);
-  await expect(workerStrip).toContainText('worker 1 · retrying');
+  await expect(workerStrip).toContainText('worker 1 · fetching');
   await expect(workerStrip).toContainText(`${firstArticle + 15000n}–${firstArticle + 15999n}`);
   await expect(workerStrip).toContainText('attempt 3');
   await expect(workerStrip).toContainText('TLS timeout');
-  await expect(workerStrip).toContainText('retry in');
   await expect(workerStrip).toContainText('worker 2 · fetching');
   await expect(workerStrip).toContainText('worker 3 · waiting for a batch');
   await expect(workerStrip).toContainText('worker 4 · connecting');
   await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('4');
+  await expect(page.locator('dl > div').filter({ hasText: 'Batches deferred' })).toContainText('1');
   expect(starts).toEqual([{ positions: 1000000, workers: 4 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
   const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
@@ -1332,7 +1332,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(estimate).toHaveText('Estimated time left20 min');
   await expect(estimate).toBeInViewport();
   // Hovering a fetching cell scrolls the grid into view, so check the
-  // retrying range's attempt and last error after the viewport assertion.
+  // deferred range's attempt and last error after the viewport assertion.
   await fetchingCells.first().hover();
   const gridDetail = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.grid-detail');
   await expect(gridDetail).toContainText('attempt 3');
