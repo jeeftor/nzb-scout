@@ -101,7 +101,7 @@ test('set up connections, discover a provider, and download an archived post', a
     const guide = page.getByRole('button', { name: 'Start searching' });
     if (await guide.isVisible()) await guide.click();
     await page.getByLabel('Header', { exact: true }).fill('alice-wonderland-1865');
-    await page.getByLabel('Title', { exact: true }).fill(bookTitle);
+    await page.getByRole('textbox', { name: 'Title Optional', exact: true }).fill(bookTitle, { timeout: 5000 });
     await capture('07-search-form');
     await page.getByText('Search engine options', { exact: false }).click();
     await page.getByRole('checkbox', { name: 'NZBIndex' }).uncheck();
