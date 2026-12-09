@@ -73,19 +73,8 @@
   {/if}
 </section>
 
-<section aria-labelledby="abook-forum-account">
-  <h3 id="abook-forum-account">Forum account</h3>
-  {#if setupEnabled}
-    <p><a href="#setup-heading">Open connection setup</a> and unlock it to load boards from your forum account.</p>
-  {:else}
-    <p class="muted">Enable <a href="#setup-heading">connection setup</a> to load boards from your forum account.</p>
-  {/if}
-  <p class="muted">Sign in on abook.link in this browser to open discussions.</p>
-</section>
-
 <style>
   h3 { margin-block: 0 .5rem; }
-  section + section { margin-block-start: 1rem; padding-block-start: 1rem; border-block-start: 1px solid var(--line); }
   .scopes { display: flex; flex-wrap: wrap; gap: .5rem; }
   p { margin-block: 0 .625rem; }
   p:last-child { margin-block-end: 0; }

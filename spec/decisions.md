@@ -72,3 +72,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 66 | 2026-12-08 | Browse the forum catalogue using a deployment-owned developer key | Scout lists allowed catalogue metadata and opens the original discussion for the existing userscript flow. |
 | 67 | 2026-12-08 | Configure the catalogue key through Connection setup | Use the existing setup authentication and restart behavior. Keep deployment overrides locked and link to the forum for sign-in. |
 | 68 | 2026-12-08 | Fetch forum boards with a single authenticated connection test | Keep credentials and the forum token in the request. Keep only visible board names and slugs in the initiating browser tab. |
+| 69 | 2026-12-09 | Remove the forum account board test | The board picker was a niche convenience whose only value was avoiding a typed slug. Dropping it removes the app's only path that transits forum passwords and simplifies Settings and Connection setup. |

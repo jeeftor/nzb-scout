@@ -41,7 +41,6 @@ func TestSetupRoutesRequireKeyAndSameOrigin(t *testing.T) {
 				{http.MethodPost, "/api/v1/setup/sab/probe"},
 				{http.MethodPost, "/api/v1/setup/sab/test"},
 				{http.MethodGet, "/api/v1/setup/sab/servers"},
-				{http.MethodPost, "/api/v1/setup/abook/account/test"},
 			} {
 				response := setupRequest(handler, route.method, route.path, "", "", setupOrigin)
 				if response.Code != missingStatus {

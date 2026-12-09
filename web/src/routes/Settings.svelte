@@ -176,7 +176,7 @@
   const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
   const filtering = $derived(searchWords.length > 0)
   const abookConnectionMatches = $derived(filtering && searchWords.every((word) => (
-    'abook link catalogue developer key api key forum account nzbscout abook api key file'.includes(word)
+    'abook link catalogue developer key api key nzbscout abook api key file'.includes(word)
   )))
   const directProvider = $derived.by(() => {
     const field = view?.fields[directProviderPath]
