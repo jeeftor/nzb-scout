@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.14.0
+
+- The abook.link userscript (1.0.8) shows a sign-in prompt on the forum's not-found page when you're signed out and returns you to the discussion after login.
+
 ## 0.13.1
 
 - Header archive runs now retry transient NNTP failures on a fresh connection for up to 30 minutes per batch before stopping, and the Headers status shows the actual error.

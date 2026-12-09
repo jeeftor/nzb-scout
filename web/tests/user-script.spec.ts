@@ -362,3 +362,59 @@ test('userscript adds a rail search button only for a thanked single-release pos
   await expect(page.locator('article[data-number="10"] .abook-rail-thanked, .PostStream-item[data-number="10"] .abook-rail-thanked')).toBeVisible();
   await expect(page.getByRole('link', { name: searchLink, exact: true })).toHaveCount(5);
 });
+
+const notFoundBody = `<!doctype html><html lang="en"><head><title>abook.link</title></head><body>
+  <div class="container">
+    <p>The page you requested could not be found.</p>
+    <p><a href="https://abook.link">Return to abook.link</a></p>
+  </div>
+</body></html>`;
+
+async function routeForumSession(page: Page, state: { guest: boolean }) {
+  await page.route(`${forum}/**`, (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/') {
+      const nav = state.guest
+        ? '<nav class="abook-nav abook-nav--guest"></nav><button class="abook-guest-btn">Log in</button>'
+        : '<nav class="abook-nav abook-nav--member"></nav>';
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<!doctype html><html lang="en"><head><title>abook.link</title></head><body>${nav}</body></html>`,
+      });
+    }
+    return route.fulfill({ contentType: 'text/html', body: notFoundBody });
+  });
+}
+
+test('userscript offers sign-in on the signed-out not-found page and returns after login', async ({ page }) => {
+  const state = { guest: true };
+  const discussionPath = '/d/106168-sample-discussion';
+  await routeForumSession(page, state);
+  await page.goto(`${forum}${discussionPath}`);
+  await installFixture(page, fixtureOrigin);
+
+  const button = page.getByRole('button', { name: 'Sign in to abook.link', exact: true });
+  await expect(button).toBeVisible();
+  await expect(page.getByText('signed out', { exact: false })).toBeVisible();
+
+  await Promise.all([
+    page.waitForURL(`${forum}/`),
+    button.click(),
+  ]);
+  const saved = await page.evaluate(() => localStorage.getItem('nzb-scout:return-to'));
+  expect(JSON.parse(saved ?? '{}').url).toBe(`${forum}${discussionPath}`);
+
+  await installFixture(page, fixtureOrigin);
+  state.guest = false;
+  await page.waitForURL(`${forum}${discussionPath}`, { timeout: 10000 });
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('nzb-scout:return-to'))).toBeNull();
+});
+
+test('userscript leaves the not-found page alone for members', async ({ page }) => {
+  await routeForumSession(page, { guest: false });
+  await page.goto(`${forum}/d/106168-sample-discussion`);
+  await installFixture(page, fixtureOrigin);
+  await page.waitForTimeout(500);
+  await expect(page.getByRole('button', { name: 'Sign in to abook.link' })).toHaveCount(0);
+  await expect(page.locator('[data-nzb-scout-signin]')).toHaveCount(0);
+});
