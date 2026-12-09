@@ -316,3 +316,49 @@ test('a shared unlock block gives each book its own search key, title, and optio
   await page.locator('.abook-gate').evaluate((gate) => gate.classList.replace('abook-gate-locked', 'abook-gate-open'));
   await expect(links).toHaveCount(3);
 });
+
+test('userscript adds a rail search button only for a thanked single-release post', async ({ page }) => {
+  await loadForum(page, '/d/106-rail', `
+    <div class="abook-showcase-layout">
+      <aside class="abook-showcase-rail"><div class="abook-rail-actions">
+        <div class="abook-rail-thanked">Thanked ✓</div>
+        <div class="abook-rail-act-row"><button type="button">Reply</button></div>
+      </div></aside>
+      <div class="abook-showcase-main"><article class="PostStream-item" data-number="9">
+        <div class="Post-body"><div class="abook-gate abook-gate-open">
+          <div class="abook-gate-lbl"><span class="abook-gate-badge--open">Unlocked</span></div>
+          <div class="abook-gate-body"><p>Search: RAIL HEADER</p><p>Password: rail-pass</p></div>
+        </div></div>
+      </article></div>
+    </div>
+    <article class="PostStream-item" data-number="10">
+      <div class="Post-body"><div class="abook-gate abook-gate-open">
+        <div class="abook-gate-body"><p>Search: FIRST OF TWO</p><p>Search: SECOND OF TWO</p></div>
+      </div></div>
+      <aside class="abook-showcase-rail"><div class="abook-rail-actions">
+        <div class="abook-rail-thanked">Thanked ✓</div>
+      </div></aside>
+    </article>
+    <article class="PostStream-item" data-number="11">
+      <div class="Post-body"><div class="abook-gate abook-gate-open">
+        <div class="abook-gate-body"><p>Search: UNTHANKED HEADER</p></div>
+      </div></div>
+      <aside class="abook-showcase-rail"><div class="abook-rail-actions">
+        <button type="button" class="abook-btn abook-btn-full">Say thanks to unlock</button>
+      </div></aside>
+    </article>
+  `);
+  await installFixture(page, fixtureOrigin);
+  const railRows = page.locator('.abook-rail-actions > [data-nzb-scout-search]');
+  await expect(railRows).toHaveCount(1);
+  const railLink = railRows.getByRole('link', { name: searchLink, exact: true });
+  const href = await railLink.getAttribute('href');
+  const params = new URL(href ?? '').searchParams;
+  expect(params.get('header')).toBe('RAIL HEADER');
+  expect(params.get('password')).toBe('rail-pass');
+  expect(params.get('source_url')).toBe(`${forum}/d/106/9`);
+  await expect(page.locator('.abook-showcase-layout').first().locator('.abook-rail-thanked')).toBeHidden();
+  await expect(railRows).toHaveJSProperty('nextElementSibling.className', 'abook-rail-thanked');
+  await expect(page.locator('article[data-number="10"] .abook-rail-thanked, .PostStream-item[data-number="10"] .abook-rail-thanked')).toBeVisible();
+  await expect(page.getByRole('link', { name: searchLink, exact: true })).toHaveCount(5);
+});

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.6
+// @version      1.0.7
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -18,6 +18,7 @@
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
   const releaseRows = new WeakMap();
+  const railRows = new WeakMap();
   const style = document.createElement('style');
   style.textContent = `
     .abook-gate-lbl:has(> [data-nzb-scout-search]) {
@@ -43,6 +44,7 @@
       text-decoration: none;
     }
     [data-nzb-scout-search] img { flex: none; }
+    .abook-rail-actions > [data-nzb-scout-search] { margin-block: .5em 0; }
     [data-theme^="light"] [data-nzb-scout-search] > a.abook-btn {
       color: #3d2700;
       background: #ffedbd;
@@ -166,7 +168,7 @@
       type === 'tags' ? initial.included.find(tag => tag.type === type && tag.id === id) : undefined));
   }
 
-  function renderRelease(body, label, release, sourceURL, sourceBoard, row) {
+  function releaseHref(body, release, sourceURL, sourceBoard) {
     const destination = new URL('/search', scoutOrigin);
     const title = releaseTitle(body, release.bookTitle);
     destination.searchParams.set('header', release.header);
@@ -175,7 +177,10 @@
     destination.searchParams.set('auto', '1');
     destination.searchParams.set('source_url', sourceURL);
     if (sourceBoard) destination.searchParams.set('source_board', sourceBoard);
+    return destination.href;
+  }
 
+  function searchRow(row) {
     if (!row) {
       row = document.createElement('div');
       row.dataset.nzbScoutSearch = '';
@@ -191,7 +196,12 @@
       link.append(icon, 'Search in nzb-scout');
       row.append(link);
     }
-    row.firstElementChild.href = destination.href;
+    return row;
+  }
+
+  function renderRelease(body, label, release, sourceURL, sourceBoard, row) {
+    row = searchRow(row);
+    row.firstElementChild.href = releaseHref(body, release, sourceURL, sourceBoard);
     if (label?.querySelector('.abook-gate-badge--open')) {
       if (row.parentElement !== label) label.append(row);
     } else {
@@ -209,6 +219,8 @@
       return;
     }
     const sourceBoard = discussionBoard(discussion[1]);
+    const postReleases = new Map();
+    const postScope = (element) => element.closest('.PostStream-item') ?? element.closest('.Post-body');
     for (const gate of document.querySelectorAll('.abook-gate')) {
       const body = gate.querySelector('.abook-gate-body');
       const releases = body?.closest('.abook-gate') === gate && gate.classList.contains('abook-gate-open') ? readReleases(body) : [];
@@ -218,12 +230,45 @@
       const sourceURL = `${location.origin}/d/${discussion[1]}${postPath}`;
       const previous = releaseRows.get(gate) ?? new Map();
       const rows = new Map();
+      const scope = postScope(gate);
+      if (scope && releases.length) {
+        const entries = postReleases.get(scope) ?? [];
+        for (const release of releases) entries.push({ body, release, sourceURL });
+        postReleases.set(scope, entries);
+      }
       for (const release of releases) {
         const field = release.searchField;
         rows.set(field, renderRelease(body, label, release, sourceURL, sourceBoard, previous.get(field)));
       }
       for (const [field, row] of previous) if (!rows.has(field)) row.remove();
       releaseRows.set(gate, rows);
+    }
+    for (const rail of document.querySelectorAll('.abook-showcase-rail')) {
+      const thanked = rail.querySelector('.abook-rail-thanked');
+      const layout = rail.closest('.abook-showcase-layout');
+      let entries;
+      if (layout) {
+        entries = [];
+        for (const [scope, list] of postReleases) if (layout.contains(scope)) entries.push(...list);
+      } else {
+        entries = postReleases.get(postScope(rail));
+      }
+      const previous = railRows.get(rail);
+      if (!thanked || !entries || entries.length !== 1) {
+        previous?.remove();
+        if (thanked?.dataset.nzbScoutRailSwap) {
+          thanked.hidden = false;
+          delete thanked.dataset.nzbScoutRailSwap;
+        }
+        continue;
+      }
+      const { body, release, sourceURL } = entries[0];
+      const row = searchRow(previous);
+      row.firstElementChild.href = releaseHref(body, release, sourceURL, sourceBoard);
+      if (thanked.nextElementSibling !== row) thanked.before(row);
+      thanked.hidden = true;
+      thanked.dataset.nzbScoutRailSwap = '';
+      railRows.set(rail, row);
     }
   }
 
