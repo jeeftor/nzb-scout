@@ -1280,7 +1280,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const chips = page.locator('.group-chips');
   await expect(chips.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.locator('svg.throughput-graph')).toBeVisible({ timeout: 10000 });
-  await expect(page.locator('svg.throughput-graph polyline')).toHaveAttribute('points', /\d/);
+  await expect(page.locator('svg.throughput-graph rect.throughput-bar').first()).toBeVisible();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   // The grid highlights every in-flight chunk while the run is active, and
