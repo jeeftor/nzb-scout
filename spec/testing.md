@@ -20,7 +20,7 @@
 
 `make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.
 
-The UI fixture suite captures Search before and after a job, its send drawer, History, and Settings at desktop and phone sizes in both themes. It checks focus restoration, reduced motion, 320px layout, and axe accessibility. GitHub CI attaches these screenshots for review.
+The UI fixture suite captures Search, History, Headers, Settings, User Script, and the send drawer at desktop and phone sizes in both themes. It also captures selected states such as the first-visit guide, merged search results, history outcomes, catalogue setup and pagination, and the walkthrough preview. The suite checks focus restoration, reduced motion, 320px layout, and axe accessibility. Download the `ui-screenshots-<attempt>` artifact from the pull request’s **CI** run page after the run completes. Images show fixture data, including captures from failing runs.
 
 ## Deployed checks
 

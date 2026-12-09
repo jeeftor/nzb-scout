@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.5
+
+- CI now publishes fixture screenshots on successful pull requests and captures more onboarding, search, history, and abook.link states.
+
 ## 0.12.4
 
 - Find the abook.link connection card when searching Settings for its name, developer key, or forum account.
