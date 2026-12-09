@@ -110,7 +110,7 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M71 | **Archive index and failure memory** (header-archive-pilot.md). Track saved/failed ranges in a local SQLite index, skip failed ranges on later runs, and treat dial timeouts as transient. | Verify coverage loads from the index, a dead range is recorded once and skipped, clearing failed marks restores retries, and a flaky dial recovers within the retry budget. |
 
-| M72 | **Headers workspace redesign** (ui.md). Rework the Headers tab into per-group status cards with inline actions, promoted failed-range warnings, and a compact storage summary. | Verify each group's actions, progress with a throughput graph, coverage bar with failed-range marks, monthly counts, and Archive tools remain reachable without regressing the Settings variant of the shared group list. |
+| M72 | **Headers workspace redesign** (ui.md). Rework the Headers tab into per-group status cards with inline actions, promoted failed-range warnings, and a compact storage summary. | Verify each group's actions, progress with a throughput graph, coverage bar with failed-range marks, a dense saved/failed/missing coverage grid with per-cell detail, monthly counts, and Archive tools remain reachable without regressing the Settings variant of the shared group list. |
 | M73 | **abook.link shareable search URLs** (abook-catalogue.md). Read catalogue filters from URL params on load and support auto-search. | Verify /abook?title=...&auto=1 runs a search, manual edits update the URL, and invalid or missing params degrade to the empty form. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
