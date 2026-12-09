@@ -5,6 +5,9 @@
 !config.example.yaml
 !assets/
 !assets/**
+!docs/
+!docs/images/
+!docs/images/*.webp
 !api/
 !api/**
 !cmd/

@@ -423,6 +423,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     });
     const badges = row('Multiple finders').getByRole('list', { name: 'Engines that found results' }).getByRole('listitem');
     await expect(badges).toHaveText(['BinSearch', 'Direct search', 'Easynews']);
+    await expect(badges.first()).toHaveCSS('white-space', 'nowrap');
     const badgeColors = await badges.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
     expect(new Set(badgeColors).size).toBe(3);
     await expect(row('Legacy result').getByRole('listitem')).toHaveText('NZBKing');
@@ -768,6 +769,30 @@ test('reduced motion keeps the sweep and send drawer static', async ({ page }) =
   await expect(drawer).toBeVisible();
   await expect(drawer).toHaveCSS('animation-duration', '0s');
   await expect(drawer).toHaveCSS('transition-duration', '0s');
+});
+
+test('the userscript walkthrough has install links and accessible screenshot previews', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/user-script');
+  await expect(page.getByRole('link', { name: 'Violentmonkey' })).toHaveAttribute('href', 'https://violentmonkey.github.io/get-it/');
+  await expect(page.getByRole('link', { name: 'Tampermonkey' })).toHaveAttribute('href', 'https://www.tampermonkey.net/');
+
+  const screenshots = page.getByRole('link', { name: /^Open screenshot of / });
+  await expect(screenshots).toHaveCount(4);
+  const first = screenshots.first();
+  const preview = first.locator('img');
+  await expect(preview).toBeHidden();
+  await first.hover();
+  await expect(preview).toBeVisible();
+  await expect.poll(() => preview.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBeGreaterThan(0);
+
+  await page.getByRole('heading', { name: 'Use the script' }).hover();
+  await expect(preview).toBeHidden();
+  await page.getByRole('link', { name: 'Install abook.link script' }).focus();
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await expect(first).toBeFocused();
+  await expect(preview).toBeVisible();
 });
 
 test('the radar logo animates on hover and keyboard focus and respects reduced motion', async ({ page }) => {

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.3
+
+- Linked to the official Violentmonkey and Tampermonkey installers from the User Script page.
+- Added screenshot previews to all four User Script walkthrough steps and refreshed the matching README images.
+- Kept engine badges on one line in History and search results.
+
 ## 0.12.2
 
 - See the scopes on your abook.link developer key. Test your forum account to load visible boards into the catalogue filter.

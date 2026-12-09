@@ -24,7 +24,7 @@ export default defineConfig({
       '/version': 'http://127.0.0.1:8080',
       '/readyz': 'http://127.0.0.1:8080',
     },
-    fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../assets', import.meta.url))] },
+    fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../assets', import.meta.url)), fileURLToPath(new URL('../docs/images', import.meta.url))] },
   },
   build: {
     assetsInlineLimit: 0,
