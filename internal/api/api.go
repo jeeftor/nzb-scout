@@ -85,6 +85,7 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 		writeJSON(w, http.StatusOK, readinessResponse{Status: "ready"})
 	})
 	mountAbook(mux, opts.Abook, opts.BaseURL)
+	mountMCP(mux, database, opts, logger)
 	if opts.Search != nil {
 		mountSearch(mux, database, opts, logger)
 	}

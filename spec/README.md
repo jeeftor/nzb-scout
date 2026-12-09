@@ -11,6 +11,7 @@ These files are the source of truth for nzb-scout. Change the spec first, then t
 | [engines.md](engines.md) | Search engines, NZBLNK, orchestration, NZB handling, completeness check |
 | [sabnzbd.md](sabnzbd.md) | Handoff to SABnzbd |
 | [api.md](api.md) | Query-string entry points, REST, SSE, auth |
+| [mcp.md](mcp.md) | Read-only MCP server at `/mcp` for chat clients and automation |
 | [abook-catalogue.md](abook-catalogue.md) | Proposed abook.link catalogue search and browser handoff |
 | [config.md](config.md) | Config file, env overrides, secrets, CLI |
 | [container.md](container.md) | Scratch image, runtime contract, example deployment |
