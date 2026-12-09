@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.14.1
+
+- Removed the forum account sign-in test and board picker; the abook.link catalogue board filter now takes a typed slug.
+- The abook.link userscript (1.0.9) reports its installed version on the User Script page.
+
 ## 0.14.0
 
 - The abook.link userscript (1.0.8) shows a sign-in prompt on the forum's not-found page when you're signed out and returns you to the discussion after login.
