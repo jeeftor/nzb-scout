@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.6
+
+- The abook.link userscript (1.0.7) swaps the **Thanked ✓** marker in a post's details rail for a **Search in nzb-scout** button when the post has a single release.
+
 ## 0.12.5
 
 - CI now publishes fixture screenshots on successful pull requests and captures more onboarding, search, history, and abook.link states.
