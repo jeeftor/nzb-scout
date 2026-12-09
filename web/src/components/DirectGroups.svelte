@@ -404,8 +404,8 @@
         return `${time} start ${range}`
       case 'completed':
         return `${time} done ${range} · ${articleCount.format(event.headers ?? 0)} headers in ${formatArchiveElapsed(event.durationMs ?? 0)}`
-      case 'retry':
-        return `${time} retry ${event.attempt ?? '?'} · ${event.error ?? 'transient error'}`
+      case 'deferred':
+        return `${time} deferred ${range} · retry ${event.attempt ?? '?'} in ${formatArchiveElapsed(event.backoffMs ?? 0)} · ${event.error ?? 'transient error'}`
       case 'failed':
         return `${time} failed ${range} · ${event.error ?? 'fetch failed'}`
       default:
@@ -419,7 +419,6 @@
       case 'waiting': return 'waiting for a batch'
       case 'connecting': return 'connecting'
       case 'fetching': return 'fetching'
-      case 'retrying': return 'retrying'
       case 'writing': return 'writing batch'
       case 'retiring': return 'retiring'
       default: return stage
@@ -427,18 +426,12 @@
   }
 
   // One compact line per fetch worker: stage, attached chunk bounds, and
-  // retry detail with a client-side countdown from the snapshot's retryInMs.
+  // deferred-retry detail carried over from the chunk's previous attempt.
   function archiveWorkerLine(worker: ArchiveWorker, receivedAt: number, now: number) {
     const parts = [`worker ${worker.id}`, archiveWorkerStageLabel(worker.stage)]
     if (worker.first && worker.last) parts.push(`${worker.first}–${worker.last}`)
     if (worker.attempt && worker.attempt > 1) parts.push(`attempt ${worker.attempt}`)
-    if (worker.stage === 'retrying') {
-      if (worker.lastError) parts.push(worker.lastError)
-      if (worker.retryInMs != null) {
-        const elapsed = receivedAt ? Math.max(0, now - receivedAt) : 0
-        parts.push(`retry in ${formatArchiveElapsed(Math.max(0, worker.retryInMs - elapsed))}`)
-      }
-    }
+    if (worker.lastError) parts.push(worker.lastError)
     return parts.join(' · ')
   }
 
@@ -889,6 +882,7 @@
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
                     {#if archive.skippedFailedPositions}<div><dt>Positions skipped (failed)</dt><dd>{articleCount.format(archive.skippedFailedPositions)}</dd></div>{/if}
                     {#if archive.workers}<div><dt>Fetch workers</dt><dd>{articleCount.format(archive.workers)}</dd></div>{/if}
+                    {#if archive.deferredCount}<div><dt>Batches deferred</dt><dd>{articleCount.format(archive.deferredCount)}</dd></div>{/if}
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
                     <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
                     {#if hasRate}

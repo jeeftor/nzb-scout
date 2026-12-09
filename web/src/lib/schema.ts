@@ -1062,6 +1062,13 @@ export interface components {
             activeRanges?: components["schemas"]["ArchiveFetchRange"][];
             /** @description One entry per fetch worker while the fetch pool is active, sorted by worker id and capped at eight. Emptied once no fetch pool is running. */
             workerStates?: components["schemas"]["ArchiveWorkerState"][];
+            /** @description Batches parked in the deferred retry queue while a run is active. */
+            deferredCount?: number;
+            /**
+             * Format: int64
+             * @description Article positions covered by batches parked in the deferred retry queue.
+             */
+            deferredPositions?: number;
             /** @description Effective concurrent NNTP sessions while the run is active. */
             workers?: number;
             /** @description Requested fetch speed — "auto" or a fixed worker count. Present once a run reports progress. */
@@ -1077,9 +1084,9 @@ export interface components {
             first: string;
             /** @description Last article position of an in-flight chunk. */
             last: string;
-            /** @description Current fetch attempt of the chunk; the first try is 1. Present once the chunk reports progress. */
+            /** @description Current fetch attempt of the chunk, including attempts made before it entered the deferred queue. Present once the chunk reports progress. */
             attempt?: number;
-            /** @description Last transient NNTP error while the chunk retries. */
+            /** @description Transient NNTP error that deferred the chunk's previous attempt when it is being retried from the deferred queue. */
             lastError?: string;
             /**
              * Format: int64
@@ -1096,25 +1103,20 @@ export interface components {
              * @description What the worker is doing right now.
              * @enum {string}
              */
-            stage: "waiting" | "connecting" | "fetching" | "retrying" | "writing" | "retiring";
+            stage: "waiting" | "connecting" | "fetching" | "writing" | "retiring";
             /** @description First article position of the attached chunk. */
             first?: string;
             /** @description Last article position of the attached chunk. */
             last?: string;
-            /** @description Upcoming fetch attempt of the attached chunk while it retries. */
+            /** @description Current fetch attempt of the attached chunk, including attempts made before it entered the deferred queue. */
             attempt?: number;
-            /** @description Last transient NNTP error of the attached chunk while it retries. */
+            /** @description Transient NNTP error that deferred the attached chunk's previous attempt when it is being retried from the deferred queue. */
             lastError?: string;
             /**
              * Format: int64
              * @description How long the worker has been in its current stage.
              */
             elapsedMs?: number;
-            /**
-             * Format: int64
-             * @description Milliseconds until the next attempt while the stage is retrying.
-             */
-            retryInMs?: number;
         };
         ArchiveRunEvent: {
             /**
@@ -1126,12 +1128,12 @@ export interface components {
              * @description Chunk lifecycle transition.
              * @enum {string}
              */
-            kind: "started" | "completed" | "retry" | "failed";
+            kind: "started" | "completed" | "deferred" | "failed";
             /** @description First article position of the chunk. */
             first: string;
             /** @description Last article position of the chunk. */
             last: string;
-            /** @description Upcoming attempt number on retry events. */
+            /** @description Upcoming attempt number on deferred events. */
             attempt?: number;
             /** @description Total fetch attempts on failed events. */
             attempts?: number;
@@ -1139,7 +1141,7 @@ export interface components {
             error?: string;
             /**
              * Format: int64
-             * @description Wait before the next attempt on retry events.
+             * @description Wait before the batch is eligible again on deferred events.
              */
             backoffMs?: number;
             /**

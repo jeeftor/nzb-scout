@@ -38,6 +38,16 @@ type poolStats struct {
 // backoff. overDelay slows each response so workers overlap.
 func startPoolProvider(t *testing.T, connections int, group string, first, last int64, overDelay time.Duration, failAfter, failCount int64) (*nntp.Provider, *poolStats) {
 	t.Helper()
+	return startPoolProviderFail(t, connections, group, first, last, overDelay,
+		func(n, _, _ int64) bool { return n > failAfter && n <= failAfter+failCount })
+}
+
+// startPoolProviderFail is startPoolProvider with a caller-chosen failure
+// predicate: fail reports whether the n-th OVER command fails with 503. The
+// predicate also sees the requested article range so tests can fail one
+// batch regardless of the order workers request it in.
+func startPoolProviderFail(t *testing.T, connections int, group string, first, last int64, overDelay time.Duration, fail func(n, first, last int64) bool) (*nntp.Provider, *poolStats) {
+	t.Helper()
 	listener, err := net.Listen("tcp4", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -94,7 +104,14 @@ func startPoolProvider(t *testing.T, connections int, group string, first, last 
 				}
 				stats.inflight.Add(-1)
 				response := "423 empty\r\n"
-				if n > failAfter && n <= failAfter+failCount {
+				var rangeFirst, rangeLast int64
+				if span, ok := strings.CutPrefix(command, "OVER "); ok {
+					if firstText, lastText, ok := strings.Cut(span, "-"); ok {
+						rangeFirst, _ = strconv.ParseInt(firstText, 10, 64)
+						rangeLast, _ = strconv.ParseInt(lastText, 10, 64)
+					}
+				}
+				if fail(n, rangeFirst, rangeLast) {
 					response = "503 service unavailable\r\n"
 				}
 				if _, err := io.WriteString(conn, response); err != nil {
@@ -387,7 +404,7 @@ func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	var sawRetrying, sawFirstTry bool
+	var sawDeferredRetry, sawFirstTry bool
 	phases := map[string]bool{}
 	for _, progress := range recorder.updates {
 		if progress.Phase != "" {
@@ -401,12 +418,12 @@ func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
 				sawFirstTry = true
 			}
 			if active.Attempt > 1 && active.LastError != "" {
-				sawRetrying = true
+				sawDeferredRetry = true
 			}
 		}
 	}
-	if !sawFirstTry || !sawRetrying {
-		t.Fatalf("active range never reported attempt lifecycle: first=%v retry=%v", sawFirstTry, sawRetrying)
+	if !sawFirstTry || !sawDeferredRetry {
+		t.Fatalf("active range never reported attempt lifecycle: first=%v deferred=%v", sawFirstTry, sawDeferredRetry)
 	}
 	// Two chunks on one worker pass through fetching into the finishing tail.
 	if !phases["fetching"] || !phases["finishing"] {
@@ -421,20 +438,22 @@ func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
 			t.Fatalf("event missing timestamp: %+v", event)
 		}
 	}
-	want := []string{eventStarted, eventRetry, eventCompleted, eventStarted, eventCompleted}
+	// The first batch's transient failure parks it in the deferred queue
+	// while the worker completes the second batch, then it is retried.
+	want := []string{eventStarted, eventDeferred, eventStarted, eventCompleted, eventStarted, eventCompleted}
 	if fmt.Sprint(kinds) != fmt.Sprint(want) {
 		t.Fatalf("event kinds = %v, want %v", kinds, want)
 	}
-	retry := final.Events[1]
-	if retry.Attempt != 2 || retry.Error == "" || retry.BackoffMs <= 0 || retry.First != "10001" || retry.Last != "20000" {
-		t.Fatalf("retry event = %+v", retry)
+	deferredEvent := final.Events[1]
+	if deferredEvent.Attempt != 2 || deferredEvent.Error == "" || deferredEvent.BackoffMs <= 0 || deferredEvent.First != "10001" || deferredEvent.Last != "20000" {
+		t.Fatalf("deferred event = %+v", deferredEvent)
 	}
-	completed := final.Events[2]
+	completed := final.Events[3]
 	if completed.Headers != 0 || completed.Bytes <= 0 || completed.DurationMs < 0 {
 		t.Fatalf("completed event = %+v", completed)
 	}
 	// Positions serialize as strings so they survive JavaScript clients.
-	encoded, err := json.Marshal(retry)
+	encoded, err := json.Marshal(deferredEvent)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -442,18 +461,18 @@ func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
 		t.Fatalf("event positions did not serialize as strings: %s", encoded)
 	}
 
-	// Structured logs fire once per retry attempt and once per saved batch.
-	var retries, saved int
+	// Structured logs fire once per deferred batch and once per saved batch.
+	var deferredLogs, saved int
 	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
 		var entry map[string]any
 		if err := json.Unmarshal(line, &entry); err != nil {
 			t.Fatal(err)
 		}
 		switch entry["msg"] {
-		case "Header archive chunk retrying":
-			retries++
-			if entry["attempt"] != float64(2) || entry["error"] == "" || entry["backoffMs"] == nil {
-				t.Fatalf("retry log missing fields: %v", entry)
+		case "Header archive chunk deferred":
+			deferredLogs++
+			if entry["attempts"] == nil || entry["error"] == "" || entry["retryInMs"] == nil {
+				t.Fatalf("deferred log missing fields: %v", entry)
 			}
 		case "Header archive chunk saved":
 			saved++
@@ -462,8 +481,8 @@ func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
 			}
 		}
 	}
-	if retries != 1 || saved != 2 {
-		t.Fatalf("log lines: %d retries, %d saved; want 1 and 2", retries, saved)
+	if deferredLogs != 1 || saved != 2 {
+		t.Fatalf("log lines: %d deferred, %d saved; want 1 and 2", deferredLogs, saved)
 	}
 }
 
@@ -503,7 +522,7 @@ func TestArchiveRunReportsWorkerStates(t *testing.T) {
 
 	validStages := map[string]bool{
 		workerWaiting: true, workerConnecting: true, workerFetching: true,
-		workerRetrying: true, workerWriting: true, workerRetiring: true,
+		workerWriting: true, workerRetiring: true,
 	}
 	sawFetching := false
 	maxStates := 0
@@ -528,7 +547,7 @@ func TestArchiveRunReportsWorkerStates(t *testing.T) {
 				t.Fatalf("duplicate worker id %q", state.ID)
 			}
 			ids[state.ID] = true
-			if state.Stage == workerFetching || state.Stage == workerWriting || state.Stage == workerRetrying {
+			if state.Stage == workerFetching || state.Stage == workerWriting {
 				sawFetching = true
 			}
 			if state.First != "" || state.Last != "" {
@@ -560,18 +579,12 @@ func TestArchiveRunReportsWorkerStates(t *testing.T) {
 	}
 }
 
-func TestArchiveRunWorkerRetryingReportsCountdown(t *testing.T) {
-	// Keep backoff long enough for the retrying snapshot to carry a positive
-	// countdown, unlike shrinkChunkRetry's millisecond waits.
-	budget, min, max := chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff
-	chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = 10*time.Second, 40*time.Millisecond, 200*time.Millisecond
-	t.Cleanup(func() {
-		chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = budget, min, max
-	})
+func TestArchiveRunParksTransientFailureInDeferredQueue(t *testing.T) {
+	shrinkChunkRetry(t)
 	const group = "alt.binaries.fixture"
 	root := archiveFixtureRoot(t)
-	// Two chunks on one worker; the first OVER fails once so its batch
-	// retries in place.
+	// Two chunks on one worker; the first OVER fails once so its batch is
+	// parked in the deferred queue while the worker fetches the next batch.
 	provider, _ := startPoolProvider(t, 2, group, 1, 20000, time.Millisecond, 0, 1)
 	recorder := &progressRecorder{}
 	err := Run(t.Context(), root, "fixture", group,
@@ -579,30 +592,190 @@ func TestArchiveRunWorkerRetryingReportsCountdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if got := chunkFileCount(t, root, group); got != 2 {
+		t.Fatalf("expected both chunks published, got %d", got)
+	}
 
-	var sawRetrying bool
+	var sawDeferred bool
 	for _, progress := range recorder.updates {
-		for _, state := range progress.WorkerStates {
-			if state.Stage != workerRetrying {
-				continue
-			}
-			sawRetrying = true
-			if state.RetryInMs <= 0 {
-				t.Fatalf("retrying worker missing countdown: %+v", state)
-			}
-			if state.Attempt < 2 {
-				t.Fatalf("retrying worker attempt = %d, want the upcoming retry", state.Attempt)
-			}
-			if state.LastError == "" {
-				t.Fatalf("retrying worker missing last error: %+v", state)
-			}
-			if state.First == "" || state.Last == "" {
-				t.Fatalf("retrying worker missing chunk bounds: %+v", state)
+		if progress.DeferredCount > 0 {
+			sawDeferred = true
+			if progress.DeferredCount != 1 || progress.DeferredPositions != 10000 {
+				t.Fatalf("deferred status = %d batches / %d positions, want 1 / 10000",
+					progress.DeferredCount, progress.DeferredPositions)
 			}
 		}
 	}
-	if !sawRetrying {
-		t.Fatal("no worker ever reported the retrying stage")
+	if !sawDeferred {
+		t.Fatal("no snapshot reported the parked batch")
+	}
+	var sawDeferredEvent bool
+	for _, progress := range recorder.updates {
+		for _, event := range progress.Events {
+			if event.Kind == eventDeferred {
+				sawDeferredEvent = true
+			}
+		}
+	}
+	if !sawDeferredEvent {
+		t.Fatal("no deferred event was recorded")
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if final.DeferredCount != 0 || final.DeferredPositions != 0 || len(final.ActiveRanges) != 0 || final.Workers != 0 {
+		t.Fatalf("final progress kept deferred state: %+v", final)
+	}
+}
+
+func TestArchiveRunDefersWithoutBlockingOtherWorkers(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Four chunks on two workers; the newest batch's OVER always fails so it
+	// keeps cycling through the deferred queue while the other batches save.
+	provider, _ := startPoolProviderFail(t, 4, group, 1, 40000, time.Millisecond,
+		func(_ int64, first, last int64) bool { return first == 30001 && last == 40000 })
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	recorder := &progressRecorder{}
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 40000, Workers: 2, index: index}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The dead batch exhausts its budget and is marked failed; the run still
+	// saves the three healthy batches.
+	if got := chunkFileCount(t, root, group); got != 3 {
+		t.Fatalf("expected 3 published chunks, got %d", got)
+	}
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != 1 || failed[0].First != 30001 || failed[0].Last != 40000 {
+		t.Fatalf("expected one failed range for 30001-40000, got %+v", failed)
+	}
+	var sawDeferred bool
+	for _, progress := range recorder.updates {
+		if progress.DeferredCount > 0 {
+			sawDeferred = true
+		}
+	}
+	if !sawDeferred {
+		t.Fatal("the dead batch never entered the deferred queue")
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if final.ScannedPositions != 30000 || final.DeferredCount != 0 {
+		t.Fatalf("run did not continue past the dead batch: %+v", final)
+	}
+}
+
+func TestArchiveRunAbortsOnConsecutiveExhaustedBatches(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Five batches, all answering 503: after deferredAbortConsecutive batches
+	// exhaust their budgets the run treats it as a provider outage.
+	provider, _ := startPoolProviderFail(t, 2, group, 1, 50000, time.Millisecond,
+		func(_ int64, _, _ int64) bool { return true })
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 1, index: index}, provider, nil)
+	if err == nil || !strings.Contains(err.Error(), "provider appears unavailable") {
+		t.Fatalf("expected the outage guard to abort the run, got %v", err)
+	}
+	// Only the batches that exhausted before the guard tripped are marked;
+	// the poisoned tail is left unmarked so a sick provider cannot poison
+	// the index.
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != deferredAbortConsecutive {
+		t.Fatalf("expected %d failed marks before the guard tripped, got %+v", deferredAbortConsecutive, failed)
+	}
+}
+
+func TestArchiveRunSessionFailureStillAborts(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// The first session serves the group bounds and fails one batch's OVER so
+	// it defers; every later session is accepted and closed immediately, so
+	// opening a replacement session keeps failing transiently until the
+	// session retry budget aborts the run.
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var serve sync.WaitGroup
+	serve.Go(func() {
+		first := true
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			if !first {
+				_ = conn.Close()
+				continue
+			}
+			first = false
+			serve.Go(func() {
+				defer conn.Close()
+				_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
+				if _, err := io.WriteString(conn, "200 fixture\r\n"); err != nil {
+					return
+				}
+				reader := bufio.NewReader(conn)
+				for _, command := range []string{"AUTHINFO USER fixture", "AUTHINFO PASS fixture", "GROUP " + group} {
+					line, err := reader.ReadString('\n')
+					if err != nil || strings.TrimSpace(line) != command {
+						return
+					}
+					response := "281 authenticated\r\n"
+					if command == "AUTHINFO USER fixture" {
+						response = "381 password required\r\n"
+					} else if strings.HasPrefix(command, "GROUP ") {
+						response = "211 20000 1 20000 " + group + "\r\n"
+					}
+					if _, err := io.WriteString(conn, response); err != nil {
+						return
+					}
+				}
+				// One probe OVER then the batch OVER, both failing transiently
+				// so the batch parks and its session is dropped.
+				for _, response := range []string{"423 empty\r\n", "503 service unavailable\r\n"} {
+					if _, err := reader.ReadString('\n'); err != nil {
+						return
+					}
+					if _, err := io.WriteString(conn, response); err != nil {
+						return
+					}
+				}
+				// Keep the connection open until the client closes it.
+				_, _ = reader.ReadString('\n')
+			})
+		}
+	})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		serve.Wait()
+	})
+	provider := nntp.New(config.Provider{
+		Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port,
+		Username: "fixture", Password: "fixture", Connections: 2,
+	})
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 20000, Workers: 1}, provider, nil)
+	if err == nil || !strings.Contains(err.Error(), "opening an archive session") {
+		t.Fatalf("expected session-open exhaustion to abort the run, got %v", err)
 	}
 }
 

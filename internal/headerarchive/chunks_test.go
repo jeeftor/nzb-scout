@@ -464,8 +464,10 @@ func TestArchiveRunFailsAfterRetryBudget(t *testing.T) {
 	provider := testProvider(t, calls...)
 	var progress Progress
 	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, func(p Progress) { progress = p })
-	if err == nil || !strings.Contains(err.Error(), "stayed unavailable") {
-		t.Fatalf("expected retry-budget exhaustion, got %v", err)
+	// The dead batch exhausts its budget and fails its range, but with no
+	// other work left the run itself completes.
+	if err != nil {
+		t.Fatalf("a single dead batch should not abort the run: %v", err)
 	}
 	// The failed batch reports its attempt count and terminal error once.
 	var failed []ArchiveEvent
@@ -498,7 +500,14 @@ func TestArchiveRunDoesNotRetryPermanentNNTPFailure(t *testing.T) {
 }
 
 func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
-	shrinkChunkRetry(t)
+	// A longer first backoff keeps the session order deterministic: the dead
+	// batch parks for 30ms, so the worker certainly fetches the healthy batch
+	// on the next session before the deferred retry loop starts.
+	budget, min, max := chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff
+	chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = 400*time.Millisecond, 30*time.Millisecond, 80*time.Millisecond
+	t.Cleanup(func() {
+		chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = budget, min, max
+	})
 	const group = "alt.binaries.fixture"
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
@@ -511,27 +520,37 @@ func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
 	}
 	defer index.Close()
 	groupBounds := exchange{"GROUP " + group, "211 15000 1 15000 " + group + "\r\n"}
-	// The first session probes overview support with a one-article OVER; the
-	// cached method then serves the batch request on every retried session.
+	// Batches fetch newest first: 5001-15000 dies on every attempt while
+	// 1-5000 saves on the second session. The first session probes overview
+	// support with a one-article OVER; the cached method then serves the
+	// batch request on every retried session.
 	failing := []exchange{
 		groupBounds,
 		{"OVER 5001-5001", "423 empty\r\n"},
+		{"OVER 5001-15000", "503 service unavailable\r\n"},
+	}
+	// The second session saves 1-5000 and stays open on the worker, so the
+	// deferred batch's first retry reuses it before its own session drops.
+	saved := []exchange{
+		groupBounds,
+		{"OVER 1-5000", "423 empty\r\n"},
 		{"OVER 5001-15000", "503 service unavailable\r\n"},
 	}
 	retry := []exchange{
 		groupBounds,
 		{"OVER 5001-15000", "503 service unavailable\r\n"},
 	}
-	calls := [][]exchange{failing}
-	for i := 0; i < 400; i++ {
+	calls := [][]exchange{failing, saved}
+	for i := 0; i < 40; i++ {
 		calls = append(calls, retry)
 	}
-	// The retried batch fails until its budget is spent.
+	// The retried batch fails until its budget is spent; the run marks the
+	// range failed, saves the healthy batch, and completes.
 	provider := testProvider(t, calls...)
 	options := RunOptions{Positions: 15000, index: index}
 	err = Run(t.Context(), root, "fixture", group, options, provider, nil)
-	if err == nil || !strings.Contains(err.Error(), "stayed unavailable") {
-		t.Fatalf("expected retry-budget exhaustion, got %v", err)
+	if err != nil {
+		t.Fatalf("the dead batch should fail its range without aborting the run: %v", err)
 	}
 	failed, err := index.ListFailed(t.Context(), "fixture", group)
 	if err != nil {
@@ -541,18 +560,15 @@ func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
 		t.Fatalf("expected one failed range for 5001-15000, got %+v", failed)
 	}
 
-	// The next run skips the failed range, saves the rest, and reports the skip.
-	provider = testProvider(t, []exchange{
-		groupBounds,
-		{"OVER 1-1", "423 empty\r\n"},
-		{"OVER 1-5000", "423 empty\r\n"},
-	})
+	// The next run reuses the saved batch, skips the failed range, and
+	// reports the skip without fetching anything.
+	provider = testProvider(t, []exchange{groupBounds})
 	var progress Progress
 	err = Run(t.Context(), root, "fixture", group, options, provider, func(p Progress) { progress = p })
 	if err != nil {
 		t.Fatal(err)
 	}
-	if progress.SkippedFailedPositions != 10000 || progress.ScannedPositions != 5000 {
+	if progress.SkippedFailedPositions != 10000 || progress.ScannedPositions != 0 || progress.ReusedPositions != 5000 {
 		t.Fatalf("run did not skip the failed range: %+v", progress)
 	}
 	failed, err = index.ListFailed(t.Context(), "fixture", group)
