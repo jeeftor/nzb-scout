@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.13.1
+
+- Header archive runs now retry transient NNTP failures on a fresh connection for up to 30 minutes per batch before stopping, and the Headers status shows the actual error.
+
 ## 0.13.0
 
 - The abook.link userscript (1.0.7) swaps the **Thanked ✓** marker in a post's details rail for a **Search in nzb-scout** button when the post has a single release.
