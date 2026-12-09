@@ -30,9 +30,9 @@ Start only when the group has a verified saved batch. Save positions after its n
 
 ## Archive index and failure memory
 
-Track saved and failed article ranges in a dedicated SQLite database on local storage, separate from the search index and app store. Never place the database inside the archive mount. Key rows by provider, group, and inclusive position range. Record the chunk filename, fetch state, attempt count, and last error for failed ranges.
+Track saved and failed article ranges in the local header-index SQLite database (`header-index-v2.sqlite` in the data directory), never inside the archive mount and never in the app store database. Key rows by provider, group, and inclusive position range. Record the chunk filename, fetch state, attempt count, and last error for failed ranges.
 
-Use the index for coverage instead of rescanning batch filenames on every run. Reconcile the index against the dataset directory when it opens so moved, deleted, or externally added batches are reflected. Rebuild the index from filenames when it is missing or invalid.
+Use the index for coverage instead of rescanning batch filenames on every run. Reconcile the index against the dataset directory when it opens so moved, deleted, or externally added batches are reflected. Rebuild the index from filenames when it is missing or invalid. When the search index is rebuilt or migrated, preserve or re-derive the range rows so failure marks are not silently lost.
 
 When a batch exhausts its NNTP retry budget, mark its range failed with the last error and skip it on later runs instead of retrying it again. Scheduled catch-up and manual runs report skipped failed ranges. Provide a way to clear failed marks so an operator can retry them after the provider recovers. Fetches that fail because the provider connection cannot be established within the dial timeout count as transient and use the same retry budget.
 
