@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.0
+
+- Headers tab rebuilt as per-group status cards: saved positions, coverage, and failed ranges visible at a glance; all archive actions on one row; a throughput graph during runs; failed ranges marked on the coverage bar and in a dense saved/failed/missing grid across the provider's whole range; storage summary condensed to a strip.
+- The abook.link tab reads search filters from the URL (`title`, `author`, `narrator`, `series`, `board`) and `auto=1` runs the search directly, so catalogue searches are shareable links.
+
 ## 0.15.0
 
 - Header archive runs now keep a local range index: coverage loads instantly instead of rescanning every saved batch, ranges that exhaust their NNTP retry budget are marked failed and skipped by later runs, and a Headers control clears failed marks to retry them. NNTP dial timeouts now count as transient and retry within the same budget.
