@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.0
+
+- Archive runs now report what they're doing: a phase label (connecting, checking saved ranges, fetching, finishing), per-chunk attempt count and last error on in-flight ranges, and a live activity feed of recent batch events — completions with counts and duration, retries with backoff, and failures — on the Headers cards.
+- The service logs each archive retry and batch completion through its structured logger, so `docker logs` preserves the dead-zone history after the status feed rolls over.
+
 ## 0.19.0
 
 - Fetch speed can be changed during a running header archive: the Headers selector stays enabled mid-run and applies immediately — growing adds workers for unclaimed batches, shrinking lets in-flight batches finish before retiring. Auto mode adapts from the live worker count when resumed.
