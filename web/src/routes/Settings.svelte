@@ -175,6 +175,9 @@
   })
   const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
   const filtering = $derived(searchWords.length > 0)
+  const abookConnectionMatches = $derived(filtering && searchWords.every((word) => (
+    'abook link catalogue developer key api key forum account nzbscout abook api key file'.includes(word)
+  )))
   const directProvider = $derived.by(() => {
     const field = view?.fields[directProviderPath]
     const selected = field && editValue(directProviderPath, field)
@@ -670,8 +673,8 @@
 </section>
 {/if}
 
-<div hidden={filtering || section !== 'connections'}>
-<section class="settings-panel" aria-labelledby="settings-providers">
+<div hidden={filtering ? !abookConnectionMatches : section !== 'connections'}>
+<section class="settings-panel" aria-labelledby="settings-providers" hidden={filtering}>
   <h2 id="settings-providers">Providers</h2>
   {#if providers?.length}
     <ul class="summary-list">
@@ -746,7 +749,7 @@
 {/if}
 
 {#if section !== 'shortcuts' || filtering || dirty || saveStatus || configError}
-<section class="settings-panel" aria-labelledby="settings-configuration">
+<section class="settings-panel" aria-labelledby="settings-configuration" hidden={abookConnectionMatches && !visibleGroups.length}>
   <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
   {#if configError && !view}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
@@ -825,7 +828,7 @@
   .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); color: var(--action); }
   .settings-content { min-inline-size: 0; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='abook-link'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
   .settings-panel > h2 { margin-block-end: 14px; }
   .settings-panel > p:last-child { margin-block-end: 0; }
   .summary-list { list-style: none; margin: 0; padding: 0; }
