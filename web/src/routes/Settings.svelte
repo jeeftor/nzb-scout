@@ -703,7 +703,7 @@
 
 <section class="settings-panel" aria-labelledby="abook-link">
   <h2 id="abook-link">abook.link</h2>
-  <AbookConnection />
+  <AbookConnection setupEnabled={view?.setupEnabled === true} />
 </section>
 </div>
 

@@ -70,3 +70,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 64 | 2026-12-08 | Show archive query scope and live scan progress separately | Use committed header counts for the archive query and measured article positions for the live percentage. |
 | 65 | 2026-12-08 | Align year labels with saved posting months | Draw calendar highlights from the same monthly counts as the table. Article positions retain their own scale. |
 | 66 | 2026-12-08 | Browse the forum catalogue using a deployment-owned developer key | Scout lists allowed catalogue metadata and opens the original discussion for the existing userscript flow. |
+| 67 | 2026-12-08 | Configure the catalogue key through Connection setup | Use the existing setup authentication and restart behavior. Keep deployment overrides locked and link to the forum for sign-in. |

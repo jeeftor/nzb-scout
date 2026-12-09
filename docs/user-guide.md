@@ -127,9 +127,9 @@ Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to t
 
 ## Browse the abook.link catalogue
 
-Create a read-only abook.link developer key with `catalogue:read`. Set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
+Create a read-only abook.link developer key with `catalogue:read`. See [Making an API key](https://abook.link/d/112498-making-an-api-key). Save it through authenticated **Settings → Connections → Connection setup**, or set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
 
-Open **abook.link**, search by title or author, and use **More filters** for narrator, series, or board slug. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
+Sign in to abook.link in the same browser profile before opening results. Open the **abook.link** tab in Scout, search by title or author, and use **More filters** for narrator, series, or board slug. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
 
 ## Install the abook.link userscript
 

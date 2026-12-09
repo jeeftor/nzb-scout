@@ -8,7 +8,7 @@
   type Draft = Record<string, string | number | boolean>
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
-  type Section = 'sabnzbd' | 'easynews' | 'providers'
+  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'providers'
   type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
   type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
 
@@ -23,6 +23,7 @@
     sabURLInput,
     { key: 'api_key', label: 'SABnzbd API key', type: 'password' },
   ]
+  const abookKeyInput: Input = { key: 'api_key', label: 'abook.link API key', type: 'password' }
   const easynewsInputs: Input[] = [
     { key: 'username', label: 'Easynews username', type: 'text' },
     { key: 'password', label: 'Easynews password', type: 'password' },
@@ -47,6 +48,7 @@
   let lockButton = $state<HTMLButtonElement>()
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
+  let abookDraft = $state<Draft>({})
   let easynewsDraft = $state<Draft>({})
   let providerDraft = $state<Draft>({})
   let provider = $state('')
@@ -114,6 +116,7 @@
     setupKey = ''
     view = null
     sabDraft = {}
+    abookDraft = {}
     easynewsDraft = {}
     selectProvider('')
     discovered = null
@@ -158,7 +161,7 @@
 
   async function saveSection(event: SubmitEvent, section: Section) {
     event.preventDefault()
-    const draft = section === 'sabnzbd' ? sabDraft : section === 'easynews' ? easynewsDraft : providerDraft
+    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, providers: providerDraft }[section]
     const providerName = provider || newName.trim()
     if (busy || !Object.keys(draft).length || (section === 'providers' && !providerName)) return
     if (section === 'providers' && !provider && providers.some((name) => name.toLowerCase() === providerName.toLowerCase())) {
@@ -172,7 +175,8 @@
         sabDraft = {}
         discovered = null
         selectedServer = ''
-      } else if (section === 'easynews') easynewsDraft = {}
+      } else if (section === 'abook') abookDraft = {}
+      else if (section === 'easynews') easynewsDraft = {}
       else selectProvider(providerName)
       notice = { text: view.restartRequired ? 'Connection settings saved. Restart nzb-scout to apply them.' : 'Connection settings saved.', error: false, section }
       onSaved(view.restartRequired)
@@ -283,7 +287,7 @@
       <p><a href="https://github.com/jeeftor/nzb-scout/blob/master/docs/user-guide.md#connect-optional-services" target="_blank" rel="noreferrer">Open the connection setup guide</a></p>
     </details>
   {:else if !view}
-    <p class="muted">Enter the setup key from your deployment to configure SABnzbd or add search providers.</p>
+    <p class="muted">Enter the setup key from your deployment to configure connections.</p>
     <form class="unlock-form" onsubmit={unlock}>
       <label for="connection-setup-key">Setup key</label>
       <div class="setup-actions">
@@ -320,6 +324,18 @@
       </div>
       {@render outcome('sabnzbd')}
     </form>
+
+    <details>
+      <summary>abook.link catalogue</summary>
+      <form aria-label="abook.link catalogue" onsubmit={(event) => saveSection(event, 'abook')}>
+        <p class="muted">Enter a read-only developer key with catalogue access.</p>
+        <fieldset class="setup-fields" disabled={!!busy}>
+          {@render setupField('abook', abookKeyInput, abookDraft)}
+        </fieldset>
+        <button type="submit" class="button-action" disabled={!!busy || !Object.keys(abookDraft).length}>Save abook.link API key</button>
+        {@render outcome('abook')}
+      </form>
+    </details>
 
     <details>
       <summary>Easynews search</summary>

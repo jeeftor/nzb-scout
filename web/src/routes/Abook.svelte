@@ -78,10 +78,14 @@
     <p class="muted" role="status">Checking catalogue setup…</p>
   {:else if !configured}
     <div class="catalogue-panel">
-      <p>The catalogue requires a read-only abook.link developer key.</p>
+      <p>Catalogue search requires an abook.link API key. Set a read-only developer key in Settings.</p>
       <a href="/settings#abook-link">Open connection settings</a>
     </div>
   {:else}
+    <p class="sign-in-note">
+      <strong><a href="https://abook.link/" target="_blank" rel="noopener noreferrer">Sign in to abook.link</a> before opening results.</strong>
+      Use this browser profile. Discussion links can show a page-not-found error when you’re signed out.
+    </p>
     <form class="catalogue-panel" aria-label="Search abook.link" onsubmit={search}>
       <div class="filters">
         <label>Title<input bind:value={draft.title} maxlength="120" type="search" /></label>
@@ -146,6 +150,12 @@
     border-radius: var(--panel-radius);
     background: var(--petrol-raised);
     overflow-wrap: anywhere;
+  }
+  .sign-in-note {
+    padding: .75rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: var(--panel-radius);
+    background: var(--surface-subtle);
   }
   .filters, label { display: grid; gap: .375rem; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }

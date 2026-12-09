@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,5 +29,9 @@ func TestAbookSecretFileAndRedaction(t *testing.T) {
 	}
 	if !strings.Contains(string(printed), "abook:") || strings.Contains(string(printed), key) {
 		t.Fatal("abook.link key was not redacted")
+	}
+	editor := newTestEditor(t, "", Options{})
+	if _, err := editor.PatchSetup(map[string]any{"abook": map[string]any{"api_key": "fixture-replacement"}}); !errors.Is(err, ErrLocked) {
+		t.Fatalf("setup replaced a deployment-owned catalogue key: %v", err)
 	}
 }

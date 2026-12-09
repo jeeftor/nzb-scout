@@ -4,6 +4,8 @@
   import type { components } from '../lib/schema'
   import EnvironmentText from './EnvironmentText.svelte'
 
+  const { setupEnabled }: { setupEnabled: boolean } = $props()
+
   let configured = $state<boolean>()
   let statusError = $state(false)
   let testing = $state(false)
@@ -47,10 +49,17 @@
       {testing ? 'Testing…' : 'Test abook.link connection'}
     </button>
     <a href="/abook">Search abook.link</a>
+    {#if setupEnabled}<a href="#setup-heading">Manage API key in connection setup</a>{/if}
   </div>
   {#if result}<p role={failed ? 'alert' : 'status'}>{result}</p>{/if}
 {:else}
-  <p class="muted"><EnvironmentText text="Set NZBSCOUT_ABOOK_API_KEY or mount a secret using NZBSCOUT_ABOOK_API_KEY_FILE with a read-only abook.link developer key, then restart Scout." /></p>
+  <p>On abook.link, open <strong>Security → API keys</strong>. Name your key, select <strong>Read-only</strong>, choose an expiry date, then select <strong>Create key</strong>. Copy your key when it appears. Your account needs catalogue access.</p>
+  <p><a href="https://abook.link/d/112498-making-an-api-key" target="_blank" rel="noopener noreferrer">How to make an abook.link API key</a></p>
+  {#if setupEnabled}
+    <p class="muted">Unlock <a href="#setup-heading">connection setup</a> and open abook.link catalogue to set your API key.</p>
+  {:else}
+    <p class="muted"><EnvironmentText text="Set NZBSCOUT_ABOOK_API_KEY or mount a secret using NZBSCOUT_ABOOK_API_KEY_FILE with a read-only abook.link developer key, then restart Scout." /></p>
+  {/if}
 {/if}
 
 <style>
