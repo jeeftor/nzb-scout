@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+
+- Archive runs now show each fetch worker's live state on Headers: waiting for a batch, connecting, fetching, retrying with a countdown, writing, or retiring — one line per worker with its chunk, attempt, and last error. In-flight grid cells also name their worker.
+
 ## 0.20.1
 
 - CI checks now run as four parallel jobs (Go, web UI, amd64 image, arm64 image) instead of one serial job, cutting pull-request verification from ~10 to ~4 minutes. No application changes.
