@@ -1,7 +1,7 @@
 # CI and release
 
 ## CI (`.github/workflows/ci.yml`)
-- Run the full suite on pull requests. After it passes, attach a tested-tree artifact for the successful run attempt. Attach the browser fixture screenshots on pull request runs for visual review and failure diagnosis. Skip the screenshot upload when CI runs from a release tag.
+- Run the full suite on pull requests, split across concurrent jobs — Go checks, web UI checks, and image build plus container smoke tests — so independent work overlaps instead of queueing. After it passes, attach a tested-tree artifact for the successful run attempt. Attach the browser fixture screenshots on pull request runs for visual review and failure diagnosis. Skip the screenshot upload when CI runs from a release tag.
 - **M1:** run `go vet`, `go test -race ./...`, and build the image. Run it read-only as an arbitrary UID with writable config and data mounts. Check `/healthz` and the image size.
 - **Build caches:** cache Go modules through GitHub Actions and use BuildKit's GitHub Actions cache for the CI Docker build, including intermediate layers. Load the built image and smoke-test that image.
 - **With the API:** validate HTTP handler contracts against `api/openapi.yaml`.
