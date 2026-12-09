@@ -503,9 +503,9 @@
     const end = rates[rates.length - 1].x
     const span = Math.max(1, end - start)
     const peak = Math.max(...rates.map((rate) => rate.y), 1)
-    const left = 46
+    const left = 78
     const top = 10
-    const width = 640 - left - 10
+    const width = 640 - left - 25
     const height = 140 - top - 24
     const px = (x: number) => left + ((x - start) / span) * width
     const py = (y: number) => top + height - (y / peak) * height
@@ -870,8 +870,8 @@
                           aria-label={`Archive throughput for ${name}: ${formatRatePerMinute(throughput.latest)} now, peak ${formatRatePerMinute(throughput.peak)} over ${formatElapsed(throughput.elapsed)}`}
                         >
                           {#each throughput.yTicks as tick (tick.y)}
-                            <line class="throughput-grid" x1="46" x2="630" y1={tick.y} y2={tick.y}></line>
-                            <text class="throughput-tick" x="40" y={tick.y + 4} text-anchor="end">{formatRatePerMinute(tick.value)}</text>
+                            <line class="throughput-grid" x1="78" x2="615" y1={tick.y} y2={tick.y}></line>
+                            <text class="throughput-tick" x="72" y={tick.y + 4} text-anchor="end">{formatRatePerMinute(tick.value)}</text>
                           {/each}
                           {#each throughput.xTicks as tick (tick.at)}
                             <text class="throughput-tick" x={tick.x} y="134" text-anchor="middle">{formatElapsed(tick.at - throughput.start)}</text>
