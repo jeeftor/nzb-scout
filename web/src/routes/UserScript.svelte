@@ -64,6 +64,7 @@
       </dl>
       <a class="button-primary" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
     </div>
+    <p class="install-status" data-userscript-status>Userscript not detected in this browser.</p>
     <details>
       <summary>How updates work</summary>
       <p>Your userscript manager checks the original installation address for a newer script version. That server must be reachable. If your server address changes, open <strong>User Script</strong> on the new server and install the script there.</p>
@@ -163,6 +164,14 @@
   dt { color: var(--lichen); font-size: var(--t-small); font-weight: 650; }
   dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
   .install-target a { flex: none; max-inline-size: 100%; }
+
+  .install-status {
+    margin-block: 0 .75rem;
+    padding: .625rem .875rem;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    font-size: var(--t-small);
+  }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }

@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.8
+// @version      1.0.9
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
+// @match        __NZB_SCOUT_MATCH__
 // @run-at       document-idle
 // @grant        none
 // @updateURL    __NZB_SCOUT_SCRIPT_URL__
@@ -14,6 +15,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
+  const USER_SCRIPT_VERSION = '1.0.9';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -373,6 +375,19 @@
     attributeFilter: ['class'],
   });
   window.addEventListener('popstate', queueScan);
+
+  function reportInstall(attempt = 0) {
+    if (location.origin !== scoutOrigin || location.pathname !== '/user-script') return;
+    const status = document.querySelector('[data-userscript-status]');
+    if (status) {
+      status.textContent = `Installed — userscript v${USER_SCRIPT_VERSION}`;
+      return;
+    }
+    const delays = [300, 1000, 2500];
+    if (attempt < delays.length) setTimeout(() => reportInstall(attempt + 1), delays[attempt]);
+  }
+  reportInstall();
+
   watchReturn();
   scan();
 })();

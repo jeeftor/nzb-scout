@@ -418,3 +418,32 @@ test('userscript leaves the not-found page alone for members', async ({ page }) 
   await expect(page.getByRole('button', { name: 'Sign in to abook.link' })).toHaveCount(0);
   await expect(page.locator('[data-nzb-scout-signin]')).toHaveCount(0);
 });
+
+async function scriptVersion() {
+  const source = await readFile(new URL('../abook.user.js', import.meta.url), 'utf8');
+  const version = /const USER_SCRIPT_VERSION = '([^']+)'/.exec(source)?.[1];
+  if (!version) throw new Error('The userscript is missing its runtime version.');
+  return version;
+}
+
+test('the userscript metadata and runtime version stay in sync', async () => {
+  const source = await readFile(new URL('../abook.user.js', import.meta.url), 'utf8');
+  const metadata = /@version\s+(\S+)/.exec(source)?.[1];
+  expect(metadata).toBeTruthy();
+  expect(await scriptVersion()).toBe(metadata);
+});
+
+test('the User Script page reports the installed userscript version', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
+  const origin = new URL(baseURL).origin;
+  await page.route(`${origin}/version`, (route) => route.fulfill({
+    json: { version: 'dev', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
+  }));
+  await page.route(`${origin}/api/**`, (route) => route.fulfill({ json: {} }));
+  await page.goto('/user-script');
+  const status = page.locator('[data-userscript-status]');
+  await expect(status).toHaveText('Userscript not detected in this browser.');
+
+  await installFixture(page, origin);
+  await expect(status).toHaveText(`Installed — userscript v${await scriptVersion()}`);
+});
