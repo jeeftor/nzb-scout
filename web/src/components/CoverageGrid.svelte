@@ -4,12 +4,13 @@
   type Coverage = components['schemas']['GroupCoverage']
   type SavedRange = components['schemas']['HeaderArchiveInventory']['datasets'][number]['savedRanges'][number]
   type FailedRange = components['schemas']['ArchiveFailedRange']
+  type FetchRange = components['schemas']['ArchiveFetchRange']
 
-  let { coverage, savedRanges, failedRanges = [], activeRange }: {
+  let { coverage, savedRanges, failedRanges = [], activeRanges }: {
     coverage?: Coverage
     savedRanges: SavedRange[]
     failedRanges?: FailedRange[]
-    activeRange?: { first: string; last: string }
+    activeRanges?: FetchRange[]
   } = $props()
 
   const number = new Intl.NumberFormat()
@@ -84,9 +85,9 @@
     const savedCover = bucketCover(saved, first, bucket, count)
     const failedCover = bucketCover(failed, first, bucket, count)
 
-    // The active fetch range overlays cell state rather than replacing it:
+    // The active fetch ranges overlay cell state rather than replacing it:
     // saved or failed coverage keeps its color underneath the fetching mark.
-    const fetching = activeRange ? { first: BigInt(activeRange.first), last: BigInt(activeRange.last) } : undefined
+    const fetching = (activeRanges ?? []).map((range) => ({ first: BigInt(range.first), last: BigInt(range.last) }))
 
     const result: Cell[] = []
     for (let index = 0; index < count; index++) {
@@ -103,7 +104,7 @@
         saved: savedShare,
         failed: failedShare,
         state,
-        fetching: fetching !== undefined && cellLast >= fetching.first && cellFirst <= fetching.last,
+        fetching: fetching.some((range) => cellLast >= range.first && cellFirst <= range.last),
         error: failedCover.errors[index],
       })
     }
@@ -159,7 +160,7 @@
   <section class="coverage-grid-section" aria-label="Article position coverage grid">
     <div class="grid-heading">
       <strong>Coverage grid</strong>
-      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent; a pulsing outline marks the range an archive run is fetching.</span>
+      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent; a pulsing outline marks the ranges an archive run is fetching.</span>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need arrow keys to inspect cells.) -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The group is keyboard-navigable via arrow keys.) -->

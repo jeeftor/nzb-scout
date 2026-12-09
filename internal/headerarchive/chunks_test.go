@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -84,7 +85,8 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 		t.Fatal(err)
 	}
 	if measured.TargetPositions != 15003 || measured.ScannedPositions != 5003 ||
-		measured.ReusedPositions != 10000 || measured.FetchedHeaders != 0 || measured.StoredBytes <= 0 {
+		measured.ReusedPositions != 10000 || measured.FetchedHeaders != 0 || measured.StoredBytes <= 0 ||
+		len(measured.ActiveRanges) != 0 {
 		t.Fatalf("incorrect resumed progress: %+v", measured)
 	}
 	retained, err := os.ReadFile(firstChunk)
@@ -94,7 +96,9 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	if err := run(); err != nil {
 		t.Fatal(err)
 	}
-	if measured != (Progress{TargetPositions: 15003, ReusedPositions: 15003}) {
+	if measured.TargetPositions != 15003 || measured.ScannedPositions != 0 ||
+		measured.ReusedPositions != 15003 || measured.FetchedHeaders != 0 || measured.StoredBytes != 0 ||
+		len(measured.ActiveRanges) != 0 {
 		t.Fatalf("empty ranges should also be reusable: %+v", measured)
 	}
 }
@@ -121,20 +125,16 @@ func TestArchiveReportsActiveRangePerChunkAndClearsWhenDone(t *testing.T) {
 	want := []bounds{{15001, 25000}, {5001, 15000}, {1, 5000}}
 	var seen []bounds
 	for _, progress := range updates {
-		active := bounds{progress.ActiveFirst, progress.ActiveLast}
-		if len(seen) > 0 && seen[len(seen)-1] == active {
-			continue
+		for _, active := range progress.ActiveRanges {
+			batch := bounds{active.First, active.Last}
+			if len(seen) > 0 && seen[len(seen)-1] == batch {
+				continue
+			}
+			seen = append(seen, batch)
 		}
-		seen = append(seen, active)
 	}
-	// Planning updates all carry a zero range; drop that leading entry so the
-	// sequence starts at the first in-flight chunk.
-	if len(seen) > 0 && seen[0] == (bounds{}) {
-		seen = seen[1:]
-	}
-	// The trailing zero entry is the cleared range after the final chunk.
-	if len(seen) != len(want)+1 || seen[len(seen)-1] != (bounds{}) {
-		t.Fatalf("active range sequence = %+v, want %+v then cleared", seen, want)
+	if len(seen) != len(want) {
+		t.Fatalf("active range sequence = %+v, want %+v", seen, want)
 	}
 	for index, batch := range want {
 		if seen[index] != batch {
@@ -142,7 +142,7 @@ func TestArchiveReportsActiveRangePerChunkAndClearsWhenDone(t *testing.T) {
 		}
 	}
 	final := updates[len(updates)-1]
-	if final.ScannedPositions != 25000 || final.ActiveFirst != 0 || final.ActiveLast != 0 {
+	if final.ScannedPositions != 25000 || len(final.ActiveRanges) != 0 || final.Workers != 0 {
 		t.Fatalf("final progress kept an active range: %+v", final)
 	}
 }
@@ -170,15 +170,17 @@ func TestArchiveClearsActiveRangeOnCancel(t *testing.T) {
 	}
 	var sawActive bool
 	for _, progress := range updates {
-		if progress.ActiveFirst == 15001 && progress.ActiveLast == 25000 {
-			sawActive = true
+		for _, active := range progress.ActiveRanges {
+			if active.First == 15001 && active.Last == 25000 {
+				sawActive = true
+			}
 		}
 	}
 	if !sawActive {
 		t.Fatalf("run never reported its in-flight range: %+v", updates)
 	}
 	final := updates[len(updates)-1]
-	if final.ActiveFirst != 0 || final.ActiveLast != 0 {
+	if len(final.ActiveRanges) != 0 {
 		t.Fatalf("cancelled run kept its active range: %+v", final)
 	}
 }
@@ -236,7 +238,7 @@ func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 	if err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 20000, Older: true}, provider, update); err != nil {
 		t.Fatal(err)
 	}
-	if final != (Progress{}) {
+	if !reflect.DeepEqual(final, Progress{}) {
 		t.Fatalf("expected no work at the retention limit: %+v", final)
 	}
 }

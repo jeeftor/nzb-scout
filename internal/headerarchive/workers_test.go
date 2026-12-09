@@ -1,0 +1,265 @@
+package headerarchive
+
+import (
+	"bufio"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/nntp"
+)
+
+// poolStats tracks concurrent OVER handling so tests can prove the fetch
+// pool really runs sessions in parallel.
+type poolStats struct {
+	overs     atomic.Int64
+	inflight  atomic.Int32
+	maxSeen   atomic.Int32
+	maxActive atomic.Int32
+}
+
+// startPoolProvider serves scripted-free NNTP sessions: GROUP reports fixed
+// bounds and every OVER range succeeds empty, except OVER commands numbered
+// (failAfter, failAfter+failCount] which answer 503 to exercise transient
+// backoff. overDelay slows each response so workers overlap.
+func startPoolProvider(t *testing.T, connections int, group string, first, last int64, overDelay time.Duration, failAfter, failCount int64) (*nntp.Provider, *poolStats) {
+	t.Helper()
+	listener, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stats := &poolStats{}
+	var overCount atomic.Int64
+	var serve sync.WaitGroup
+	serveConnection := func(conn net.Conn) {
+		defer conn.Close()
+		reader := bufio.NewReader(conn)
+		deadline := func() { _ = conn.SetDeadline(time.Now().Add(10 * time.Second)) }
+		deadline()
+		if _, err := io.WriteString(conn, "200 fixture\r\n"); err != nil {
+			return
+		}
+		for _, command := range []string{"AUTHINFO USER fixture", "AUTHINFO PASS fixture"} {
+			deadline()
+			line, err := reader.ReadString('\n')
+			if err != nil || strings.TrimSpace(line) != command {
+				return
+			}
+			response := "381 password required\r\n"
+			if strings.HasSuffix(command, "PASS fixture") {
+				response = "281 authenticated\r\n"
+			}
+			if _, err := io.WriteString(conn, response); err != nil {
+				return
+			}
+		}
+		for {
+			deadline()
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				return
+			}
+			command := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(command, "GROUP "):
+				if _, err := io.WriteString(conn, fmt.Sprintf("211 %d %d %d %s\r\n", last-first+1, first, last, group)); err != nil {
+					return
+				}
+			case strings.HasPrefix(command, "OVER "):
+				stats.overs.Add(1)
+				n := overCount.Add(1)
+				current := stats.inflight.Add(1)
+				for {
+					peak := stats.maxSeen.Load()
+					if current <= peak || stats.maxSeen.CompareAndSwap(peak, current) {
+						break
+					}
+				}
+				if overDelay > 0 {
+					time.Sleep(overDelay)
+				}
+				stats.inflight.Add(-1)
+				response := "423 empty\r\n"
+				if n > failAfter && n <= failAfter+failCount {
+					response = "503 service unavailable\r\n"
+				}
+				if _, err := io.WriteString(conn, response); err != nil {
+					return
+				}
+			default:
+				if _, err := io.WriteString(conn, "500 unsupported\r\n"); err != nil {
+					return
+				}
+			}
+		}
+	}
+	serve.Go(func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			serve.Go(func() { serveConnection(conn) })
+		}
+	})
+	t.Cleanup(func() {
+		_ = listener.Close()
+		serve.Wait()
+	})
+	return nntp.New(config.Provider{
+		Host: "127.0.0.1", Port: listener.Addr().(*net.TCPAddr).Port,
+		Username: "fixture", Password: "fixture", Connections: connections,
+	}), stats
+}
+
+// progressRecorder collects Progress snapshots from concurrent workers.
+type progressRecorder struct {
+	mu         sync.Mutex
+	updates    []Progress
+	maxWorkers int
+	maxActive  int
+}
+
+func (r *progressRecorder) update(progress Progress) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.updates = append(r.updates, progress)
+	if progress.Workers > r.maxWorkers {
+		r.maxWorkers = progress.Workers
+	}
+	if len(progress.ActiveRanges) > r.maxActive {
+		r.maxActive = len(progress.ActiveRanges)
+	}
+}
+
+func (r *progressRecorder) workers() []int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var values []int
+	for _, progress := range r.updates {
+		if progress.Workers > 0 {
+			values = append(values, progress.Workers)
+		}
+	}
+	return values
+}
+
+func archiveFixtureRoot(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1")
+	return root
+}
+
+func chunkFileCount(t *testing.T, root, group string) int {
+	t.Helper()
+	entries, err := os.ReadDir(filepath.Join(root, group, "fixture"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return len(entries)
+}
+
+func TestArchiveRunFetchesChunksConcurrentlyWithFixedWorkers(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, stats := startPoolProvider(t, 4, group, 1, 50000, 40*time.Millisecond, 0, 0)
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	recorder := &progressRecorder{}
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 4, index: index}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkFileCount(t, root, group); got != 5 {
+		t.Fatalf("expected 5 published chunks, got %d", got)
+	}
+	if stats.maxSeen.Load() < 2 {
+		t.Fatalf("expected overlapping NNTP sessions, peak in-flight OVER = %d", stats.maxSeen.Load())
+	}
+	if recorder.maxWorkers < 2 || recorder.maxActive < 2 {
+		t.Fatalf("run never reported concurrent fetches: workers=%d active=%d", recorder.maxWorkers, recorder.maxActive)
+	}
+	saved, err := index.SavedRanges(t.Context(), "fixture", group, bounds{First: 1, Last: 50000})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(saved) != 5 {
+		t.Fatalf("expected 5 indexed ranges, got %d", len(saved))
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if len(final.ActiveRanges) != 0 || final.Workers != 0 {
+		t.Fatalf("final progress kept fetch state: %+v", final)
+	}
+}
+
+func TestArchiveRunAutoRampsAndBacksOff(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Twelve chunks; transient 503s start after enough successes to ramp.
+	provider, _ := startPoolProvider(t, 8, group, 1, 120000, time.Millisecond, 20, 12)
+	recorder := &progressRecorder{}
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 120000}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkFileCount(t, root, group); got != 12 {
+		t.Fatalf("expected 12 published chunks, got %d", got)
+	}
+	if recorder.maxWorkers < 2 {
+		t.Fatalf("Auto mode never added a worker: %+v", recorder.workers())
+	}
+	workers := recorder.workers()
+	decreased := false
+	for i := 1; i < len(workers); i++ {
+		if workers[i-1] >= 2 && workers[i] < workers[i-1] {
+			decreased = true
+		}
+	}
+	if !decreased {
+		t.Fatalf("Auto mode never backed off after transient failures: %v", workers)
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if len(final.ActiveRanges) != 0 || final.Workers != 0 {
+		t.Fatalf("final progress kept fetch state: %+v", final)
+	}
+}
+
+func TestArchiveRunCancelStopsAllWorkers(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, _ := startPoolProvider(t, 3, group, 1, 50000, 60*time.Millisecond, 0, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	recorder := &progressRecorder{}
+	err := Run(ctx, root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 3}, provider, func(progress Progress) {
+			recorder.update(progress)
+			if progress.ScannedPositions > 0 {
+				cancel()
+			}
+		})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation, got %v", err)
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if len(final.ActiveRanges) != 0 || final.Workers != 0 {
+		t.Fatalf("cancelled run kept fetch state: %+v", final)
+	}
+}

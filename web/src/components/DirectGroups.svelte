@@ -47,6 +47,8 @@
   let samples = $state<Record<string, Sample>>({})
   let sampleSizesByGroup = $state<Record<string, number>>({})
   const archiveSizes = [10000, 100000, 1000000]
+  // Auto adapts the session count; fixed values map to the API's worker count.
+  const archiveSpeeds = ['auto', 1, 2, 3, 4, 6, 8]
   // Stable empties keep downstream $derived binning from recomputing every poll.
   const noSavedRanges: ArchiveDataset['savedRanges'] = []
   const noFailedRanges: NonNullable<ArchiveProgress['failedRanges']> = []
@@ -55,6 +57,7 @@
   let archives = $state<Record<string, ArchiveProgress>>({})
   let archiveSamples = $state<Record<string, { at: number; headers: number }[]>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
+  let archiveSpeedsByGroup = $state<Record<string, string>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
   let archiveActions = $state<Record<string, ArchiveAction>>({})
   let archiveErrors = $state<Record<string, string>>({})
@@ -249,12 +252,14 @@
     archiveActions[key] = action
     delete archiveErrors[key]
     try {
+      const speed = archiveSpeedsByGroup[key] ?? 'auto'
+      const speedBody = speed === 'auto' ? { auto: true } : { workers: Number(speed) }
       const result = await request<ArchiveProgress>(archivePath(providerName, group), {
         method: action === 'cancel' ? 'DELETE' : 'POST',
         signal: lifetime.signal,
         ...(action !== 'cancel' ? {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(action === 'all' ? { all: true } : { positions, ...(action === 'older' ? { older: true } : {}) }),
+          body: JSON.stringify(action === 'all' ? { all: true, ...speedBody } : { positions, ...(action === 'older' ? { older: true } : {}), ...speedBody }),
         } : {}),
       })
       applyArchiveStatus(key, result)
@@ -541,6 +546,18 @@
                       {/each}
                     </select>
                   </label>
+                  <label class="run-size">
+                    Fetch speed
+                    <select
+                      value={archiveSpeedsByGroup[providerGroup] ?? 'auto'}
+                      disabled={!provider || !!providerProblem || !!archiveAction}
+                      onchange={(event) => { archiveSpeedsByGroup[providerGroup] = event.currentTarget.value }}
+                    >
+                      {#each archiveSpeeds as speed (speed)}
+                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
+                      {/each}
+                    </select>
+                  </label>
                   <button
                     type="button"
                     class="button-action"
@@ -600,6 +617,18 @@
                     >
                       {#each archiveSizes as size (size)}
                         <option value={size}>{articleCount.format(size)}</option>
+                      {/each}
+                    </select>
+                  </label>
+                  <label>
+                    Fetch speed
+                    <select
+                      value={archiveSpeedsByGroup[providerGroup] ?? 'auto'}
+                      disabled={!provider || !!providerProblem || !!archiveAction}
+                      onchange={(event) => { archiveSpeedsByGroup[providerGroup] = event.currentTarget.value }}
+                    >
+                      {#each archiveSpeeds as speed (speed)}
+                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
                       {/each}
                     </select>
                   </label>
@@ -673,6 +702,7 @@
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
                     {#if archive.skippedFailedPositions}<div><dt>Positions skipped (failed)</dt><dd>{articleCount.format(archive.skippedFailedPositions)}</dd></div>{/if}
+                    {#if archive.workers}<div><dt>Fetch workers</dt><dd>{articleCount.format(archive.workers)}</dd></div>{/if}
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
                     <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
                     {#if hasRate}
@@ -791,9 +821,7 @@
               coverage={check?.state === 'ready' ? check.coverage : undefined}
               savedRanges={archiveDataset?.savedRanges ?? noSavedRanges}
               failedRanges={archive?.failedRanges ?? noFailedRanges}
-              activeRange={archive?.state === 'running' && archive.activeFirst && archive.activeLast
-                ? { first: archive.activeFirst, last: archive.activeLast }
-                : undefined}
+              activeRanges={archive?.state === 'running' ? archive.activeRanges : undefined}
             />
           {/if}
           {#if workspace && archiveAvailable && provider && !providerProblem && canContinueOlder}

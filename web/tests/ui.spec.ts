@@ -1219,12 +1219,15 @@ test('Headers exposes archive actions and progress without expanding the tools',
       status = payload.all
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
         : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000,
-            activeFirst: String(firstArticle + 15000n), activeLast: String(firstArticle + 15999n) };
+            activeRanges: [
+              { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n) },
+              { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n) },
+            ], workers: 4 };
       return route.fulfill({ status: 202, json: status });
     }
     if (request.method() === 'DELETE') {
       cancelled = true;
-      const { activeFirst: _activeFirst, activeLast: _activeLast, ...rest } = status;
+      const { activeRanges: _activeRanges, workers: _workers, ...rest } = status;
       status = { ...rest, state: 'cancelled', elapsedMs: 62000, failedRanges };
     }
     if (request.method() === 'GET') {
@@ -1270,6 +1273,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const positions = page.getByRole('combobox', { name: 'Article positions per run' });
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
+  const speed = page.getByRole('combobox', { name: 'Fetch speed' });
+  await expect(speed).toHaveValue('auto');
+  await speed.selectOption('4');
   await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
   const chips = page.locator('.group-chips');
   await expect(chips.getByText('Running', { exact: true })).toBeVisible();
@@ -1277,11 +1283,13 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.locator('svg.throughput-graph polyline')).toHaveAttribute('points', /\d/);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
-  // The grid highlights the in-flight chunk while the run is active.
+  // The grid highlights every in-flight chunk while the run is active, and
+  // the totals show the effective worker count.
   const fetchingCells = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.cell-fetching');
   await expect(fetchingCells).not.toHaveCount(0);
   expect(await fetchingCells.count()).toBeLessThan(2000);
-  expect(starts).toEqual([{ positions: 1000000 }]);
+  await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('4');
+  expect(starts).toEqual([{ positions: 1000000, workers: 4 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
   const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
   const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
@@ -1357,7 +1365,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
-  await expect.poll(() => starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }]);
+  await expect.poll(() => starts).toEqual([{ positions: 1000000, workers: 4 }, { positions: 100000, workers: 4, older: true }]);
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });
   const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
@@ -1372,7 +1380,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(rate).toHaveCount(0);
   await expect(estimate).toHaveCount(0);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
-  expect(starts).toEqual([{ positions: 1000000 }, { positions: 100000, older: true }, { all: true }]);
+  expect(starts).toEqual([{ positions: 1000000, workers: 4 }, { positions: 100000, workers: 4, older: true }, { all: true, workers: 4 }]);
   await expect(positions).toHaveCount(0);
   backfillSaved = true;
   status = { ...status, scannedPositions: 1, checkingSaved: false };

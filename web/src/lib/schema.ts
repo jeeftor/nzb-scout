@@ -1029,13 +1029,19 @@ export interface components {
              * @description Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.
              */
             skippedFailedPositions?: number;
-            /** @description First article position of the chunk currently being fetched. Present only while a fetch is in flight. */
-            activeFirst?: string;
-            /** @description Last article position of the chunk currently being fetched. Present only while a fetch is in flight. */
-            activeLast?: string;
+            /** @description Article ranges of the chunks currently being fetched, sorted by first position. Present only while a fetch is in flight. */
+            activeRanges?: components["schemas"]["ArchiveFetchRange"][];
+            /** @description Effective concurrent NNTP sessions while the run is active. */
+            workers?: number;
             /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
             failedRanges?: components["schemas"]["ArchiveFailedRange"][];
             error?: string;
+        };
+        ArchiveFetchRange: {
+            /** @description First article position of an in-flight chunk. */
+            first: string;
+            /** @description Last article position of an in-flight chunk. */
+            last: string;
         };
         ArchiveFailedRange: {
             /**
@@ -2003,10 +2009,10 @@ export interface operations {
                             processedPositions: number;
                             /** Format: int64 */
                             targetPositions: number;
-                            /** @description First article position of the chunk currently being fetched. */
-                            activeFirst?: string;
-                            /** @description Last article position of the chunk currently being fetched. */
-                            activeLast?: string;
+                            /** @description Article ranges of the chunks currently being fetched. */
+                            activeRanges?: components["schemas"]["ArchiveFetchRange"][];
+                            /** @description Effective concurrent NNTP sessions while the run is active. */
+                            workers?: number;
                         };
                     };
                 };
@@ -2227,6 +2233,10 @@ export interface operations {
                     older?: boolean;
                     /** @enum {boolean} */
                     all?: false;
+                    /** @description Fixed concurrent NNTP sessions for the run. */
+                    workers?: number;
+                    /** @description Let the run adapt its session count between 1 and 8. This is the default when workers is omitted. */
+                    auto?: boolean;
                 } | {
                     /**
                      * @description Archive the full retained range from the oldest position to the newest at start.
@@ -2235,6 +2245,10 @@ export interface operations {
                     all: true;
                     /** @enum {boolean} */
                     older?: false;
+                    /** @description Fixed concurrent NNTP sessions for the run. */
+                    workers?: number;
+                    /** @description Let the run adapt its session count between 1 and 8. This is the default when workers is omitted. */
+                    auto?: boolean;
                 };
             };
         };

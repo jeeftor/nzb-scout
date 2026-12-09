@@ -572,8 +572,11 @@ paths:
                     properties:
                       processedPositions: {type: integer, format: int64, minimum: 0}
                       targetPositions: {type: integer, format: int64, minimum: 1}
-                      activeFirst: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk currently being fetched.}
-                      activeLast: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk currently being fetched.}
+                      activeRanges:
+                        type: array
+                        description: Article ranges of the chunks currently being fetched.
+                        items: {$ref: '#/components/schemas/ArchiveFetchRange'}
+                      workers: {type: integer, minimum: 1, maximum: 8, description: Effective concurrent NNTP sessions while the run is active.}
   /api/v1/header-archive:
     get:
       operationId: headerArchiveInventory
@@ -703,6 +706,14 @@ paths:
                       type: boolean
                       description: Continue below the newest continuous saved range. Defaults to archiving recent positions.
                     all: {type: boolean, enum: [false]}
+                    workers:
+                      type: integer
+                      minimum: 1
+                      maximum: 8
+                      description: Fixed concurrent NNTP sessions for the run.
+                    auto:
+                      type: boolean
+                      description: Let the run adapt its session count between 1 and 8. This is the default when workers is omitted.
                 - type: object
                   additionalProperties: false
                   required: [all]
@@ -712,6 +723,14 @@ paths:
                       enum: [true]
                       description: Archive the full retained range from the oldest position to the newest at start.
                     older: {type: boolean, enum: [false]}
+                    workers:
+                      type: integer
+                      minimum: 1
+                      maximum: 8
+                      description: Fixed concurrent NNTP sessions for the run.
+                    auto:
+                      type: boolean
+                      description: Let the run adapt its session count between 1 and 8. This is the default when workers is omitted.
       responses:
         '202': {$ref: '#/components/responses/GroupArchiveStatus'}
         '400': {$ref: '#/components/responses/InvalidRequest'}
@@ -1403,13 +1422,23 @@ components:
         fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
         skippedFailedPositions: {type: integer, format: int64, minimum: 0, description: Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.}
-        activeFirst: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk currently being fetched. Present only while a fetch is in flight.}
-        activeLast: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk currently being fetched. Present only while a fetch is in flight.}
+        activeRanges:
+          type: array
+          description: Article ranges of the chunks currently being fetched, sorted by first position. Present only while a fetch is in flight.
+          items: {$ref: '#/components/schemas/ArchiveFetchRange'}
+        workers: {type: integer, minimum: 1, maximum: 8, description: Effective concurrent NNTP sessions while the run is active.}
         failedRanges:
           type: array
           description: Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared.
           items: {$ref: '#/components/schemas/ArchiveFailedRange'}
         error: {type: string}
+    ArchiveFetchRange:
+      type: object
+      additionalProperties: false
+      required: [first, last]
+      properties:
+        first: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of an in-flight chunk.}
+        last: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of an in-flight chunk.}
     ArchiveFailedRange:
       type: object
       additionalProperties: false

@@ -13,10 +13,10 @@ import (
 )
 
 type archiveActivityProgress struct {
-	ProcessedPositions int64 `json:"processedPositions"`
-	TargetPositions    int64 `json:"targetPositions"`
-	ActiveFirst        int64 `json:"activeFirst,omitempty,string"`
-	ActiveLast         int64 `json:"activeLast,omitempty,string"`
+	ProcessedPositions int64                       `json:"processedPositions"`
+	TargetPositions    int64                       `json:"targetPositions"`
+	ActiveRanges       []headerarchive.ActiveRange `json:"activeRanges,omitempty"`
+	Workers            int                         `json:"workers,omitempty"`
 }
 
 func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
@@ -33,8 +33,8 @@ func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
 			response.Progress = &archiveActivityProgress{
 				ProcessedPositions: progress.ScannedPositions + progress.ReusedPositions,
 				TargetPositions:    progress.TargetPositions,
-				ActiveFirst:        progress.ActiveFirst,
-				ActiveLast:         progress.ActiveLast,
+				ActiveRanges:       progress.ActiveRanges,
+				Workers:            progress.Workers,
 			}
 		}
 	}
@@ -116,6 +116,8 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			Positions *int `json:"positions"`
 			Older     bool `json:"older"`
 			All       bool `json:"all"`
+			Workers   *int `json:"workers"`
+			Auto      bool `json:"auto"`
 		}
 		if err := decodeJSON(w, r, &input, false); err != nil {
 			h.failure(w, err)
@@ -125,9 +127,20 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			h.failure(w, invalidQuery("Choose either Archive all or a bounded archive run."))
 			return
 		}
+		if input.Auto && input.Workers != nil {
+			h.failure(w, invalidQuery("Choose either a fixed fetch speed or Auto."))
+			return
+		}
+		if input.Workers != nil && (*input.Workers < 1 || *input.Workers > headerarchive.MaxFetchWorkers) {
+			h.failure(w, invalidQuery("Choose a fixed fetch speed from 1 to 8 workers."))
+			return
+		}
 		options := headerarchive.RunOptions{Older: input.Older, All: input.All}
 		if input.Positions != nil {
 			options.Positions = *input.Positions
+		}
+		if input.Workers != nil {
+			options.Workers = *input.Workers
 		}
 		if err := options.Validate(); err != nil {
 			h.failure(w, invalidQuery(err.Error()))

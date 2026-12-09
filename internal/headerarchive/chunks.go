@@ -54,20 +54,40 @@ type Progress struct {
 	// SkippedFailedPositions counts uncovered positions skipped because an
 	// earlier run exhausted its retry budget on them.
 	SkippedFailedPositions int64 `json:"skippedFailedPositions,omitempty"`
-	// ActiveFirst and ActiveLast bound the article range of the chunk
-	// currently being fetched, serialized as strings because article
-	// positions can exceed JavaScript's safe integer range. Both are zero
-	// when no fetch is in flight.
-	ActiveFirst  int64 `json:"activeFirst,omitempty,string"`
-	ActiveLast   int64 `json:"activeLast,omitempty,string"`
+	// ActiveRanges bounds each chunk currently being fetched, sorted by first
+	// position. Positions serialize as strings because article positions can
+	// exceed JavaScript's safe integer range. Empty when no fetch is in flight.
+	ActiveRanges []ActiveRange `json:"activeRanges,omitempty"`
+	// Workers reports the effective concurrent NNTP session count while a run
+	// is active. It is zero when no fetch is in flight.
+	Workers      int `json:"workers,omitempty"`
 	retentionGap bool
 }
 
+// ActiveRange is one in-flight chunk's inclusive article bounds.
+type ActiveRange struct {
+	First int64 `json:"first,string"`
+	Last  int64 `json:"last,string"`
+}
+
+const (
+	// MaxFetchWorkers caps the concurrent NNTP sessions one archive run may
+	// use, for both fixed and Auto fetch speeds.
+	MaxFetchWorkers = 8
+	// autoRampStreak is the number of consecutive saved chunks after which
+	// Auto mode adds one worker.
+	autoRampStreak = 3
+)
+
 // RunOptions selects a recent or older window, or the full range reported by the provider.
 type RunOptions struct {
-	Positions    int
-	Older        bool
-	All          bool
+	Positions int
+	Older     bool
+	All       bool
+	// Workers selects a fixed fetch worker count from 1 to MaxFetchWorkers.
+	// Zero selects Auto mode, which ramps concurrency between one worker and
+	// the ceiling as batches succeed and transient failures appear.
+	Workers      int
 	catchup      bool
 	onChunkSaved func(bounds)
 	index        *RangeIndex
@@ -75,6 +95,9 @@ type RunOptions struct {
 
 // Validate ensures the run selects one kind of archive range.
 func (o RunOptions) Validate() error {
+	if o.Workers < 0 || o.Workers > MaxFetchWorkers {
+		return fmt.Errorf("Choose Auto or a fixed fetch speed from 1 to %d workers.", MaxFetchWorkers)
+	}
 	if o.catchup {
 		return nil
 	}
@@ -233,69 +256,330 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		slices.Reverse(gaps)
 	}
 	update(progress)
-	fetchStarted := time.Now()
-	overview := func(first, last int64, visit func(nntp.Overview) error) error {
-		return session.Overview(first, last, visit)
+	tasks := chunkTasks(gaps, ascending)
+	if len(tasks) == 0 {
+		return nil
 	}
-	// The deferred clear keeps the reported range accurate when a run ends,
-	// cancels, or fails, including while a chunk is retrying in place.
-	err = func() error {
-		defer func() {
-			if progress.ActiveFirst != 0 || progress.ActiveLast != 0 {
-				progress.ActiveFirst, progress.ActiveLast = 0, 0
-				update(progress)
+	return runFetchPool(ctx, dataset, provider, providerName, group, tasks, options, &progress, update, session, time.Now())
+}
+
+// chunkTasks splits uncovered gaps into independently publishable batches in
+// fetch order: newest first for bounded runs, oldest first for full runs.
+func chunkTasks(gaps []bounds, ascending bool) []bounds {
+	var tasks []bounds
+	for _, gap := range gaps {
+		for gap.First <= gap.Last {
+			var batch bounds
+			if ascending {
+				batch = bounds{First: gap.First, Last: gap.First + min(BatchPositions-1, gap.Last-gap.First)}
+				gap.First = batch.Last + 1
+			} else {
+				batch = bounds{First: max(gap.First, gap.Last-BatchPositions+1), Last: gap.Last}
+				gap.Last = batch.First - 1
 			}
-		}()
-		for _, gap := range gaps {
-			for {
-				if err := ctx.Err(); err != nil {
-					return err
-				}
-				header.bounds = gap
-				if ascending {
-					header.Last = gap.First + min(BatchPositions-1, gap.Last-gap.First)
-				} else {
-					header.First = max(gap.First, gap.Last-BatchPositions+1)
-				}
-				progress.ActiveFirst, progress.ActiveLast = header.First, header.Last
-				update(progress)
-				count, size, err := fetchChunk(ctx, dataset, header, provider, &session, overview)
-				if err != nil {
-					if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
-						if markErr := options.index.MarkFailed(ctx, providerName, group, header.bounds, err); markErr != nil {
-							return fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
-						}
+			tasks = append(tasks, batch)
+		}
+	}
+	return tasks
+}
+
+// runFetchPool publishes every task through a pool of NNTP workers. Workers
+// pull batches from a shared queue, so completion order does not matter.
+// Auto mode starts at one worker, adds one after autoRampStreak consecutive
+// saved chunks, and halves the target on transient NNTP failures; a fixed
+// RunOptions.Workers count skips the adaptation. The pool never exceeds
+// MaxFetchWorkers or the provider's connection limit.
+func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider, providerName, group string, tasks []bounds, options RunOptions, progress *Progress, update func(Progress), initial *nntp.Session, fetchStarted time.Time) error {
+	ceiling := min(MaxFetchWorkers, provider.ConnectionLimit())
+	auto := options.Workers == 0
+	target := options.Workers
+	if auto {
+		target = 1
+	}
+	target = min(target, ceiling)
+
+	runCtx, cancelRun := context.WithCancelCause(ctx)
+	defer cancelRun(nil)
+
+	var (
+		mu       sync.Mutex // guards every field below
+		cursor   int        // next unconsumed task index
+		pending  []bounds   // batches requeued by retired workers
+		inflight int        // pulled batches not yet resolved
+		workers  = map[int]context.CancelFunc{}
+		active   = map[bounds]struct{}{}
+		streak   int
+		seq      int
+		wg       sync.WaitGroup
+	)
+
+	// emitMu serializes update callbacks, which workers on different
+	// goroutines invoke concurrently.
+	var emitMu sync.Mutex
+
+	// emit reports a consistent progress snapshot. ActiveRanges is rebuilt on
+	// every call so concurrent updates never share a mutable slice.
+	emit := func() {
+		mu.Lock()
+		ranges := make([]ActiveRange, 0, len(active))
+		for batch := range active {
+			ranges = append(ranges, ActiveRange{First: batch.First, Last: batch.Last})
+		}
+		slices.SortFunc(ranges, func(left, right ActiveRange) int { return cmp.Compare(left.First, right.First) })
+		snapshot := *progress
+		snapshot.ActiveRanges = ranges
+		snapshot.Workers = len(workers)
+		mu.Unlock()
+		emitMu.Lock()
+		update(snapshot)
+		emitMu.Unlock()
+	}
+
+	// spawn and runWorker reference each other, so both are declared before
+	// either is assigned. The session opened for the group bounds check is
+	// handed to the first worker so single-connection providers keep one
+	// session for the whole run.
+	var spawn func()
+	var runWorker func(id int, wctx context.Context, stop context.CancelFunc, first *nntp.Session)
+	initialSession := initial
+
+	// pull hands out the next batch, preferring requeued work. Callers must
+	// not hold mu.
+	pull := func() (bounds, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if n := len(pending); n > 0 {
+			batch := pending[n-1]
+			pending = pending[:n-1]
+			inflight++
+			return batch, true
+		}
+		if cursor >= len(tasks) {
+			return bounds{}, false
+		}
+		batch := tasks[cursor]
+		cursor++
+		inflight++
+		return batch, true
+	}
+
+	// release resolves a pulled batch. Requeued batches return to pending so a
+	// retired worker never abandons its chunk. When the pool drains, cancel
+	// runCtx so workers still waiting on a provider slot can exit.
+	release := func(batch bounds, requeue bool) {
+		mu.Lock()
+		delete(active, batch)
+		inflight--
+		if requeue {
+			pending = append(pending, batch)
+		}
+		drained := cursor >= len(tasks) && len(pending) == 0 && inflight == 0
+		mu.Unlock()
+		if drained {
+			cancelRun(nil)
+		}
+	}
+
+	// noteTransient backs Auto mode off after a chunk reports a transient
+	// NNTP failure. The caller's own worker is kept when another can retire.
+	noteTransient := func(self int) {
+		mu.Lock()
+		streak = 0
+		if auto && target > 1 {
+			target = max(1, target/2)
+			for len(workers) > target {
+				victim, stop := -1, context.CancelFunc(nil)
+				for id := range workers {
+					if id != self {
+						victim = id
+						break
 					}
-					return err
 				}
-				if options.index != nil {
-					if info, statErr := dataset.Stat(chunkName(header.bounds)); statErr == nil {
-						if markErr := options.index.MarkSaved(ctx, providerName, group, header.bounds, info.Size(), info.ModTime().UnixNano()); markErr != nil {
-							return fmt.Errorf("record saved archive range: %w", markErr)
-						}
+				if victim < 0 {
+					for id := range workers {
+						victim = id
+						break
 					}
 				}
-				if options.onChunkSaved != nil {
-					options.onChunkSaved(header.bounds)
-				}
-				progress.ScannedPositions += header.Last - header.First + 1
-				progress.FetchedHeaders += count
-				progress.StoredBytes += size
-				progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
-				update(progress)
-				if header.bounds == gap {
+				if victim < 0 {
 					break
 				}
-				if ascending {
-					gap.First = header.Last + 1
-				} else {
-					gap.Last = header.First - 1
-				}
+				stop = workers[victim]
+				delete(workers, victim)
+				stop()
 			}
 		}
-		return nil
-	}()
-	return err
+		mu.Unlock()
+		emit()
+	}
+
+	// acquireSession opens and selects the group on a worker session,
+	// retrying transient failures on the chunk retry budget like fetchChunk.
+	acquireSession := func(id int, wctx context.Context) (*nntp.Session, bool) {
+		backoff := chunkRetryMinBackoff
+		deadline := time.Now().Add(chunkRetryBudget)
+		signaled := false
+		for {
+			candidate, err := provider.Open(wctx)
+			if err == nil {
+				if _, _, err = candidate.Group(group); err == nil {
+					return candidate, true
+				}
+				candidate.Close()
+			}
+			if wctx.Err() != nil {
+				return nil, false
+			}
+			if !nntp.IsTransient(err) {
+				cancelRun(fmt.Errorf("open NNTP session for archive worker: %w", err))
+				return nil, false
+			}
+			if !signaled {
+				signaled = true
+				noteTransient(id)
+			}
+			remaining := time.Until(deadline)
+			if remaining <= 0 {
+				cancelRun(fmt.Errorf("NNTP stayed unavailable while opening an archive session: %w", err))
+				return nil, false
+			}
+			select {
+			case <-wctx.Done():
+				return nil, false
+			case <-time.After(min(backoff, remaining)):
+			}
+			backoff = min(backoff*2, chunkRetryMaxBackoff)
+		}
+	}
+
+	runWorker = func(id int, wctx context.Context, stop context.CancelFunc, first *nntp.Session) {
+		defer stop()
+		defer func() {
+			mu.Lock()
+			delete(workers, id)
+			mu.Unlock()
+		}()
+		session := first
+		defer func() {
+			if session != nil {
+				session.Close()
+			}
+		}()
+		for wctx.Err() == nil {
+			batch, ok := pull()
+			if !ok {
+				return
+			}
+			if session == nil {
+				next, ok := acquireSession(id, wctx)
+				if !ok {
+					release(batch, runCtx.Err() == nil && wctx.Err() != nil)
+					return
+				}
+				session = next
+			}
+			header := chunkHeader{Version: 1, Provider: providerName, Group: group, bounds: batch}
+			mu.Lock()
+			active[batch] = struct{}{}
+			mu.Unlock()
+			emit()
+			transientSeen := false
+			count, size, err := fetchChunk(wctx, dataset, header, provider, &session,
+				func(first, last int64, visit func(nntp.Overview) error) error {
+					return session.Overview(first, last, visit)
+				},
+				func() {
+					if transientSeen {
+						return
+					}
+					transientSeen = true
+					noteTransient(id)
+				})
+			if err != nil {
+				switch {
+				case runCtx.Err() != nil:
+					release(batch, false)
+					return
+				case wctx.Err() != nil:
+					release(batch, true)
+					emit()
+					return
+				}
+				if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
+					if markErr := options.index.MarkFailed(ctx, providerName, group, batch, err); markErr != nil {
+						err = fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
+					}
+				}
+				cancelRun(err)
+				release(batch, false)
+				return
+			}
+			if options.index != nil {
+				if info, statErr := dataset.Stat(chunkName(batch)); statErr == nil {
+					if markErr := options.index.MarkSaved(ctx, providerName, group, batch, info.Size(), info.ModTime().UnixNano()); markErr != nil {
+						cancelRun(fmt.Errorf("record saved archive range: %w", markErr))
+						release(batch, false)
+						return
+					}
+				}
+			}
+			if options.onChunkSaved != nil {
+				options.onChunkSaved(batch)
+			}
+			mu.Lock()
+			progress.ScannedPositions += batch.Last - batch.First + 1
+			progress.FetchedHeaders += count
+			progress.StoredBytes += size
+			progress.FetchElapsedMs = time.Since(fetchStarted).Milliseconds()
+			streak++
+			if streak >= autoRampStreak {
+				streak = 0
+				if auto && target < ceiling {
+					target++
+					if len(workers) < target {
+						spawn()
+					}
+				}
+			}
+			mu.Unlock()
+			release(batch, false)
+			emit()
+		}
+	}
+
+	// spawn adds one worker. Callers must hold mu. The first worker reuses the
+	// session that already selected the group.
+	spawn = func() {
+		seq++
+		id := seq
+		wctx, stop := context.WithCancel(runCtx)
+		workers[id] = stop
+		var first *nntp.Session
+		if initialSession != nil {
+			first, initialSession = initialSession, nil
+		}
+		wg.Go(func() { runWorker(id, wctx, stop, first) })
+	}
+
+	mu.Lock()
+	for range target {
+		spawn()
+	}
+	mu.Unlock()
+	emit()
+	wg.Wait()
+	emit()
+
+	mu.Lock()
+	drained := cursor >= len(tasks) && len(pending) == 0 && inflight == 0
+	mu.Unlock()
+	if cause := context.Cause(runCtx); cause != nil {
+		if drained && (errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded)) {
+			return nil
+		}
+		return cause
+	}
+	return ctx.Err()
 }
 
 func uncoveredRanges(target bounds, covered []bounds) []bounds {
@@ -518,8 +802,9 @@ var (
 
 // fetchChunk publishes one batch, retrying transient NNTP failures on a fresh
 // session until the retry budget is spent. Non-transient errors return wrapped
-// with the batch bounds.
-func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {
+// with the batch bounds. onTransient, when set, runs once per retried attempt
+// so the fetch pool can adapt its concurrency.
+func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onTransient func()) (int64, int64, error) {
 	deadline := time.Now().Add(chunkRetryBudget)
 	backoff := chunkRetryMinBackoff
 	sessionLive := true
@@ -554,6 +839,9 @@ func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provi
 			return 0, 0, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, err)
 		}
 		sessionLive = false
+		if onTransient != nil {
+			onTransient()
+		}
 		select {
 		case <-ctx.Done():
 			return 0, 0, ctx.Err()

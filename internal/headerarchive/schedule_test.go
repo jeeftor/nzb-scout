@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"reflect"
 	"testing"
 	"time"
 
@@ -49,7 +50,7 @@ func TestScheduledCatchupResumesAtNextUnsavedPosition(t *testing.T) {
 	if err := Run(t.Context(), pilot.root, "fixture", group, options, provider, update); err != nil {
 		t.Fatal(err)
 	}
-	if progress != (Progress{}) {
+	if !reflect.DeepEqual(progress, Progress{}) {
 		t.Fatalf("archive was up to date, got %+v", progress)
 	}
 }

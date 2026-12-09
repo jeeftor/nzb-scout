@@ -67,7 +67,7 @@ func nextCatchup(schedule config.ArchiveSchedule, now, previous time.Time) time.
 
 func (p *Pilot) catchupGroup(name, group string, provider *nntp.Provider) bool {
 	for p.ctx.Err() == nil {
-		_, done, started := p.start(name, group, RunOptions{catchup: true}, provider)
+		_, done, started := p.start(name, group, RunOptions{catchup: true, Workers: 2}, provider)
 		select {
 		case <-p.ctx.Done():
 			return false
