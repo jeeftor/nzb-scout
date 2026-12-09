@@ -726,6 +726,28 @@ paths:
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '404': {$ref: '#/components/responses/NotFound'}
         '503': {$ref: '#/components/responses/Unavailable'}
+  /api/v1/providers/{name}/groups/archive/failed:
+    parameters:
+      - {name: name, in: path, required: true, schema: {type: string}}
+      - {name: group, in: query, required: true, schema: {type: string, minLength: 1, maxLength: 255}}
+    delete:
+      operationId: clearArchiveFailedRanges
+      summary: Clear failed range marks so later archive runs retry them
+      responses:
+        '200':
+          description: The number of cleared failed ranges.
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [cleared]
+                properties:
+                  cleared: {type: integer, format: int64, minimum: 0}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
   /api/v1/results/{id}:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -1378,7 +1400,22 @@ components:
         checkingSaved: {type: boolean, description: The archive is verifying existing batches before fetching uncovered positions.}
         fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
+        skippedFailedPositions: {type: integer, format: int64, minimum: 0, description: Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.}
+        failedRanges:
+          type: array
+          description: Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared.
+          items: {$ref: '#/components/schemas/ArchiveFailedRange'}
         error: {type: string}
+    ArchiveFailedRange:
+      type: object
+      additionalProperties: false
+      required: [first, last, attempts, updatedAt]
+      properties:
+        first: {type: integer, format: int64, description: First article position of the failed range.}
+        last: {type: integer, format: int64, description: Last article position of the failed range.}
+        attempts: {type: integer, minimum: 0, description: How many runs exhausted their retry budget on this range.}
+        lastError: {type: string, description: The last NNTP error recorded for the range.}
+        updatedAt: {type: string, format: date-time}
     GroupHeaderSample:
       type: object
       additionalProperties: false

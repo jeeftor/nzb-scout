@@ -137,3 +137,27 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusAccepted, status)
 	}
 }
+
+// clearArchiveFailed removes failed range marks so later runs retry them.
+func (h searchHandlers) clearArchiveFailed(w http.ResponseWriter, r *http.Request) {
+	pilot := h.options.HeaderArchive
+	if pilot == nil {
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "archive_disabled", Message: "Set NZBSCOUT_HEADER_ARCHIVE_DIR to enable the header archive pilot."})
+		return
+	}
+	name, group := r.PathValue("name"), r.URL.Query().Get("group")
+	if !h.savedArchiveGroup(group) {
+		h.failure(w, invalidQuery("Choose a saved Direct search group."))
+		return
+	}
+	if h.configuredProvider(w, name) == nil {
+		return
+	}
+	cleared, err := pilot.ClearFailed(name, group)
+	if err != nil {
+		h.logger.DebugContext(r.Context(), "Clear failed archive ranges failed", "provider", name, "group", group, "error", err)
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "archive_index_unavailable", Message: "Could not update the archive index. Check the server logs."})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int64{"cleared": cleared})
+}

@@ -74,7 +74,7 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 			Providers: []config.Provider{provider},
 			Engines:   []config.Engine{{Name: "directsearch", Groups: []string{"alt.binaries.fixture"}}},
 		},
-		HeaderArchive: headerarchive.NewPilot(t.Context(), archiveDir, logger),
+		HeaderArchive: headerarchive.NewPilot(t.Context(), archiveDir, dir, logger),
 		HeaderIndex:   headerarchive.NewIndexPilot(t.Context(), archiveDir, dir, logger),
 	})
 

@@ -18,7 +18,7 @@ func TestAutomaticIndexCatchesUpAndFollowsActiveArchive(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
-	archive := NewPilot(ctx, fixture.root, logger)
+	archive := NewPilot(ctx, fixture.root, t.TempDir(), logger)
 	index := NewIndexPilot(ctx, fixture.root, t.TempDir(), logger)
 	writeTimelineChunk(t, dataset, bounds{1, 1}, indexArticle(1, time.Now(), "old fixture"))
 	index.enableAutomaticImport(archive, []string{indexTestProvider}, []string{indexTestGroup}, 5*time.Millisecond, time.Second)
@@ -58,7 +58,7 @@ func TestAutomaticIndexStartupReconcilesConfiguredDatasets(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	archive := NewPilot(ctx, fixture.root, logger)
+	archive := NewPilot(ctx, fixture.root, t.TempDir(), logger)
 	index := NewIndexPilot(ctx, fixture.root, t.TempDir(), logger)
 	groups := []string{"alt.binaries.one", "alt.binaries.two"}
 	providers := []string{"Provider", "archive-only"}
@@ -98,7 +98,7 @@ func TestAutomaticIndexPausesAfterBoundedRetryAndManualImportResumes(t *testing.
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	archive := NewPilot(ctx, fixture.root, logger)
+	archive := NewPilot(ctx, fixture.root, t.TempDir(), logger)
 	index := NewIndexPilot(ctx, fixture.root, t.TempDir(), logger)
 	writeTimelineChunk(t, dataset, bounds{1, 10}, indexArticle(1, time.Now(), "first batch"))
 	writeArchiveFixture(t, fixture.root, ".nzb-scout-header-archive", "unavailable")

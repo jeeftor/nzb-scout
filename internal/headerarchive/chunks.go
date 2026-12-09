@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"path"
 	"path/filepath"
@@ -50,7 +51,10 @@ type Progress struct {
 	StoredBytes      int64 `json:"storedBytes"`
 	CheckingSaved    bool  `json:"checkingSaved,omitempty"`
 	FetchElapsedMs   int64 `json:"fetchElapsedMs,omitempty"`
-	retentionGap     bool
+	// SkippedFailedPositions counts uncovered positions skipped because an
+	// earlier run exhausted its retry budget on them.
+	SkippedFailedPositions int64 `json:"skippedFailedPositions,omitempty"`
+	retentionGap           bool
 }
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
@@ -60,6 +64,7 @@ type RunOptions struct {
 	All          bool
 	catchup      bool
 	onChunkSaved func(bounds)
+	index        *RangeIndex
 }
 
 // Validate ensures the run selects one kind of archive range.
@@ -155,6 +160,24 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		return fmt.Errorf("open header archive group: %w", err)
 	}
 	defer dataset.Close()
+
+	// The range index is a derived cache on local storage. Reconcile it with
+	// this dataset's chunk files and remember which ranges exhausted retries.
+	var failed []bounds
+	if options.index != nil {
+		files, err := datasetChunkFiles(ctx, dataset)
+		if err != nil {
+			return err
+		}
+		if err := options.index.Reconcile(ctx, providerName, group, files); err != nil {
+			return fmt.Errorf("reconcile header archive index: %w", err)
+		}
+		failed, err = options.index.FailedRanges(ctx, providerName, group, bounds{First: 1, Last: math.MaxInt64})
+		if err != nil {
+			return fmt.Errorf("read failed archive ranges: %w", err)
+		}
+	}
+
 	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
 	target := bounds{First: first, Last: last}
 	var retentionGap bool
@@ -179,10 +202,15 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	if !options.catchup {
 		progress.CheckingSaved = true
 		update(progress)
-		covered, err = coveredRanges(ctx, dataset, header, target, func(reused int64) {
+		verified := func(reused int64) {
 			progress.ReusedPositions += reused
 			update(progress)
-		})
+		}
+		if options.index != nil {
+			covered, err = coveredRangesIndexed(ctx, dataset, options.index, providerName, group, header, target, verified)
+		} else {
+			covered, err = coveredRanges(ctx, dataset, header, target, verified)
+		}
 		progress.CheckingSaved = false
 	}
 	update(progress)
@@ -192,9 +220,13 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 
 	ascending := options.All || options.catchup
 	gaps := uncoveredRanges(target, covered)
+	if len(failed) > 0 {
+		gaps, progress.SkippedFailedPositions = subtractFailed(gaps, failed)
+	}
 	if !ascending {
 		slices.Reverse(gaps)
 	}
+	update(progress)
 	fetchStarted := time.Now()
 	overview := func(first, last int64, visit func(nntp.Overview) error) error {
 		return session.Overview(first, last, visit)
@@ -212,7 +244,19 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 			}
 			count, size, err := fetchChunk(ctx, dataset, header, provider, &session, overview)
 			if err != nil {
+				if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
+					if markErr := options.index.MarkFailed(ctx, providerName, group, header.bounds, err); markErr != nil {
+						return fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
+					}
+				}
 				return err
+			}
+			if options.index != nil {
+				if info, statErr := dataset.Stat(chunkName(header.bounds)); statErr == nil {
+					if markErr := options.index.MarkSaved(ctx, providerName, group, header.bounds, info.Size(), info.ModTime().UnixNano()); markErr != nil {
+						return fmt.Errorf("record saved archive range: %w", markErr)
+					}
+				}
 			}
 			if options.onChunkSaved != nil {
 				options.onChunkSaved(header.bounds)
@@ -283,7 +327,8 @@ func validateMarker(archive *os.Root) error {
 
 type savedRange struct {
 	bounds
-	entry fs.DirEntry
+	name      string
+	validated bool
 }
 
 func savedRanges(ctx context.Context, dataset *os.Root, target bounds) ([]savedRange, error) {
@@ -298,7 +343,7 @@ func savedRanges(ctx context.Context, dataset *os.Root, target bounds) ([]savedR
 		}
 		batch, ok := parseChunkName(entry.Name())
 		if ok && batch.Last >= target.First && batch.First <= target.Last {
-			saved = append(saved, savedRange{bounds: batch, entry: entry})
+			saved = append(saved, savedRange{bounds: batch, name: entry.Name()})
 		}
 	}
 	return saved, nil
@@ -324,7 +369,7 @@ func olderTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, av
 	}
 	// Completed names locate the boundary without decompressing the entire
 	// archive. Check the boundary itself and batches reused in the new window.
-	if err := validateSavedRange(dataset, identity, boundary.entry, boundary.bounds); err != nil {
+	if err := validateSavedRange(dataset, identity, boundary.name, boundary.bounds); err != nil {
 		return bounds{}, err
 	}
 	if boundary.First <= available.First {
@@ -338,6 +383,24 @@ func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 	if err != nil {
 		return nil, err
 	}
+	return mergeSavedRanges(ctx, dataset, nil, "", "", identity, saved, target, verified)
+}
+
+// coveredRangesIndexed plans coverage from the range index. Chunks the index
+// already validated are trusted without decompressing them again.
+func coveredRangesIndexed(ctx context.Context, dataset *os.Root, index *RangeIndex, provider, group string, identity chunkHeader, target bounds, verified func(int64)) ([]bounds, error) {
+	rows, err := index.SavedRanges(ctx, provider, group, target)
+	if err != nil {
+		return nil, err
+	}
+	saved := make([]savedRange, 0, len(rows))
+	for _, row := range rows {
+		saved = append(saved, savedRange{bounds: row.bounds, name: row.file, validated: row.validated})
+	}
+	return mergeSavedRanges(ctx, dataset, index, provider, group, identity, saved, target, verified)
+}
+
+func mergeSavedRanges(ctx context.Context, dataset *os.Root, index *RangeIndex, provider, group string, identity chunkHeader, saved []savedRange, target bounds, verified func(int64)) ([]bounds, error) {
 	slices.SortFunc(saved, func(left, right savedRange) int { return cmp.Compare(left.First, right.First) })
 	var merged []bounds
 	coveredThrough := target.First - 1
@@ -345,8 +408,15 @@ func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if err := validateSavedRange(dataset, identity, batch.entry, batch.bounds); err != nil {
-			return nil, err
+		if !batch.validated {
+			if err := validateSavedRange(dataset, identity, batch.name, batch.bounds); err != nil {
+				return nil, err
+			}
+			if index != nil {
+				if err := index.MarkValidated(ctx, provider, group, batch.bounds); err != nil {
+					return nil, err
+				}
+			}
 		}
 		if len(merged) > 0 && batch.First-1 <= merged[len(merged)-1].Last {
 			merged[len(merged)-1].Last = max(merged[len(merged)-1].Last, batch.Last)
@@ -362,13 +432,17 @@ func coveredRanges(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 	return merged, nil
 }
 
-func validateSavedRange(dataset *os.Root, identity chunkHeader, entry fs.DirEntry, batch bounds) error {
-	if !entry.Type().IsRegular() {
-		return fmt.Errorf("archive chunk %s is not a regular file", entry.Name())
+func validateSavedRange(dataset *os.Root, identity chunkHeader, name string, batch bounds) error {
+	info, err := dataset.Lstat(name)
+	if err != nil {
+		return fmt.Errorf("inspect archive chunk %s: %w", name, err)
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("archive chunk %s is not a regular file", name)
 	}
 	identity.bounds = batch
-	if err := verifyChunk(dataset, entry.Name(), identity); err != nil {
-		return fmt.Errorf("validate archive chunk %s: %w", entry.Name(), err)
+	if err := verifyChunk(dataset, name, identity); err != nil {
+		return fmt.Errorf("validate archive chunk %s: %w", name, err)
 	}
 	return nil
 }
@@ -409,6 +483,10 @@ func verifyChunk(dataset *os.Root, name string, expected chunkHeader) error {
 	_, err = io.Copy(io.Discard, compressed)
 	return err
 }
+
+// errChunkRetriesExhausted marks a batch that spent its whole NNTP retry budget.
+// The run records the range as failed so later runs skip it.
+var errChunkRetriesExhausted = errors.New("NNTP retry budget exhausted")
 
 // Transient NNTP failures retry a batch on a fresh session with exponential
 // backoff. These bounds keep a flapping provider from killing a long run while
@@ -454,7 +532,7 @@ func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provi
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return 0, 0, fmt.Errorf("archive article positions %d to %d: NNTP stayed unavailable for %s: %w", header.First, header.Last, chunkRetryBudget, err)
+			return 0, 0, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, err)
 		}
 		sessionLive = false
 		select {

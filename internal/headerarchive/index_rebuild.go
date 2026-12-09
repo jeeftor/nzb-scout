@@ -91,6 +91,11 @@ func (i *ArchiveIndex) Rebuild(ctx context.Context, progress func(RebuildProgres
 			return err
 		}
 	}
+	// Carry the range ledger into the compact index so failed marks and
+	// validation state survive the migration.
+	if err := preserveRangeLedger(ctx, old, compact); err != nil {
+		return err
+	}
 	var check string
 	if err := compact.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
 		return fmt.Errorf("check compact header index: %w", err)

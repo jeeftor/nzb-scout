@@ -89,7 +89,7 @@ func catchupTarget(ctx context.Context, dataset *os.Root, identity chunkHeader, 
 		return bounds{}, false, errNoSavedRange
 	}
 	latest := slices.MaxFunc(saved, func(left, right savedRange) int { return cmp.Compare(left.Last, right.Last) })
-	if err := validateSavedRange(dataset, identity, latest.entry, latest.bounds); err != nil {
+	if err := validateSavedRange(dataset, identity, latest.name, latest.bounds); err != nil {
 		return bounds{}, false, err
 	}
 	if latest.Last > available.Last {

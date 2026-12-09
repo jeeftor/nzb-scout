@@ -396,3 +396,148 @@ func TestArchiveRunDoesNotRetryPermanentNNTPFailure(t *testing.T) {
 		t.Fatalf("permanent NNTP failure should stop immediately, got %v", err)
 	}
 }
+
+func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+	index, err := OpenRangeIndex(t.Context(), dataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	groupBounds := exchange{"GROUP " + group, "211 15000 1 15000 " + group + "\r\n"}
+	// The first session probes overview support with a one-article OVER; the
+	// cached method then serves the batch request on every retried session.
+	failing := []exchange{
+		groupBounds,
+		{"OVER 5001-5001", "423 empty\r\n"},
+		{"OVER 5001-15000", "503 service unavailable\r\n"},
+	}
+	retry := []exchange{
+		groupBounds,
+		{"OVER 5001-15000", "503 service unavailable\r\n"},
+	}
+	calls := [][]exchange{failing}
+	for i := 0; i < 400; i++ {
+		calls = append(calls, retry)
+	}
+	// The retried batch fails until its budget is spent.
+	provider := testProvider(t, calls...)
+	options := RunOptions{Positions: 15000, index: index}
+	err = Run(t.Context(), root, "fixture", group, options, provider, nil)
+	if err == nil || !strings.Contains(err.Error(), "stayed unavailable") {
+		t.Fatalf("expected retry-budget exhaustion, got %v", err)
+	}
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != 1 || failed[0].First != 5001 || failed[0].Last != 15000 || failed[0].Attempts < 1 {
+		t.Fatalf("expected one failed range for 5001-15000, got %+v", failed)
+	}
+
+	// The next run skips the failed range, saves the rest, and reports the skip.
+	provider = testProvider(t, []exchange{
+		groupBounds,
+		{"OVER 1-1", "423 empty\r\n"},
+		{"OVER 1-5000", "423 empty\r\n"},
+	})
+	var progress Progress
+	err = Run(t.Context(), root, "fixture", group, options, provider, func(p Progress) { progress = p })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.SkippedFailedPositions != 10000 || progress.ScannedPositions != 5000 {
+		t.Fatalf("run did not skip the failed range: %+v", progress)
+	}
+	failed, err = index.ListFailed(t.Context(), "fixture", group)
+	if err != nil || len(failed) != 1 {
+		t.Fatalf("the skipped range lost its failed mark: %+v %v", failed, err)
+	}
+
+	// Clearing the mark lets a later run retry the range.
+	cleared, err := index.ClearFailed(t.Context(), "fixture", group)
+	if err != nil || cleared != 1 {
+		t.Fatalf("clear failed = %d, %v", cleared, err)
+	}
+	provider = testProvider(t, []exchange{
+		groupBounds,
+		{"OVER 5001-5001", "423 empty\r\n"},
+		{"OVER 5001-15000", "423 empty\r\n"},
+	})
+	progress = Progress{}
+	err = Run(t.Context(), root, "fixture", group, options, provider, func(p Progress) { progress = p })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if progress.SkippedFailedPositions != 0 || progress.ScannedPositions != 10000 || progress.ReusedPositions != 5000 {
+		t.Fatalf("cleared range was not retried: %+v", progress)
+	}
+}
+
+func TestArchiveCoverageFromIndexMatchesFilenameScan(t *testing.T) {
+	const provider, group = "fixture", "alt.binaries.fixture"
+	root, err := os.OpenRoot(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	identity := chunkHeader{Version: 1, Provider: provider, Group: group}
+	for _, batch := range []bounds{{First: 1, Last: 100}, {First: 101, Last: 200}, {First: 301, Last: 400}} {
+		header := identity
+		header.bounds = batch
+		if _, _, err := publishChunk(t.Context(), root, header, func(int64, int64, func(nntp.Overview) error) error {
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	files, err := datasetChunkFiles(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := index.Reconcile(t.Context(), provider, group, files); err != nil {
+		t.Fatal(err)
+	}
+	target := bounds{First: 1, Last: 500}
+	var scanned, indexed int64
+	scanMerged, err := coveredRanges(t.Context(), root, identity, target, func(n int64) { scanned += n })
+	if err != nil {
+		t.Fatal(err)
+	}
+	indexMerged, err := coveredRangesIndexed(t.Context(), root, index, provider, group, identity, target, func(n int64) { indexed += n })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if scanned != indexed || len(scanMerged) != len(indexMerged) {
+		t.Fatalf("index coverage diverged: scan %+v (%d), index %+v (%d)", scanMerged, scanned, indexMerged, indexed)
+	}
+	for i := range scanMerged {
+		if scanMerged[i] != indexMerged[i] {
+			t.Fatalf("index coverage diverged: scan %+v, index %+v", scanMerged, indexMerged)
+		}
+	}
+	if indexed != 300 {
+		t.Fatalf("expected 300 reused positions, got %d", indexed)
+	}
+	// A second indexed pass trusts validated chunks without re-verifying them.
+	rows, err := index.SavedRanges(t.Context(), provider, group, target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if !row.validated {
+			t.Fatalf("chunk %d-%d was not marked validated", row.First, row.Last)
+		}
+	}
+}

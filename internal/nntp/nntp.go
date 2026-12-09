@@ -20,9 +20,11 @@ import (
 
 const (
 	commandTimeout = 30 * time.Second
-	dialTimeout    = 15 * time.Second
 	lineLimit      = 64 * 1024
 )
+
+// dialTimeout bounds one connect attempt. Tests shrink it.
+var dialTimeout = 15 * time.Second
 
 var groupName = regexp.MustCompile(`^[A-Za-z0-9_+-]+(\.[A-Za-z0-9_+-]+)*$`)
 
@@ -90,7 +92,7 @@ func (p *Provider) Open(ctx context.Context) (*Session, error) {
 }
 
 func (p *Provider) dial(ctx context.Context) (net.Conn, error) {
-	ctx, cancel := context.WithTimeout(ctx, dialTimeout)
+	dialCtx, cancel := context.WithTimeout(ctx, dialTimeout)
 	defer cancel()
 	host := strings.TrimSuffix(strings.TrimPrefix(p.config.Host, "["), "]")
 	address := net.JoinHostPort(host, strconv.Itoa(p.config.Port))
@@ -100,17 +102,30 @@ func (p *Provider) dial(ctx context.Context) (net.Conn, error) {
 			NetDialer: dialer,
 			Config:    &tls.Config{MinVersion: tls.VersionTLS12, ServerName: host},
 		}
-		conn, err := dialer.DialContext(ctx, "tcp", address)
+		conn, err := dialer.DialContext(dialCtx, "tcp", address)
 		if err != nil {
-			return nil, connectionError(ctx, "could not establish a verified NNTP TLS connection")
+			return nil, dialConnectionError(ctx, dialCtx, "could not establish a verified NNTP TLS connection")
 		}
 		return conn, nil
 	}
-	conn, err := dialer.DialContext(ctx, "tcp", address)
+	conn, err := dialer.DialContext(dialCtx, "tcp", address)
 	if err != nil {
-		return nil, connectionError(ctx, "could not establish an NNTP connection")
+		return nil, dialConnectionError(ctx, dialCtx, "could not establish an NNTP connection")
 	}
 	return conn, nil
+}
+
+// dialConnectionError classifies a failed connect. Caller cancellation stays
+// permanent, while the dial deadline expiring is transient: the connection may
+// succeed on a fresh session within a caller's retry budget.
+func dialConnectionError(caller, dial context.Context, message string) error {
+	if err := caller.Err(); err != nil {
+		return fmt.Errorf("%s: %w", message, err)
+	}
+	if errors.Is(dial.Err(), context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %s: %w", ErrTransient, message, context.DeadlineExceeded)
+	}
+	return transient(message)
 }
 
 // Test verifies that the provider accepts a connection and its configured credentials.

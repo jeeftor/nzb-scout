@@ -91,7 +91,7 @@ func TestScheduledCatchupSharesManualRunLease(t *testing.T) {
 	}
 	defer session.Close()
 
-	pilot := NewPilot(t.Context(), fixture.root, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	pilot := NewPilot(t.Context(), fixture.root, t.TempDir(), slog.New(slog.NewTextHandler(io.Discard, nil)))
 	_, done, started := pilot.start("fixture", group, RunOptions{Positions: 10}, provider)
 	if !started {
 		t.Fatal("could not start manual run")

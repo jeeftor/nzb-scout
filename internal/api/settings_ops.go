@@ -32,6 +32,7 @@ func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
 	routes.HandleFunc("GET /api/v1/providers/{name}/groups/archive", handlers.groupArchive)
 	routes.HandleFunc("POST /api/v1/providers/{name}/groups/archive", handlers.mutation(handlers.groupArchive))
 	routes.HandleFunc("DELETE /api/v1/providers/{name}/groups/archive", handlers.mutation(handlers.groupArchive))
+	routes.HandleFunc("DELETE /api/v1/providers/{name}/groups/archive/failed", handlers.mutation(handlers.clearArchiveFailed))
 }
 
 type engineMetadata struct {
