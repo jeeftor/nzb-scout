@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -126,7 +127,9 @@ func TestArchiveReportsActiveRangePerChunkAndClearsWhenDone(t *testing.T) {
 	var seen []bounds
 	for _, progress := range updates {
 		for _, active := range progress.ActiveRanges {
-			batch := bounds{active.First, active.Last}
+			first, _ := strconv.ParseInt(active.First, 10, 64)
+			last, _ := strconv.ParseInt(active.Last, 10, 64)
+			batch := bounds{first, last}
 			if len(seen) > 0 && seen[len(seen)-1] == batch {
 				continue
 			}
@@ -171,7 +174,7 @@ func TestArchiveClearsActiveRangeOnCancel(t *testing.T) {
 	var sawActive bool
 	for _, progress := range updates {
 		for _, active := range progress.ActiveRanges {
-			if active.First == 15001 && active.Last == 25000 {
+			if active.First == "15001" && active.Last == "25000" {
 				sawActive = true
 			}
 		}
@@ -459,9 +462,20 @@ func TestArchiveRunFailsAfterRetryBudget(t *testing.T) {
 		})
 	}
 	provider := testProvider(t, calls...)
-	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, nil)
+	var progress Progress
+	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, func(p Progress) { progress = p })
 	if err == nil || !strings.Contains(err.Error(), "stayed unavailable") {
 		t.Fatalf("expected retry-budget exhaustion, got %v", err)
+	}
+	// The failed batch reports its attempt count and terminal error once.
+	var failed []ArchiveEvent
+	for _, event := range progress.Events {
+		if event.Kind == eventFailed {
+			failed = append(failed, event)
+		}
+	}
+	if len(failed) != 1 || failed[0].Attempts < 2 || !strings.Contains(failed[0].Error, "stayed unavailable") || failed[0].First != "40001" || failed[0].Last != "50000" {
+		t.Fatalf("failed events = %+v", failed)
 	}
 }
 

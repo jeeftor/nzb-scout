@@ -151,7 +151,15 @@
     } else {
       parts.push('Not yet archived')
     }
-    if (cell.fetching) parts.push('Archive run fetching now')
+    if (cell.fetching) {
+      // Name the in-flight chunk covering this bucket so a silent retry loop
+      // shows its attempt count and last transient error.
+      const range = activeRanges?.find((entry) => BigInt(entry.last) >= cell.first && BigInt(entry.first) <= cell.last)
+      const attempt = range?.attempt ?? 1
+      parts.push('Archive run fetching now')
+      if (attempt > 1) parts.push(`attempt ${attempt}`)
+      if (range?.lastError) parts.push(`last error: ${range.lastError}`)
+    }
     return parts.join(' · ')
   })
 </script>

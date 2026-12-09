@@ -17,6 +17,7 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
+  type ArchiveEvent = NonNullable<ArchiveProgress['events']>[number]
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed' | 'speed'
 
   let {
@@ -364,6 +365,38 @@
     if (seconds < 60) return measurement.format(milliseconds / 1000) + ' s'
     const minutes = Math.floor(seconds / 60)
     return `${minutes}m ${String(seconds % 60).padStart(2, '0')}s`
+  }
+
+  // Short label for the run's lifecycle stage, shown near the progress
+  // readout while a run is active.
+  function archivePhaseLabel(phase: string | undefined) {
+    switch (phase) {
+      case 'connecting': return 'Connecting to the provider'
+      case 'reconciling': return 'Reconciling saved ranges'
+      case 'checkingSaved': return 'Checking saved batches'
+      case 'fetching': return 'Fetching batches'
+      case 'finishing': return 'Finishing the last batches'
+      default: return ''
+    }
+  }
+
+  // One compact line per chunk lifecycle event for the live activity feed.
+  // Positions stay strings end to end because they can exceed 2^53.
+  function archiveEventLine(event: ArchiveEvent) {
+    const time = event.at ? new Date(event.at).toLocaleTimeString([], { hour12: false }) : ''
+    const range = `${event.first}–${event.last}`
+    switch (event.kind) {
+      case 'started':
+        return `${time} start ${range}`
+      case 'completed':
+        return `${time} done ${range} · ${articleCount.format(event.headers ?? 0)} headers in ${formatArchiveElapsed(event.durationMs ?? 0)}`
+      case 'retry':
+        return `${time} retry ${event.attempt ?? '?'} · ${event.error ?? 'transient error'}`
+      case 'failed':
+        return `${time} failed ${range} · ${event.error ?? 'fetch failed'}`
+      default:
+        return `${time} ${event.kind} ${range}`
+    }
   }
 
   function formatArchiveEstimate(milliseconds: number) {
@@ -764,6 +797,7 @@
                   {@const remaining = archive.targetPositions - archive.scannedPositions - archive.reusedPositions}
                   {#if archive.state === 'running'}
                     <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
+                    {#if archivePhaseLabel(archive.phase)}<p class="muted archive-phase">{archivePhaseLabel(archive.phase)}</p>{/if}
                   {:else if archive.state === 'complete'}
                     {#if archive.targetPositions > 0}
                       <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
@@ -821,6 +855,13 @@
                       {/if}
                     {/if}
                   </dl>
+                  {#if archive.state === 'running' && archive.events?.length}
+                    <ol class="archive-activity" aria-label={`Archive activity for ${name}`}>
+                      {#each archive.events.slice(-7) as event, index (`${event.at}-${index}`)}
+                        <li class="mono">{archiveEventLine(event)}</li>
+                      {/each}
+                    </ol>
+                  {/if}
                 {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
                   <p class="muted">Checking archive status…</p>
                 {/if}
@@ -1044,6 +1085,22 @@
   .throughput-graph .throughput-tick { fill: var(--lichen); font-size: 11px; font-family: inherit; }
   .throughput-graph .throughput-bar { fill: var(--timeline); opacity: .8; }
   .throughput-caption { margin: .125rem 0 0; color: var(--lichen); font-size: var(--t-small); font-variant-numeric: tabular-nums; }
+  .archive-activity {
+    margin: .25rem 0 .5rem;
+    padding: .375rem .5rem;
+    border: 1px solid var(--line);
+    border-radius: .375rem;
+    background: var(--petrol-raised);
+    list-style: none;
+    font-size: var(--t-small);
+  }
+  .archive-phase { margin-block-start: .125rem; color: var(--lichen); }
+  .archive-activity li {
+    margin: .0625rem 0;
+    color: var(--lichen);
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
   .check-result .archive-totals { margin-block-start: .375rem; }
   .incomplete { color: var(--sodium-text); }
   .failed { color: var(--signal-text); }

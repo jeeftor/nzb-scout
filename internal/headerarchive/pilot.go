@@ -132,6 +132,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 		err = fmt.Errorf("open archive range index: %w", indexErr)
 	} else {
 		options.index = index
+		options.logger = p.logger
 		err = Run(ctx, p.root, name, group, options, provider, func(progress Progress) {
 			p.mu.Lock()
 			p.status.Progress = progress

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"math"
 	"os"
 	"path"
@@ -64,14 +65,77 @@ type Progress struct {
 	// Speed is the requested fetch speed: "auto" or a fixed worker count.
 	// Workers remains the effective session count, which can differ while a
 	// live speed change drains or ramps the pool.
-	Speed        string `json:"speed,omitempty"`
+	Speed string `json:"speed,omitempty"`
+	// Events is a bounded feed of the most recent chunk lifecycle
+	// transitions during the fetch phase, oldest first. It clears when a new
+	// run starts and stays small enough for the status payload.
+	Events []ArchiveEvent `json:"events,omitempty"`
+	// Phase names the run's lifecycle stage while a run is active:
+	// connecting, reconciling, checkingSaved, fetching, or finishing.
+	Phase        string `json:"phase,omitempty"`
 	retentionGap bool
 }
 
-// ActiveRange is one in-flight chunk's inclusive article bounds.
+// archiveEventLimit caps the run event feed so status stays small; older
+// events roll off.
+const archiveEventLimit = 100
+
+// Archive event kinds reported in Progress.Events.
+const (
+	eventStarted   = "started"
+	eventCompleted = "completed"
+	eventRetry     = "retry"
+	eventFailed    = "failed"
+)
+
+// ArchiveEvent is one chunk lifecycle transition during an archive run.
+// Article positions are strings because they can exceed JavaScript's safe
+// integer range and to keep MCP tool output schemas honest.
+type ArchiveEvent struct {
+	At      time.Time `json:"at"`
+	Kind    string    `json:"kind"`
+	First   string    `json:"first"`
+	Last    string    `json:"last"`
+	Attempt int       `json:"attempt,omitempty"`
+	// Attempts counts every fetch try on a failed batch.
+	Attempts int    `json:"attempts,omitempty"`
+	Error    string `json:"error,omitempty"`
+	// BackoffMs is the wait before the next attempt on retry events.
+	BackoffMs  int64 `json:"backoffMs,omitempty"`
+	Headers    int64 `json:"headers,omitempty"`
+	Bytes      int64 `json:"bytes,omitempty"`
+	DurationMs int64 `json:"durationMs,omitempty"`
+}
+
+// recordEvent appends a lifecycle event, keeping only the newest
+// archiveEventLimit entries. Callers must serialize access to Progress.
+func (p *Progress) recordEvent(event ArchiveEvent) {
+	event.At = time.Now()
+	p.Events = append(p.Events, event)
+	if len(p.Events) > archiveEventLimit {
+		p.Events = append([]ArchiveEvent(nil), p.Events[len(p.Events)-archiveEventLimit:]...)
+	}
+}
+
+// ActiveRange is one in-flight chunk's inclusive article bounds. Positions
+// are strings because they can exceed JavaScript's safe integer range.
 type ActiveRange struct {
-	First int64 `json:"first,string"`
-	Last  int64 `json:"last,string"`
+	First string `json:"first"`
+	Last  string `json:"last"`
+	// Attempt is the current fetch attempt, where 1 is the first try.
+	Attempt int `json:"attempt,omitempty"`
+	// LastError is the last transient error while the chunk retries.
+	LastError string `json:"lastError,omitempty"`
+	// ElapsedMs is how long the chunk has been in flight.
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+}
+
+// activeChunk tracks one in-flight batch's observability state while the
+// fetch pool holds it. Guarded by the pool's mu.
+type activeChunk struct {
+	started   time.Time
+	attempt   int
+	lastError string
 }
 
 const (
@@ -98,6 +162,9 @@ type RunOptions struct {
 	// speed carries live fetch-speed changes into the fetch pool. Nil keeps
 	// the pool on the speed chosen by Workers for the whole run.
 	speed *FetchSpeed
+	// logger receives one line per chunk retry attempt and per completed or
+	// failed batch. Nil discards run diagnostics.
+	logger *slog.Logger
 }
 
 // FetchSpeed carries live fetch-speed changes into a running fetch pool.
@@ -214,6 +281,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	}
 	defer active.Delete(key)
 
+	update(Progress{Phase: "connecting"})
 	session, err := provider.Open(ctx)
 	if err != nil {
 		return fmt.Errorf("open NNTP session: %w", err)
@@ -242,6 +310,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	}
 	defer dataset.Close()
 
+	update(Progress{Phase: "reconciling"})
 	// The range index is a derived cache on local storage. Reconcile it with
 	// this dataset's chunk files and remember which ranges exhausted retries.
 	var failed []bounds
@@ -278,7 +347,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		return nil
 	}
 
-	progress := Progress{TargetPositions: target.Last - target.First + 1, retentionGap: retentionGap}
+	progress := Progress{TargetPositions: target.Last - target.First + 1, retentionGap: retentionGap, Phase: "reconciling"}
 	// Report the requested speed while saved-range verification runs; the
 	// fetch pool keeps it current through live speed changes.
 	emitProgress := func() {
@@ -292,6 +361,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	var covered []bounds
 	if !options.catchup {
 		progress.CheckingSaved = true
+		progress.Phase = "checkingSaved"
 		emitProgress()
 		verified := func(reused int64) {
 			progress.ReusedPositions += reused
@@ -303,6 +373,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 			covered, err = coveredRanges(ctx, dataset, header, target, verified)
 		}
 		progress.CheckingSaved = false
+		progress.Phase = "reconciling"
 	}
 	emitProgress()
 	if err != nil {
@@ -322,6 +393,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	if len(tasks) == 0 {
 		return nil
 	}
+	progress.Phase = "fetching"
 	return runFetchPool(ctx, dataset, provider, providerName, group, tasks, options, &progress, update, session, time.Now())
 }
 
@@ -354,6 +426,10 @@ func chunkTasks(gaps []bounds, ascending bool) []bounds {
 // after their current batch. The pool never exceeds MaxFetchWorkers or the
 // provider's connection limit.
 func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider, providerName, group string, tasks []bounds, options RunOptions, progress *Progress, update func(Progress), initial *nntp.Session, fetchStarted time.Time) error {
+	logger := options.logger
+	if logger == nil {
+		logger = slog.New(slog.DiscardHandler)
+	}
 	ceiling := min(MaxFetchWorkers, provider.ConnectionLimit())
 	speed := options.speed
 	auto := options.Workers == 0
@@ -379,7 +455,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		// retiring marks workers draining after a live speed decrease. They
 		// finish their current batch, then exit without pulling new work.
 		retiring = map[int]bool{}
-		active   = map[bounds]struct{}{}
+		active   = map[bounds]*activeChunk{}
 		streak   int
 		seq      int
 		wg       sync.WaitGroup
@@ -401,22 +477,44 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	var emitMu sync.Mutex
 
 	// emit reports a consistent progress snapshot. ActiveRanges is rebuilt on
-	// every call so concurrent updates never share a mutable slice.
+	// every call so concurrent updates never share a mutable slice, and the
+	// event feed is cloned so later appends cannot reach stored snapshots.
 	emit := func() {
 		mu.Lock()
-		ranges := make([]ActiveRange, 0, len(active))
+		batches := make([]bounds, 0, len(active))
 		for batch := range active {
-			ranges = append(ranges, ActiveRange{First: batch.First, Last: batch.Last})
+			batches = append(batches, batch)
 		}
-		slices.SortFunc(ranges, func(left, right ActiveRange) int { return cmp.Compare(left.First, right.First) })
+		slices.SortFunc(batches, func(left, right bounds) int { return cmp.Compare(left.First, right.First) })
+		ranges := make([]ActiveRange, 0, len(batches))
+		for _, batch := range batches {
+			chunk := active[batch]
+			ranges = append(ranges, ActiveRange{
+				First:     strconv.FormatInt(batch.First, 10),
+				Last:      strconv.FormatInt(batch.Last, 10),
+				Attempt:   chunk.attempt,
+				LastError: chunk.lastError,
+				ElapsedMs: time.Since(chunk.started).Milliseconds(),
+			})
+		}
 		snapshot := *progress
 		snapshot.ActiveRanges = ranges
+		snapshot.Events = slices.Clone(progress.Events)
 		snapshot.Workers = len(workers)
 		snapshot.Speed = speedLabel(modeWorkers, auto)
 		mu.Unlock()
 		emitMu.Lock()
 		update(snapshot)
 		emitMu.Unlock()
+	}
+
+	// record appends a chunk lifecycle event to the bounded feed. The status
+	// emit that follows publishes it on the next status read.
+	record := func(event ArchiveEvent) {
+		mu.Lock()
+		progress.recordEvent(event)
+		mu.Unlock()
+		emit()
 	}
 
 	// spawn and runWorker reference each other, so both are declared before
@@ -436,18 +534,23 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		if retiring[id] {
 			return bounds{}, false
 		}
+		var batch bounds
 		if n := len(pending); n > 0 {
-			batch := pending[n-1]
+			batch = pending[n-1]
 			pending = pending[:n-1]
-			inflight++
-			return batch, true
+		} else {
+			if cursor >= len(tasks) {
+				return bounds{}, false
+			}
+			batch = tasks[cursor]
+			cursor++
 		}
-		if cursor >= len(tasks) {
-			return bounds{}, false
-		}
-		batch := tasks[cursor]
-		cursor++
 		inflight++
+		// Once every batch is claimed and work is already being saved or
+		// several batches publish together, the run is in its finishing tail.
+		if cursor >= len(tasks) && len(pending) == 0 && (inflight > 1 || progress.ScannedPositions > 0) {
+			progress.Phase = "finishing"
+		}
 		return batch, true
 	}
 
@@ -582,16 +685,32 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				session = next
 			}
 			header := chunkHeader{Version: 1, Provider: providerName, Group: group, bounds: batch}
+			started := time.Now()
 			mu.Lock()
-			active[batch] = struct{}{}
+			active[batch] = &activeChunk{started: started, attempt: 1}
 			mu.Unlock()
-			emit()
+			record(ArchiveEvent{Kind: eventStarted, First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10)})
 			transientSeen := false
-			count, size, err := fetchChunk(wctx, dataset, header, provider, &session,
+			count, size, attempts, err := fetchChunk(wctx, dataset, header, provider, &session,
 				func(first, last int64, visit func(nntp.Overview) error) error {
 					return session.Overview(first, last, visit)
 				},
-				func() {
+				func(attempt int, retryErr error, backoff time.Duration) {
+					mu.Lock()
+					if chunk := active[batch]; chunk != nil {
+						chunk.attempt = attempt
+						chunk.lastError = retryErr.Error()
+					}
+					mu.Unlock()
+					record(ArchiveEvent{
+						Kind:  eventRetry,
+						First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
+						Attempt: attempt, Error: retryErr.Error(), BackoffMs: backoff.Milliseconds(),
+					})
+					logger.Warn("Header archive chunk retrying",
+						"provider", providerName, "group", group,
+						"first", batch.First, "last", batch.Last,
+						"attempt", attempt, "backoffMs", backoff.Milliseconds(), "error", retryErr)
 					if transientSeen {
 						return
 					}
@@ -608,6 +727,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					emit()
 					return
 				}
+				record(ArchiveEvent{
+					Kind:  eventFailed,
+					First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
+					Attempts: attempts, Error: err.Error(),
+				})
+				logger.Warn("Header archive chunk failed",
+					"provider", providerName, "group", group,
+					"first", batch.First, "last", batch.Last,
+					"attempts", attempts, "error", err)
 				if options.index != nil && errors.Is(err, errChunkRetriesExhausted) {
 					if markErr := options.index.MarkFailed(ctx, providerName, group, batch, err); markErr != nil {
 						err = fmt.Errorf("%w (also failed to record the range in the archive index: %v)", err, markErr)
@@ -617,6 +745,16 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				release(batch, false)
 				return
 			}
+			record(ArchiveEvent{
+				Kind:  eventCompleted,
+				First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
+				Headers: count, Bytes: size, DurationMs: time.Since(started).Milliseconds(),
+			})
+			logger.Info("Header archive chunk saved",
+				"provider", providerName, "group", group,
+				"first", batch.First, "last", batch.Last,
+				"headers", count, "bytes", size,
+				"durationMs", time.Since(started).Milliseconds())
 			if options.index != nil {
 				if info, statErr := dataset.Stat(chunkName(batch)); statErr == nil {
 					if markErr := options.index.MarkSaved(ctx, providerName, group, batch, info.Size(), info.ModTime().UnixNano()); markErr != nil {
@@ -955,13 +1093,17 @@ var (
 
 // fetchChunk publishes one batch, retrying transient NNTP failures on a fresh
 // session until the retry budget is spent. Non-transient errors return wrapped
-// with the batch bounds. onTransient, when set, runs once per retried attempt
-// so the fetch pool can adapt its concurrency.
-func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onTransient func()) (int64, int64, error) {
+// with the batch bounds. onRetry, when set, runs before each backoff sleep with
+// the upcoming attempt number (the first try is attempt 1), the transient
+// error, and the wait before that attempt. It returns the saved header count,
+// stored bytes, the number of fetch attempts made, and the terminal error.
+func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onRetry func(attempt int, err error, backoff time.Duration)) (int64, int64, int, error) {
 	deadline := time.Now().Add(chunkRetryBudget)
 	backoff := chunkRetryMinBackoff
 	sessionLive := true
+	attempt := 0
 	for {
+		attempt++
 		var count, size int64
 		var err error
 		if sessionLive {
@@ -981,24 +1123,25 @@ func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provi
 			err = openErr
 		}
 		if err == nil {
-			return count, size, nil
+			return count, size, attempt, nil
 		}
 		wrapped := fmt.Errorf("archive article positions %d to %d: %w", header.First, header.Last, err)
 		if ctx.Err() != nil || !nntp.IsTransient(err) {
-			return 0, 0, wrapped
+			return 0, 0, attempt, wrapped
 		}
 		remaining := time.Until(deadline)
 		if remaining <= 0 {
-			return 0, 0, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, err)
+			return 0, 0, attempt, fmt.Errorf("archive article positions %d to %d: %w: NNTP stayed unavailable for %s: %w", header.First, header.Last, errChunkRetriesExhausted, chunkRetryBudget, err)
 		}
 		sessionLive = false
-		if onTransient != nil {
-			onTransient()
+		wait := min(backoff, remaining)
+		if onRetry != nil {
+			onRetry(attempt+1, err, wait)
 		}
 		select {
 		case <-ctx.Done():
-			return 0, 0, ctx.Err()
-		case <-time.After(min(backoff, remaining)):
+			return 0, 0, attempt, ctx.Err()
+		case <-time.After(wait):
 		}
 		backoff = min(backoff*2, chunkRetryMaxBackoff)
 	}
