@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.12.6
+## 0.13.0
 
 - The abook.link userscript (1.0.7) swaps the **Thanked ✓** marker in a post's details rail for a **Search in nzb-scout** button when the post has a single release.
 
