@@ -8,13 +8,12 @@ permissions:
   contents: read
 
 jobs:
-  test:
-    name: Go and container checks
+  go:
+    name: Go checks
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
       GOTOOLCHAIN: local
-      IMAGE: nzb-scout:ci
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -25,11 +24,32 @@ jobs:
           cache-dependency-path: go.sum
       - name: Vet and test Go
         run: make lint test
+
+  web:
+    name: Web UI checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: go.sum
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22.x'
           cache: npm
           cache-dependency-path: web/package-lock.json
+      - name: Cache Playwright browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('web/package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
       - name: Install locked web dependencies
         run: make web-deps
       - name: Prepare Playwright Chromium headless shell
@@ -42,62 +62,6 @@ jobs:
           fi
       - name: Check the web UI
         run: make web-check
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Get build date from the commit
-        id: metadata
-        run: |
-          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
-          printf 'date=%s\n' "$date" >> "$GITHUB_OUTPUT"
-      - name: Build and load the container image
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          tags: ${{ env.IMAGE }}
-          load: true
-          build-args: |
-            VERSION=dev
-            COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ steps.metadata.outputs.date }}
-          cache-from: type=gha,scope=nzb-scout-ci
-          cache-to: type=gha,mode=max,scope=nzb-scout-ci
-      - name: Export the arm64 image filesystem
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/arm64
-          outputs: type=local,dest=${{ runner.temp }}/nzb-scout-arm64
-          build-args: |
-            VERSION=dev
-            COMMIT=${{ github.sha }}
-            BUILD_DATE=${{ steps.metadata.outputs.date }}
-          cache-from: |
-            type=gha,scope=nzb-scout-ci
-            type=gha,scope=nzb-scout-ci-arm64
-          cache-to: type=gha,mode=max,scope=nzb-scout-ci-arm64
-      - name: Scan both image binaries and check runtime notices
-        run: |
-          GOBIN="$RUNNER_TEMP/nzb-scout-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          image_id=$(docker create "$IMAGE")
-          trap 'docker rm "$image_id" >/dev/null' EXIT
-          docker cp "$image_id:/nzb-scout" "$RUNNER_TEMP/nzb-scout-amd64"
-          docker cp "$image_id:/licenses" "$RUNNER_TEMP/nzb-scout-amd64-licenses"
-          for notices in "$RUNNER_TEMP/nzb-scout-amd64-licenses" "$RUNNER_TEMP/nzb-scout-arm64/licenses"; do
-            test -s "$notices/go-toolchain/LICENSE"
-            test -s "$notices/go/github.com/PuerkitoBio/goquery/LICENSE"
-            test -s "$notices/go/modernc.org/libc/LICENSE-3RD-PARTY.md"
-            test -s "$notices/web/bundled-dependencies.md"
-            test -s "$notices/web/archivo-OFL.txt"
-            test -s "$notices/web/martian-mono-OFL.txt"
-          done
-          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-amd64"
-          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-arm64/nzb-scout"
-      - name: Check the read-only container and journald startup logs
-        run: sh scripts/container-smoke.sh "$IMAGE" --log-driver journald
-      - name: Check the example Compose deployment
-        run: sh scripts/compose-smoke.sh "$IMAGE"
-      - name: Check writable and read-only config file binds
-        run: sh scripts/config-bind-smoke.sh "$IMAGE"
       - name: Record the tested tree
         if: github.event_name == 'pull_request'
         run: git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree.txt"
@@ -119,3 +83,106 @@ jobs:
           path: web/test-results/**/*.png
           retention-days: 7
           if-no-files-found: ignore
+
+  image-amd64:
+    name: amd64 image checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      IMAGE: nzb-scout:ci
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: go.sum
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Get build date from the commit
+        id: metadata
+        run: |
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
+          printf 'date=%s\n' "$date" >> "$GITHUB_OUTPUT"
+      - name: Build and load the container image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          tags: ${{ env.IMAGE }}
+          load: true
+          build-args: |
+            VERSION=dev
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          cache-from: type=gha,scope=nzb-scout-ci
+          cache-to: type=gha,mode=max,scope=nzb-scout-ci
+      - name: Scan the amd64 binary and check runtime notices
+        run: |
+          GOBIN="$RUNNER_TEMP/nzb-scout-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          image_id=$(docker create "$IMAGE")
+          trap 'docker rm "$image_id" >/dev/null' EXIT
+          docker cp "$image_id:/nzb-scout" "$RUNNER_TEMP/nzb-scout-amd64"
+          docker cp "$image_id:/licenses" "$RUNNER_TEMP/nzb-scout-amd64-licenses"
+          notices="$RUNNER_TEMP/nzb-scout-amd64-licenses"
+          test -s "$notices/go-toolchain/LICENSE"
+          test -s "$notices/go/github.com/PuerkitoBio/goquery/LICENSE"
+          test -s "$notices/go/modernc.org/libc/LICENSE-3RD-PARTY.md"
+          test -s "$notices/web/bundled-dependencies.md"
+          test -s "$notices/web/archivo-OFL.txt"
+          test -s "$notices/web/martian-mono-OFL.txt"
+          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-amd64"
+      - name: Check the read-only container and journald startup logs
+        run: sh scripts/container-smoke.sh "$IMAGE" --log-driver journald
+      - name: Check the example Compose deployment
+        run: sh scripts/compose-smoke.sh "$IMAGE"
+      - name: Check writable and read-only config file binds
+        run: sh scripts/config-bind-smoke.sh "$IMAGE"
+
+  image-arm64:
+    name: arm64 image checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: go.sum
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Get build date from the commit
+        id: metadata
+        run: |
+          date=$(TZ=UTC git show -s --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ HEAD)
+          printf 'date=%s\n' "$date" >> "$GITHUB_OUTPUT"
+      - name: Export the arm64 image filesystem
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/arm64
+          outputs: type=local,dest=${{ runner.temp }}/nzb-scout-arm64
+          build-args: |
+            VERSION=dev
+            COMMIT=${{ github.sha }}
+            BUILD_DATE=${{ steps.metadata.outputs.date }}
+          cache-from: |
+            type=gha,scope=nzb-scout-ci
+            type=gha,scope=nzb-scout-ci-arm64
+          cache-to: type=gha,mode=max,scope=nzb-scout-ci-arm64
+      - name: Scan the arm64 binary and check runtime notices
+        run: |
+          GOBIN="$RUNNER_TEMP/nzb-scout-tools" go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          notices="$RUNNER_TEMP/nzb-scout-arm64/licenses"
+          test -s "$notices/go-toolchain/LICENSE"
+          test -s "$notices/go/github.com/PuerkitoBio/goquery/LICENSE"
+          test -s "$notices/go/modernc.org/libc/LICENSE-3RD-PARTY.md"
+          test -s "$notices/web/bundled-dependencies.md"
+          test -s "$notices/web/archivo-OFL.txt"
+          test -s "$notices/web/martian-mono-OFL.txt"
+          "$RUNNER_TEMP/nzb-scout-tools/govulncheck" -mode=binary "$RUNNER_TEMP/nzb-scout-arm64/nzb-scout"
