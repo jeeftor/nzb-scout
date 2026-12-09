@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte'
+  import { readAbookBoards, type ForumBoard } from '../lib/abookBoards'
   import { request } from '../lib/api'
   import type { components } from '../lib/schema'
 
@@ -7,6 +8,9 @@
   type Status = components['schemas']['AbookStatus']
 
   let draft = $state({ title: '', author: '', narrator: '', series: '', board: '' })
+  const manualBoard = ':manual'
+  let boards = $state<ForumBoard[]>([])
+  let boardSelection = $state('')
   let configured = $state<boolean>()
   let connectionError = $state('')
   let submitted = $state<string>()
@@ -18,6 +22,7 @@
   const lifetime = new AbortController()
 
   onMount(() => {
+    boards = readAbookBoards()
     void request<Status>('/api/v1/abook/status', { signal: lifetime.signal })
       .then((status) => { configured = status.configured })
       .catch(() => {
@@ -31,7 +36,8 @@
     if (loading || (!draft.title.trim() && !draft.author.trim())) return
 
     const filters = new URLSearchParams()
-    for (const [name, value] of Object.entries(draft)) {
+    const board = boards.length && boardSelection !== manualBoard ? boardSelection : draft.board
+    for (const [name, value] of Object.entries({ ...draft, board })) {
       if (value.trim()) filters.set(name, value.trim())
     }
     submitted = filters.toString()
@@ -96,7 +102,20 @@
         <div class="filters optional">
           <label>Narrator<input bind:value={draft.narrator} maxlength="120" aria-describedby="abook-narrator-note" /></label>
           <label>Series<input bind:value={draft.series} maxlength="120" /></label>
-          <label>Board slug<input bind:value={draft.board} maxlength="120" /></label>
+          <div class="board-filters">
+            {#if boards.length}
+              <label>Board
+                <select bind:value={boardSelection}>
+                  <option value="">All boards</option>
+                  {#each boards as board (board.slug)}<option value={board.slug}>{board.name}</option>{/each}
+                  <option value={manualBoard}>Enter board slug</option>
+                </select>
+              </label>
+            {/if}
+            {#if !boards.length || boardSelection === manualBoard}
+              <label>Board slug<input bind:value={draft.board} maxlength="120" /></label>
+            {/if}
+          </div>
         </div>
         <p class="muted" id="abook-narrator-note">Narrator matches releases that include narrator metadata.</p>
       </details>
@@ -157,7 +176,7 @@
     border-radius: var(--panel-radius);
     background: var(--surface-subtle);
   }
-  .filters, label { display: grid; gap: .375rem; }
+  .filters, .board-filters, label { display: grid; gap: .375rem; }
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .optional { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: .75rem .375rem; }
   button { justify-self: start; }

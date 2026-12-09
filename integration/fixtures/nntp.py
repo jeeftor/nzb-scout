@@ -13,11 +13,16 @@ from xml.etree import ElementTree as ET
 GROUP = "alt.binaries.fixture"
 USERNAME = "fixture-user"
 PASSWORD = "fixture-password"
-ARTICLE_ID = "scout-fixture@example.test"
+ARTICLE_ID = "alice-wonderland-1865@example.test"
 MESSAGE_ID = f"<{ARTICLE_ID}>"
-FILENAME = "scout-fixture.txt"
-CONTENTS = b"nzb-scout synthetic integration fixture\n"
-SUBJECT = f'Scout integration fixture "{FILENAME}" yEnc (1/1)'
+FILENAME = "alice-wonderland-1865.txt"
+# The opening words are from Project Gutenberg ebook 11.
+CONTENTS = (
+    b"Alice's Adventures in Wonderland\n"
+    b"by Lewis Carroll\n\n"
+    b"Alice was beginning to get very tired of sitting by her sister on the bank.\n"
+)
+SUBJECT = f'Lewis Carroll - Alice\'s Adventures in Wonderland "{FILENAME}" yEnc (1/1)'
 POSTER = "Scout Fixture <fixture@example.test>"
 POSTED_AT = datetime(2026, 12, 1, 12, tzinfo=UTC)
 DATE = format_datetime(POSTED_AT)
@@ -26,9 +31,13 @@ NZB_NAMESPACE = "http://www.newzbin.com/DTD/2003/nzb"
 
 def yenc_body() -> bytes:
     """Encode the payload with its length and CRC for SABnzbd verification."""
+    lines: list[bytes] = []
     encoded = bytearray()
     for value in CONTENTS:
         shifted = (value + 42) % 256
+        if len(encoded) >= 127:
+            lines.append(bytes(encoded))
+            encoded.clear()
         if shifted in (0, 10, 13, 61):
             encoded.append(ord("="))
             shifted = (shifted + 64) % 256
@@ -36,6 +45,7 @@ def yenc_body() -> bytes:
     return b"\r\n".join(
         (
             f"=ybegin line=128 size={len(CONTENTS)} name={FILENAME}".encode("ascii"),
+            *lines,
             bytes(encoded),
             f"=yend size={len(CONTENTS)} crc32={zlib.crc32(CONTENTS):08x}".encode("ascii"),
         )
@@ -50,7 +60,7 @@ OVERVIEW_FIELDS = {
     "message-id": MESSAGE_ID,
     "references": "",
     "bytes": str(len(BODY)),
-    "lines": "3",
+    "lines": str(len(BODY.split(b"\r\n"))),
 }
 OVERVIEW = "\t".join(("1", *OVERVIEW_FIELDS.values())).encode("ascii")
 
@@ -67,7 +77,7 @@ def seed(destination: Path) -> None:
     ET.SubElement(
         ET.SubElement(nzb_file, "segments"), "segment", bytes=str(len(BODY)), number="1"
     ).text = ARTICLE_ID
-    ET.ElementTree(nzb).write(destination / "scout-fixture.nzb", encoding="utf-8", xml_declaration=True)
+    ET.ElementTree(nzb).write(destination / "alice-wonderland-1865.nzb", encoding="utf-8", xml_declaration=True)
 
 
 def includes_article(argument: str) -> bool:

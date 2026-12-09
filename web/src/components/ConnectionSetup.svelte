@@ -1,6 +1,7 @@
 <script lang="ts">
   import EnvironmentText from './EnvironmentText.svelte'
-  import { onDestroy, tick } from 'svelte'
+  import { onDestroy, onMount, tick } from 'svelte'
+  import { readAbookBoards, saveAbookBoards } from '../lib/abookBoards'
   import { request } from '../lib/api'
   import type { components } from '../lib/schema'
 
@@ -9,8 +10,8 @@
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
   type Section = 'sabnzbd' | 'abook' | 'easynews' | 'providers'
-  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
-  type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
+  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover' | 'abookAccount'
+  type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' | 'abookAccount' }
 
   const { enabled, onSaved }: { enabled: boolean; onSaved: (restart: boolean) => void } = $props()
 
@@ -49,6 +50,9 @@
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
+  let accountIdentification = $state('')
+  let accountPassword = $state('')
+  let accountBoardCount = $state(0)
   let easynewsDraft = $state<Draft>({})
   let providerDraft = $state<Draft>({})
   let provider = $state('')
@@ -64,6 +68,7 @@
   const sabChanged = $derived(Object.keys(sabDraft).length > 0)
   const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
+  onMount(() => { accountBoardCount = readAbookBoards().length })
   onDestroy(() => controller.abort())
 
   function setupRequest<T>(path: string, method = 'GET', body?: unknown) {
@@ -117,6 +122,8 @@
     view = null
     sabDraft = {}
     abookDraft = {}
+    accountIdentification = ''
+    accountPassword = ''
     easynewsDraft = {}
     selectProvider('')
     discovered = null
@@ -181,6 +188,36 @@
       notice = { text: view.restartRequired ? 'Connection settings saved. Restart nzb-scout to apply them.' : 'Connection settings saved.', error: false, section }
       onSaved(view.restartRequired)
     })
+  }
+
+  async function testAbookAccount(event: SubmitEvent) {
+    event.preventDefault()
+    if (busy || !accountIdentification.trim() || !accountPassword) return
+    const credentials = { identification: accountIdentification.trim(), password: accountPassword }
+    accountIdentification = ''
+    accountPassword = ''
+    await run('abookAccount', async () => {
+      const { boards } = await setupRequest<components['schemas']['AbookForumAccountTest']>('/abook/account/test', 'POST', credentials)
+      if (!saveAbookBoards(boards)) {
+        notice = { text: 'Forum sign-in verified. This browser blocked storing boards for this tab.', error: true, section: 'abookAccount' }
+        return
+      }
+      accountBoardCount = boards.length
+      notice = {
+        text: accountBoardCount ? 'Forum sign-in verified.' : 'Forum sign-in verified. No visible boards were returned.',
+        error: false,
+        section: 'abookAccount',
+      }
+    })
+  }
+
+  function clearAbookBoards() {
+    if (!saveAbookBoards([])) {
+      notice = { text: 'Could not clear the saved boards for this tab.', error: true, section: 'abookAccount' }
+      return
+    }
+    accountBoardCount = 0
+    notice = { text: 'Saved boards cleared.', error: false, section: 'abookAccount' }
   }
 
   async function probeSAB() {
@@ -334,6 +371,31 @@
         </fieldset>
         <button type="submit" class="button-action" disabled={!!busy || !Object.keys(abookDraft).length}>Save abook.link API key</button>
         {@render outcome('abook')}
+      </form>
+    </details>
+
+    <details>
+      <summary>abook.link forum account</summary>
+      <form aria-label="abook.link forum account" autocomplete="off" onsubmit={testAbookAccount}>
+        <p class="muted">Test your forum sign-in to load board names in the catalogue filters for this browser tab.</p>
+        <fieldset class="setup-fields" disabled={!!busy}>
+          <div class="setup-field">
+            <label for="setup-abook-identification">Username or email</label>
+            <input id="setup-abook-identification" bind:value={accountIdentification} maxlength="320" spellcheck={false} required />
+          </div>
+          <div class="setup-field">
+            <label for="setup-abook-password">Forum password</label>
+            <input id="setup-abook-password" type="password" bind:value={accountPassword} maxlength="1024" required />
+          </div>
+        </fieldset>
+        <div class="setup-actions">
+          <button type="submit" class="button-ghost" disabled={!!busy || !accountIdentification.trim() || !accountPassword}>{busy === 'abookAccount' ? 'Testing…' : 'Test forum sign-in'}</button>
+          {#if accountBoardCount}
+            <button type="button" class="button-ghost" onclick={clearAbookBoards} disabled={!!busy}>Clear saved boards</button>
+          {/if}
+        </div>
+        {@render outcome('abookAccount')}
+        {#if accountBoardCount}<p class="muted setup-hint">{accountBoardCount} {accountBoardCount === 1 ? 'board' : 'boards'} available for catalogue filters in this tab.</p>{/if}
       </form>
     </details>
 

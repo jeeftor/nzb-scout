@@ -112,6 +112,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   expect(capabilityCalls).toBe(0);
   await connection.getByRole('button', { name: 'Test abook.link connection' }).click();
   await expect(connection.getByRole('status')).toHaveText('Catalogue access verified.');
+  await expect(connection.getByText('catalogue:read', { exact: true })).toBeVisible();
   expect(capabilityCalls).toBe(1);
 });
 
@@ -155,4 +156,73 @@ test('saves the abook.link API key through authenticated setup without displayin
   await expect(form.getByText('Credential saved for restart')).toBeVisible();
   await expect(page.getByRole('region', { name: 'abook.link', exact: true }).getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
   expect(patches).toEqual([{ abook: { api_key: developerKey } }]);
+});
+
+test('tests forum sign-in in authenticated setup and uses the saved board options in the same tab', async ({ page }, testInfo) => {
+  await mockShell(page, true);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields: {}, setupEnabled: true } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: {} }));
+  await page.route('**/api/v1/setup', (route) => route.fulfill({ json: { fields: {} } }));
+
+  const boards = [{ name: 'Kids / Children', slug: 'kids-children-12' }];
+  await page.route('**/api/v1/setup/abook/account/test', (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().headers()['x-nzb-scout-setup-key']).toBe('example-setup-key');
+    expect(route.request().postDataJSON()).toEqual({
+      identification: 'reader@example.test',
+      password: 'example-forum-password',
+    });
+    return route.fulfill({ json: { boards } });
+  });
+
+  const filtersSeen: string[] = [];
+  await page.route('**/api/v1/abook/books?*', (route) => {
+    filtersSeen.push(new URL(route.request().url()).searchParams.get('board') ?? '');
+    return route.fulfill({ json: { items: [], nextBefore: null } });
+  });
+  await page.goto('/settings#abook-link');
+  await page.getByRole('link', { name: 'Open connection setup' }).click();
+  const setup = page.getByRole('region', { name: 'Connection setup' });
+  await expect(setup.getByText('abook.link forum account', { exact: true })).toHaveCount(0);
+  await setup.getByLabel('Setup key').fill('example-setup-key');
+  await setup.getByRole('button', { name: 'Unlock setup', exact: true }).click();
+  await setup.getByText('abook.link forum account', { exact: true }).click();
+  const account = setup.getByRole('form', { name: 'abook.link forum account' });
+  await account.getByLabel('Username or email').fill('reader@example.test');
+  await account.getByLabel('Forum password').fill('example-forum-password');
+  await account.getByRole('button', { name: 'Test forum sign-in' }).click();
+  await expect(account.getByRole('status')).toHaveText('Forum sign-in verified.');
+  await expect(account.getByLabel('Username or email')).toHaveValue('');
+  await expect(account.getByLabel('Forum password')).toHaveValue('');
+  expect(await page.evaluate(() => JSON.parse(sessionStorage.getItem('nzb-scout.abook-boards') ?? 'null'))).toEqual(boards);
+  await account.screenshot({ path: testInfo.outputPath('abook-forum-sign-in.png'), animations: 'disabled' });
+
+  await page.getByRole('link', { name: 'Search abook.link', exact: true }).click();
+  await page.getByLabel('Title', { exact: true }).fill('Example Book');
+  await page.getByText('More filters', { exact: true }).click();
+  const board = page.getByRole('combobox', { name: 'Board', exact: true });
+  await board.selectOption({ label: 'Kids / Children' });
+  await page.getByRole('form', { name: 'Search abook.link' }).screenshot({
+    path: testInfo.outputPath('abook-board-filter.png'), animations: 'disabled',
+  });
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect(page.getByText('No releases found.')).toBeVisible();
+  await board.selectOption({ label: 'Enter board slug' });
+  await page.getByLabel('Board slug', { exact: true }).fill('manual-board');
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect(page.getByText('No releases found.')).toBeVisible();
+  expect(filtersSeen).toEqual(['kids-children-12', 'manual-board']);
+
+  await page.goto('/settings#abook-link');
+  await setup.getByLabel('Setup key').fill('example-setup-key');
+  await setup.getByRole('button', { name: 'Unlock setup', exact: true }).click();
+  await setup.getByText('abook.link forum account', { exact: true }).click();
+  await account.getByRole('button', { name: 'Clear saved boards' }).click();
+  await expect(account.getByRole('status')).toHaveText('Saved boards cleared.');
+  await page.getByRole('link', { name: 'Search abook.link', exact: true }).click();
+  await page.getByText('More filters', { exact: true }).click();
+  await expect(page.getByLabel('Board slug', { exact: true })).toBeVisible();
+  await expect(board).toHaveCount(0);
 });

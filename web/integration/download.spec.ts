@@ -7,6 +7,8 @@ import { resolve } from 'node:path';
 const sabURL = 'http://127.0.0.1:18081';
 const sabKey = '0123456789abcdef0123456789abcdef';
 const group = 'alt.binaries.fixture';
+const bookTitle = "Alice's Adventures in Wonderland";
+const bookFile = 'alice-wonderland-1865.txt';
 
 test('set up connections, discover a provider, and download an archived post', async ({ page, request }, testInfo) => {
   const directory = process.env.SCOUT_INTEGRATION_DIR;
@@ -83,6 +85,8 @@ test('set up connections, discover a provider, and download an archived post', a
     await capture('04-active-provider');
 
     await page.goto('/headers');
+    await expect(page.getByRole('button', { name: 'Archive recent for ' + group })).toBeVisible();
+    await capture('05-headers-ready');
     await page.getByRole('button', { name: 'Archive recent for ' + group }).click();
     await expect(page.getByText('Archive run complete.')).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => {
@@ -90,23 +94,30 @@ test('set up connections, discover a provider, and download an archived post', a
       expect(response.ok()).toBe(true);
       return (await response.json()).indexedHeaders;
     }, { timeout: 35_000, message: 'Scout automatically indexed the saved header' }).toBe(1);
-    await capture('05-archived-header');
+    await page.getByRole('button', { name: 'Refresh archive status' }).click();
+    await capture('06-archived-header');
 
     await page.goto('/search');
     const guide = page.getByRole('button', { name: 'Start searching' });
     if (await guide.isVisible()) await guide.click();
-    await page.getByLabel('Header', { exact: true }).fill('scout-fixture');
+    await page.getByLabel('Header', { exact: true }).fill('alice-wonderland-1865');
+    await page.getByLabel('Title', { exact: true }).fill(bookTitle);
+    await capture('07-search-form');
     await page.getByText('Search engine options', { exact: false }).click();
     await page.getByRole('checkbox', { name: 'NZBIndex' }).uncheck();
     await page.getByRole('checkbox', { name: 'Direct search' }).check();
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText('1 post found')).toBeVisible({ timeout: 15_000 });
-    await capture('06-direct-search-result');
+    await capture('08-direct-search-result');
+
+    await page.getByRole('button', { name: 'Check availability', exact: true }).click();
+    await expect(page.getByText('100.0%', { exact: true }).first()).toBeVisible();
+    await capture('09-article-availability');
 
     await page.getByRole('button', { name: 'Send to SABnzbd' }).click();
     const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
     await drawer.getByLabel('Category').selectOption('fixture');
-    await capture('07-send-to-sabnzbd');
+    await capture('10-send-to-sabnzbd');
     await drawer.getByRole('button', { name: 'Send to SABnzbd' }).click();
     await expect(drawer).toBeHidden();
     await expect.poll(async () => {
@@ -118,13 +129,16 @@ test('set up connections, discover a provider, and download an archived post', a
     }, { timeout: 45_000, message: 'SABnzbd downloaded and decoded the fixture' }).toEqual(['Completed']);
     const downloadDir = resolve(directory, 'sab/complete/fixture');
     const files = await readdir(downloadDir, { recursive: true });
-    const output = files.find((file) => file.split('/').at(-1) === 'scout-fixture.txt');
+    const output = files.find((file) => file.split('/').at(-1) === bookFile);
     expect(output).toBeDefined();
     expect(await readFile(resolve(downloadDir, output!))).toEqual(
-      await readFile(resolve(directory, 'expected/scout-fixture.txt')),
+      await readFile(resolve(directory, 'expected', bookFile)),
     );
     await expect(page.getByText('Completed', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
-    await capture('08-completed-download');
+    await capture('11-completed-download');
+    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await expect(page.getByRole('link', { name: bookTitle, exact: true })).toBeVisible();
+    await capture('12-search-history');
   } finally {
     await stopScout();
     log.end();

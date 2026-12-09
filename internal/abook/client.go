@@ -34,10 +34,14 @@ func New(key string) *Client {
 	if key == "" {
 		return nil
 	}
-	return &Client{key: key, http: &http.Client{
+	return &Client{key: key, http: newHTTPClient()}
+}
+
+func newHTTPClient() *http.Client {
+	return &http.Client{
 		Timeout:       10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	}
 }
 
 // Error contains only diagnostic fields safe to relay to Scout's UI.
@@ -158,8 +162,12 @@ func (c *Client) get(ctx context.Context, route string, query url.Values, target
 		return &Error{Status: http.StatusBadGateway}
 	}
 	req.Header.Set("Authorization", "Bearer "+c.key)
+	return requestJSON(c.http, req, target)
+}
+
+func requestJSON(client *http.Client, req *http.Request, target any) error {
 	req.Header.Set("Accept", "application/json")
-	res, err := c.http.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		return &Error{Status: http.StatusBadGateway}
 	}

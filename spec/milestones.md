@@ -98,4 +98,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M65 | **abook.link connection setup** (abook-catalogue.md). Save the write-only developer key and explain the forum session requirement. | Verify authenticated saves, deployment locks, restart status, and the sign-in reminder. |
 
+| M66 | **abook.link forum account test and board picker** (abook-catalogue.md). Test the two connections separately and load visible boards. | Verify fixture login, secret handling, scope display, board selection, and manual fallback. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
