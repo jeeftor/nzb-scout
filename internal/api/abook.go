@@ -35,6 +35,11 @@ func abookQuery(raw string) (url.Values, error) {
 	if err != nil {
 		return nil, invalidQuery("Enter valid catalogue search filters.")
 	}
+	return abookFilters(values)
+}
+
+// abookFilters validates catalogue filters from any source, including MCP tool arguments.
+func abookFilters(values url.Values) (url.Values, error) {
 	query := make(url.Values)
 	for name, items := range values {
 		switch name {
