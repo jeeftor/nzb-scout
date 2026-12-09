@@ -69,7 +69,7 @@ To keep the YAML in your deployment checkout, replace the example's `config:/con
 
 ## Use the abook.link userscript
 
-Install a userscript manager in the browser you use for abook.link. Open the **User Script** tab in nzb-scout and choose **Install abook.link script**. [Installation and updates](docs/user-guide.md#install-the-abooklink-userscript)
+Install [Violentmonkey](https://violentmonkey.github.io/get-it/) or [Tampermonkey](https://www.tampermonkey.net/) in the browser you use for abook.link. Open the **User Script** tab in nzb-scout and choose **Install abook.link script**. [Installation and updates](docs/user-guide.md#install-the-abooklink-userscript)
 
 1. Open a book discussion on abook.link and choose **Say thanks to unlock**.
 
@@ -86,6 +86,8 @@ Install a userscript manager in the browser you use for abook.link. Open the **U
 4. Choose **Send to SABnzbd** on a result. Review the name, category, and priority in the drawer, then choose **Send to SABnzbd** again to queue the download.
 
    <img src="docs/images/04-send.webp" alt="SABnzbd drawer with the final Send to SABnzbd button highlighted" width="460">
+
+The screenshots show example values for the search string and archive password.
 
 ## Search from a URL
 

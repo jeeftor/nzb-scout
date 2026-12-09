@@ -1,4 +1,8 @@
 <script lang="ts">
+  import thankImage from '../../../docs/images/01-thank.webp';
+  import unlockedImage from '../../../docs/images/02-unlocked.webp';
+  import resultsImage from '../../../docs/images/03-results.webp';
+  import sendImage from '../../../docs/images/04-send.webp';
   const title = 'User Script';
   const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
     || window.location.origin;
@@ -13,7 +17,9 @@
 <div class="script-layout">
   <section class="install-panel" aria-labelledby="abook-heading">
     <h2 id="abook-heading">abook.link</h2>
-    <p>Install a userscript manager such as Violentmonkey or Tampermonkey in the browser you use for abook.link. Then install the script for this server.</p>
+    <p>Install a userscript manager in the browser you use for abook.link. Then install the script for this server.</p>
+    <p>Get <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
+      or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.</p>
     <div class="install-target">
       <dl>
         <dt>Search destination</dt>
@@ -30,12 +36,33 @@
   <section class="steps-panel" aria-labelledby="script-steps">
     <h2 id="script-steps">Use the script</h2>
     <ol>
-      <li>On an abook.link release, select <strong>Say thanks</strong> to reveal its search details.</li>
-      <li>Beside <strong>Unlocked</strong>, select <strong>Search in nzb-scout</strong> to start a search in a new tab.</li>
+      <li>
+        On an abook.link release, select <strong>Say thanks</strong> to reveal its search details.
+        {@render screenshot(thankImage, 'Say thanks to unlock')}
+      </li>
+      <li>
+        Beside <strong>Unlocked</strong>, select <strong>Search in nzb-scout</strong> to start a search in a new tab.
+        {@render screenshot(unlockedImage, 'Search in nzb-scout')}
+      </li>
+      <li>
+        Choose <strong>Send to SABnzbd</strong> on a search result.
+        {@render screenshot(resultsImage, 'Search results')}
+      </li>
+      <li>
+        Review the download details and select <strong>Send to SABnzbd</strong> to queue it.
+        {@render screenshot(sendImage, 'Send to SABnzbd drawer')}
+      </li>
     </ol>
     <a href="/search">Open Search</a>
   </section>
 </div>
+
+{#snippet screenshot(src: string, step: string)}
+  <a class="step-screenshot" href={src} target="_blank" rel="noopener noreferrer" aria-label={'Open screenshot of ' + step}>
+    Screenshot
+    <img {src} alt="" loading="lazy" />
+  </a>
+{/snippet}
 
 <style>
   .script-layout {
@@ -88,7 +115,28 @@
   li { padding-inline-start: .25rem; }
   li + li { margin-block-start: .75rem; }
   li::marker { color: var(--sodium-text); font-weight: 750; }
-  .steps-panel a { color: var(--action); font-weight: 650; }
+  .steps-panel a, .install-panel p a { color: var(--action); font-weight: 650; }
+  .steps-panel li { position: relative; }
+  .step-screenshot { display: block; width: fit-content; font-size: var(--t-small); }
+  .step-screenshot img {
+    position: absolute;
+    z-index: 2;
+    inset-block-start: 100%;
+    inset-inline-start: 0;
+    display: none;
+    inline-size: min(26rem, 100%);
+    max-block-size: 50vh;
+    object-fit: contain;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--petrol-raised);
+    box-shadow: var(--shadow-panel);
+    pointer-events: none;
+  }
+  .step-screenshot:focus-visible img { display: block; }
+  @media (hover: hover) {
+    .steps-panel li:hover .step-screenshot img { display: block; }
+  }
 
   @media (min-width: 56rem) {
     .script-layout { grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); }

@@ -5,6 +5,7 @@ COPY web/package.json web/package-lock.json ./
 RUN npm ci
 COPY web/ ./
 COPY assets/ /src/assets/
+COPY docs/images/ /src/docs/images/
 COPY api/openapi.yaml /src/api/openapi.yaml
 RUN npm run generate && npm run build
 
