@@ -204,7 +204,7 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
             await page.goto('/search');
             await expect(page.getByLabel('Header', { exact: true })).toBeVisible();
             await expect(page.getByLabel('Header', { exact: true })).toHaveAccessibleDescription(/NZBLNK link/);
-            await expect(page.getByRole('link', { name: /Search from abook.link/ })).toHaveAttribute('href', '/user-script');
+            await expect(page.getByRole('link', { name: /Install abook.link userscript/ })).toHaveAttribute('href', '/user-script');
             await expect(headerVersion).toBeVisible();
             expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(size.width);
             await page.screenshot({ path: testInfo.outputPath('search-form.png'), fullPage: true, animations: 'disabled' });
@@ -793,6 +793,28 @@ test('the userscript walkthrough has install links and accessible screenshot pre
   await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
   await expect(preview).toBeVisible();
+
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
+  await expect(preview).toBeHidden();
+
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const last = screenshots.last();
+  await last.hover();
+  const lastPreview = last.locator('img');
+  await expect(lastPreview).toBeVisible();
+  const bounds = await lastPreview.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.y).toBeGreaterThanOrEqual(0);
+  expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(720);
+  await page.keyboard.press('Escape');
+  await expect(lastPreview).toBeHidden();
+
+  const favicon = await page.locator('head link[rel="icon"]').getAttribute('href');
+  expect(favicon).toBeTruthy();
+  const response = await page.request.get(favicon!);
+  expect(response.ok()).toBe(true);
+  expect(response.headers()['content-type']).toContain('image/svg+xml');
 });
 
 test('the radar logo animates on hover and keyboard focus and respects reduced motion', async ({ page }) => {

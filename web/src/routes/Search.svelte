@@ -827,8 +827,8 @@
     <aside class="search-shortcuts" aria-labelledby="search-shortcuts-title">
       <h2 id="search-shortcuts-title">Search shortcuts</h2>
       <a class="shortcut-link" href="/user-script">
-        <strong>Search from abook.link</strong>
-        <span>Install the browser script.</span>
+        <strong>Install abook.link userscript</strong>
+        <span>Add a search button to abook.link releases.</span>
       </a>
       <details class="search-url-help">
         <summary>Search from a URL</summary>

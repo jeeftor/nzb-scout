@@ -6,7 +6,44 @@
   const title = 'User Script';
   const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
     || window.location.origin;
+
+  type Preview = { trigger: HTMLAnchorElement; positionedAbove: boolean; style: string };
+  let preview = $state<Preview>();
+
+  function positionPreview(trigger: HTMLAnchorElement) {
+    const { top, bottom, left } = trigger.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    if (bottom <= 0 || top >= clientHeight) {
+      preview = undefined;
+      return;
+    }
+
+    const margin = 12;
+    const width = Math.min(416, clientWidth - 2 * margin);
+    const desiredHeight = Math.floor(clientHeight / 2);
+    const spaceBelow = clientHeight - bottom - margin;
+    const spaceAbove = top - margin;
+    const positionedAbove = spaceBelow < desiredHeight && spaceAbove > spaceBelow;
+    const edge = positionedAbove ? clientHeight - top : bottom;
+    const height = Math.min(desiredHeight, positionedAbove ? spaceAbove : spaceBelow);
+    const offset = Math.min(Math.max(left, margin), clientWidth - width - margin);
+    preview = {
+      trigger,
+      positionedAbove,
+      style: `--preview-edge: ${edge}px; --preview-left: ${offset}px; --preview-width: ${width}px; --preview-height: ${height}px`,
+    };
+  }
+
+  function refreshPreview() {
+    if (preview) positionPreview(preview.trigger);
+  }
+
+  function dismissPreview(event: KeyboardEvent) {
+    if (event.key === 'Escape') preview = undefined;
+  }
 </script>
+
+<svelte:window onkeydown={dismissPreview} onscroll={refreshPreview} onresize={refreshPreview} />
 
 <svelte:head>
   <title>{title} · nzb-scout</title>
@@ -58,9 +95,29 @@
 </div>
 
 {#snippet screenshot(src: string, step: string)}
-  <a class="step-screenshot" href={src} target="_blank" rel="noopener noreferrer" aria-label={'Open screenshot of ' + step}>
+  <a
+    class="step-screenshot"
+    href={src}
+    target="_blank"
+    rel="noopener noreferrer"
+    aria-label={'Open screenshot of ' + step}
+    onpointerenter={(event) => {
+      if (event.pointerType !== 'touch') positionPreview(event.currentTarget);
+    }}
+    onpointerleave={(event) => {
+      if (preview?.trigger === event.currentTarget && !event.currentTarget.matches(':focus-visible')) preview = undefined;
+    }}
+    onfocus={(event) => {
+      if (event.currentTarget.matches(':focus-visible')) positionPreview(event.currentTarget);
+    }}
+    onblur={(event) => {
+      if (preview?.trigger === event.currentTarget && !event.currentTarget.matches(':hover')) preview = undefined;
+    }}
+  >
     Screenshot
-    <img {src} alt="" loading="lazy" />
+    {#if preview?.trigger.getAttribute('href') === src}
+      <img {src} alt="" loading="lazy" class:above={preview.positionedAbove} style={preview.style} />
+    {/if}
   </a>
 {/snippet}
 
@@ -116,26 +173,23 @@
   li + li { margin-block-start: .75rem; }
   li::marker { color: var(--sodium-text); font-weight: 750; }
   .steps-panel a, .install-panel p a { color: var(--action); font-weight: 650; }
-  .steps-panel li { position: relative; }
   .step-screenshot { display: block; width: fit-content; font-size: var(--t-small); }
   .step-screenshot img {
-    position: absolute;
-    z-index: 2;
-    inset-block-start: 100%;
-    inset-inline-start: 0;
-    display: none;
-    inline-size: min(26rem, 100%);
-    max-block-size: 50vh;
+    position: fixed;
+    z-index: 5;
+    inset-block-start: var(--preview-edge);
+    inset-inline-start: var(--preview-left);
+    inline-size: var(--preview-width);
+    max-block-size: var(--preview-height);
     object-fit: contain;
     border: 1px solid var(--line);
     border-radius: 8px;
     background: var(--petrol-raised);
     box-shadow: var(--shadow-panel);
-    pointer-events: none;
   }
-  .step-screenshot:focus-visible img { display: block; }
-  @media (hover: hover) {
-    .steps-panel li:hover .step-screenshot img { display: block; }
+  .step-screenshot img.above {
+    inset-block-start: auto;
+    inset-block-end: var(--preview-edge);
   }
 
   @media (min-width: 56rem) {

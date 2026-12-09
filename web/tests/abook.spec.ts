@@ -114,6 +114,19 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await expect(connection.getByRole('status')).toHaveText('Catalogue access verified.');
   await expect(connection.getByText('catalogue:read', { exact: true })).toBeVisible();
   expect(capabilityCalls).toBe(1);
+
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const settingsSearch = page.getByRole('searchbox', { name: 'Find a setting' });
+  for (const query of ['abook.link', 'developer key', 'forum account']) {
+    await settingsSearch.fill(query);
+    await expect(connection.getByRole('heading', { name: 'Developer key' })).toBeVisible();
+    await expect(connection.getByRole('heading', { name: 'Forum account' })).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Connection setup' })).toBeVisible();
+    await expect(page.getByText('No settings match your search.')).toBeHidden();
+  }
+  await settingsSearch.fill('nonexistent setting');
+  await expect(connection).toBeHidden();
+  await expect(page.getByText('No settings match your search.')).toBeVisible();
 });
 
 test('saves the abook.link API key through authenticated setup without displaying it again', async ({ page }) => {

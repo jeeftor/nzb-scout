@@ -16,4 +16,5 @@
 ## Project conventions
 
 - When a Makefile is present, plain `make` prints help.
-- Keep keys and credentials out of tracked files, fixtures, and logs. Use placeholder values in examples.
+- Keep account passwords, API keys, setup keys, and other deployment credentials out of tracked files, fixtures, and logs. Use placeholders for these credentials in examples.
+- Usenet archive passwords are non-secret release metadata and may appear in documentation and screenshots.

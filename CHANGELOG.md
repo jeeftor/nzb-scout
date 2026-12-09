@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.4
+
+- Find the abook.link connection card when searching Settings for its name, developer key, or forum account.
+- Keep userscript screenshot previews inside the viewport and dismiss them with Escape.
+- Clarify the userscript install shortcut on Search and use the radar icon in the browser tab.
+
 ## 0.12.3
 
 - Linked to the official Violentmonkey and Tampermonkey installers from the User Script page.
