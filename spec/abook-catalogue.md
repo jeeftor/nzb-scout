@@ -37,6 +37,10 @@ The authenticated contract follows the forum guide and is exercised with fixture
 
 Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. Publish the optional prototype after fixture checks pass so operators can test it with their own key. For live acceptance, verify a real read-only lookup, open a result in a signed-in browser, and verify the manual Thanks and userscript handoff.
 
+## Shareable search URLs
+
+The abook.link tab reads its filters from the page URL on load: `title`, `author`, `narrator`, `series`, and `board` map to the matching form fields. With `auto=1`, the tab submits the search as soon as the fields populate, so a link can run a catalogue search directly. Automatic search still requires a title or author, matching the form's own rule. Submitting the form writes the active filters back to the URL with `replaceState`, so a search stays shareable and reloadable. Unknown parameters are ignored and values are trimmed to the field limits.
+
 ## Scout routes
 
 The browser calls `GET /api/v1/abook/status` for the configured state, `GET /api/v1/abook/capabilities` for an explicit connection test, and `GET /api/v1/abook/books` for catalogue results. Scout relays only allowlisted metadata. A search requires at least one filter, and a pagination request repeats those filters. Scout uses a fixed page size of 20. It treats the cursor as opaque. Requests from a cross-origin browser are rejected.
