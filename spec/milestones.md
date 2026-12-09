@@ -104,4 +104,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M68 | **Signed-out discussion recovery** (ui.md). Detect the forum's not-found page for signed-out visitors and offer a sign-in path that returns to the discussion. | Verify the prompt appears only when signed out, the return link survives login, and member views are untouched. |
 
+| M69 | **Remove forum account board test** (abook-catalogue.md). Drop the forum credential test, board picker, and its setup endpoint; keep the manual board slug filter. | Verify catalogue search still filters by a typed slug and no forum credential path remains. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

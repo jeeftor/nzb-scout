@@ -346,29 +346,6 @@ paths:
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
-  /api/v1/setup/abook/account/test:
-    post:
-      operationId: testAbookForumAccount
-      summary: Check a forum sign-in and load visible board choices
-      security: [{SetupKey: []}]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [identification, password]
-              properties:
-                identification: {type: string, maxLength: 320}
-                password: {type: string, maxLength: 1024, writeOnly: true}
-      responses:
-        '200':
-          description: Visible parent and child boards in forum order.
-          content:
-            application/json:
-              schema: {$ref: '#/components/schemas/AbookForumAccountTest'}
-        default: {$ref: '#/components/responses/AbookError'}
   /api/v1/setup/sab/probe:
     post:
       operationId: probeSABAddress
@@ -1097,18 +1074,6 @@ components:
         application/json:
           schema: {$ref: '#/components/schemas/ErrorReply'}
   schemas:
-    AbookForumAccountTest:
-      type: object
-      required: [boards]
-      properties:
-        boards:
-          type: array
-          items:
-            type: object
-            required: [name, slug]
-            properties:
-              name: {type: string}
-              slug: {type: string}
     AbookStatus:
       type: object
       required: [configured]
