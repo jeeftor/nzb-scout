@@ -18,6 +18,7 @@
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
   type ArchiveEvent = NonNullable<ArchiveProgress['events']>[number]
+  type ArchiveWorker = NonNullable<ArchiveProgress['workerStates']>[number]
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed' | 'speed'
 
   let {
@@ -56,6 +57,10 @@
   const lifetime = new AbortController()
   const archivePolls = new Map<string, symbol>()
   let archives = $state<Record<string, ArchiveProgress>>({})
+  // Receipt time of each status snapshot so retry countdowns can tick down
+  // between polls.
+  let archiveReceivedAt = $state<Record<string, number>>({})
+  let workerNow = $state(Date.now())
   let archiveSamples = $state<Record<string, { at: number; headers: number }[]>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let archiveSpeedsByGroup = $state<Record<string, string>>({})
@@ -86,6 +91,14 @@
       }
     })
     return () => controller.abort()
+  })
+
+  // Tick once a second while any run is active so worker retry countdowns
+  // stay live between status polls.
+  $effect(() => {
+    if (!archiveRunning) return
+    const timer = setInterval(() => { workerNow = Date.now() }, 1000)
+    return () => clearInterval(timer)
   })
 
   $effect(() => {
@@ -204,6 +217,7 @@
   function applyArchiveStatus(key: string, result: ArchiveProgress) {
     const previous = archives[key]?.state
     archives[key] = result
+    archiveReceivedAt[key] = Date.now()
     if (result.state === 'running') {
       // Sample cumulative headers on each status poll for the throughput graph.
       if (previous !== 'running') archiveSamples[key] = []
@@ -397,6 +411,35 @@
       default:
         return `${time} ${event.kind} ${range}`
     }
+  }
+
+  // Short label for a fetch worker's stage in the per-worker status strip.
+  function archiveWorkerStageLabel(stage: string) {
+    switch (stage) {
+      case 'waiting': return 'waiting for a batch'
+      case 'connecting': return 'connecting'
+      case 'fetching': return 'fetching'
+      case 'retrying': return 'retrying'
+      case 'writing': return 'writing batch'
+      case 'retiring': return 'retiring'
+      default: return stage
+    }
+  }
+
+  // One compact line per fetch worker: stage, attached chunk bounds, and
+  // retry detail with a client-side countdown from the snapshot's retryInMs.
+  function archiveWorkerLine(worker: ArchiveWorker, receivedAt: number, now: number) {
+    const parts = [`worker ${worker.id}`, archiveWorkerStageLabel(worker.stage)]
+    if (worker.first && worker.last) parts.push(`${worker.first}–${worker.last}`)
+    if (worker.attempt && worker.attempt > 1) parts.push(`attempt ${worker.attempt}`)
+    if (worker.stage === 'retrying') {
+      if (worker.lastError) parts.push(worker.lastError)
+      if (worker.retryInMs != null) {
+        const elapsed = receivedAt ? Math.max(0, now - receivedAt) : 0
+        parts.push(`retry in ${formatArchiveElapsed(Math.max(0, worker.retryInMs - elapsed))}`)
+      }
+    }
+    return parts.join(' · ')
   }
 
   function formatArchiveEstimate(milliseconds: number) {
@@ -855,6 +898,13 @@
                       {/if}
                     {/if}
                   </dl>
+                  {#if archive.state === 'running' && archive.phase === 'fetching' && archive.workerStates?.length}
+                    <ul class="archive-activity archive-workers" aria-label={`Fetch workers for ${name}`}>
+                      {#each archive.workerStates as worker (worker.id)}
+                        <li class="mono">{archiveWorkerLine(worker, archiveReceivedAt[providerGroup] ?? 0, workerNow)}</li>
+                      {/each}
+                    </ul>
+                  {/if}
                   {#if archive.state === 'running' && archive.events?.length}
                     <ol class="archive-activity" aria-label={`Archive activity for ${name}`}>
                       {#each archive.events.slice(-7) as event, index (`${event.at}-${index}`)}

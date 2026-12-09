@@ -150,6 +150,23 @@ func TestGroupArchiveSpeedEndpoint(t *testing.T) {
 			if status.Speed != "1" {
 				t.Fatalf("running status speed = %q, want %q", status.Speed, "1")
 			}
+			// The fetch pool reports one workerStates entry per worker, and
+			// every in-flight range names its worker.
+			if len(status.WorkerStates) == 0 {
+				t.Fatalf("running status missing workerStates: %+v", status)
+			}
+			ids := map[string]bool{}
+			for _, worker := range status.WorkerStates {
+				if worker.ID == "" || worker.Stage == "" {
+					t.Fatalf("worker state missing id or stage: %+v", worker)
+				}
+				ids[worker.ID] = true
+			}
+			for _, active := range status.ActiveRanges {
+				if !ids[active.Worker] {
+					t.Fatalf("active range %s-%s names unknown worker %q", active.First, active.Last, active.Worker)
+				}
+			}
 			break
 		}
 		if status.State != "running" || time.Now().After(deadline) {

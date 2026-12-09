@@ -1220,9 +1220,15 @@ test('Headers exposes archive actions and progress without expanding the tools',
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
         : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000,
             activeRanges: [
-              { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200 },
-              { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300 },
+              { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200, worker: '1' },
+              { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300, worker: '2' },
             ], workers: 4, phase: 'fetching',
+            workerStates: [
+              { id: '1', stage: 'retrying', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200, retryInMs: 8000 },
+              { id: '2', stage: 'fetching', first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300 },
+              { id: '3', stage: 'waiting', elapsedMs: 150 },
+              { id: '4', stage: 'connecting', elapsedMs: 40 },
+            ],
             events: [
               { at: '2026-12-09T12:00:00Z', kind: 'started', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n) },
               { at: '2026-12-09T12:00:04Z', kind: 'retry', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 2, error: 'TLS timeout', backoffMs: 4000 },
@@ -1234,7 +1240,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
     }
     if (request.method() === 'DELETE') {
       cancelled = true;
-      const { activeRanges: _activeRanges, workers: _workers, ...rest } = status;
+      const { activeRanges: _activeRanges, workers: _workers, workerStates: _workerStates, ...rest } = status;
       status = { ...rest, state: 'cancelled', elapsedMs: 62000, failedRanges };
     }
     if (request.method() === 'GET') {
@@ -1304,6 +1310,19 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(activity.locator('li')).toHaveCount(5);
   await expect(activity).toContainText('retry 3 · TLS timeout');
   await expect(activity).toContainText('10,000 headers in 41.8 s');
+  // The per-worker strip names each session's stage, its chunk, and the
+  // retry countdown for the worker inside backoff.
+  const workerStrip = page.getByRole('list', { name: `Fetch workers for ${group}` });
+  await expect(workerStrip).toBeVisible();
+  await expect(workerStrip.locator('li')).toHaveCount(4);
+  await expect(workerStrip).toContainText('worker 1 · retrying');
+  await expect(workerStrip).toContainText(`${firstArticle + 15000n}–${firstArticle + 15999n}`);
+  await expect(workerStrip).toContainText('attempt 3');
+  await expect(workerStrip).toContainText('TLS timeout');
+  await expect(workerStrip).toContainText('retry in');
+  await expect(workerStrip).toContainText('worker 2 · fetching');
+  await expect(workerStrip).toContainText('worker 3 · waiting for a batch');
+  await expect(workerStrip).toContainText('worker 4 · connecting');
   await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('4');
   expect(starts).toEqual([{ positions: 1000000, workers: 4 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
@@ -1325,6 +1344,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(estimate).toHaveCount(0);
   await expect(chips.getByText('Running', { exact: true })).toHaveCount(0);
   await expect(fetchingCells).toHaveCount(0);
+  await expect(workerStrip).toHaveCount(0);
   await expect(chips.getByText('20,000 saved', { exact: true })).toBeVisible();
   await expect(chips.getByText('70% of retention', { exact: true })).toBeVisible();
   await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();

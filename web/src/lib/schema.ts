@@ -1060,6 +1060,8 @@ export interface components {
             skippedFailedPositions?: number;
             /** @description Article ranges of the chunks currently being fetched, sorted by first position. Present only while a fetch is in flight. */
             activeRanges?: components["schemas"]["ArchiveFetchRange"][];
+            /** @description One entry per fetch worker while the fetch pool is active, sorted by worker id and capped at eight. Emptied once no fetch pool is running. */
+            workerStates?: components["schemas"]["ArchiveWorkerState"][];
             /** @description Effective concurrent NNTP sessions while the run is active. */
             workers?: number;
             /** @description Requested fetch speed — "auto" or a fixed worker count. Present once a run reports progress. */
@@ -1084,6 +1086,35 @@ export interface components {
              * @description How long the chunk has been in flight.
              */
             elapsedMs?: number;
+            /** @description Fetch worker handling this chunk; matches an ArchiveWorkerState id. */
+            worker?: string;
+        };
+        ArchiveWorkerState: {
+            /** @description Stable fetch-worker identifier for the run. */
+            id: string;
+            /**
+             * @description What the worker is doing right now.
+             * @enum {string}
+             */
+            stage: "waiting" | "connecting" | "fetching" | "retrying" | "writing" | "retiring";
+            /** @description First article position of the attached chunk. */
+            first?: string;
+            /** @description Last article position of the attached chunk. */
+            last?: string;
+            /** @description Upcoming fetch attempt of the attached chunk while it retries. */
+            attempt?: number;
+            /** @description Last transient NNTP error of the attached chunk while it retries. */
+            lastError?: string;
+            /**
+             * Format: int64
+             * @description How long the worker has been in its current stage.
+             */
+            elapsedMs?: number;
+            /**
+             * Format: int64
+             * @description Milliseconds until the next attempt while the stage is retrying.
+             */
+            retryInMs?: number;
         };
         ArchiveRunEvent: {
             /**
