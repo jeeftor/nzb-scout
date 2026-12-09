@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.17.0
+
+- While a header archive run is active, the Headers coverage grid highlights the article range currently being fetched, updating as each batch completes.
+
 ## 0.16.0
 
 - Headers tab rebuilt as per-group status cards: saved positions, coverage, and failed ranges visible at a glance; all archive actions on one row; a throughput graph during runs; failed ranges marked on the coverage bar and in a dense saved/failed/missing grid across the provider's whole range; storage summary condensed to a strip.
