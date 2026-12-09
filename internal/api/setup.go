@@ -20,6 +20,7 @@ const (
 )
 
 func mountSetup(routes *http.ServeMux, h searchHandlers) {
+	routes.HandleFunc("POST /api/v1/setup/abook/account/test", h.authorizeSetup(h.testAbookAccount))
 	routes.HandleFunc("GET /api/v1/setup", h.authorizeSetup(func(w http.ResponseWriter, _ *http.Request) {
 		h.configResponse(w, h.options.ConfigEditor.SetupView)
 	}))

@@ -21,7 +21,7 @@ The integration uses HTTPS at `https://abook.link/api/abook/v1`. The guide docum
 | Check a connection | `GET /capabilities` | Confirm the key is accepted and has `catalogue:read`. |
 | Search releases | `GET /books` | Pass the supported title, author, narrator, series, and board filters. Each filter accepts up to 120 characters. Use 20 results per page. Pass the returned `nextBefore` as `before` on the next request. A null cursor ends pagination. |
 
-Keep the cursor tied to the submitted filters. A new search resets the cursor. Display upstream results in their supplied newest-first order. The catalogue excludes restricted releases and omits post bodies, Usenet search strings, and archive passwords. This proposal covers catalogue reads. Publishing, forum session login, thanking, requests, and invites are outside its scope.
+Keep the cursor tied to the submitted filters. A new search resets the cursor. Display upstream results in their supplied newest-first order. The catalogue excludes restricted releases and omits post bodies, Usenet search strings, and archive passwords. Catalogue reads use the developer key. The optional forum account test reads board names and slugs through the forum session API.
 
 ## Credentials and connection behavior
 
@@ -40,3 +40,11 @@ Use local HTTP fixtures for credential redaction, a key without scope, expiry or
 ## Scout routes
 
 The browser calls `GET /api/v1/abook/status` for the configured state, `GET /api/v1/abook/capabilities` for an explicit connection test, and `GET /api/v1/abook/books` for catalogue results. Scout relays only allowlisted metadata. A search requires at least one filter, and a pagination request repeats those filters. Scout uses a fixed page size of 20. It treats the cursor as opaque. Requests from a cross-origin browser are rejected.
+
+## Forum account and board picker
+
+In **Settings → Connections**, show separate **Developer key** and **Forum account** sections. The developer key test shows the scopes reported by abook.link. The forum account form lives in authenticated Connection setup and accepts an abook.link username or email and password for a single test. Scout exchanges them through `POST /api/token`, calls `GET /api/abook/boards` using that token, then discards the credentials and token. It never returns or stores them. Use the same fixed HTTPS origin, timeout, redirect policy, and safe error responses as the catalogue.
+
+`POST /api/v1/setup/abook/account/test` requires the Scout setup key and same-origin request checks. It returns only the names and slugs of visible boards and child boards in forum order. Scout keeps those choices in the current browser tab so the catalogue can fill its board picker. The user can clear the choices or enter a board slug manually. The picker supplies a filter to the developer-key catalogue API. The forum still controls discussion access through the browser's own sign-in session.
+
+Verify both upstream requests using a fixture shaped like the forum's board index. Confirm the deployed test with a real account during live acceptance.

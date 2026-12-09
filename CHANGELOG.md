@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.2
+
+- See the scopes on your abook.link developer key. Test your forum account to load visible boards into the catalogue filter.
+- Expanded integration screenshots using a public-domain Alice in Wonderland fixture, from setup through search history.
+
 ## 0.12.1
 
 - Save the abook.link developer key through Connection setup. The catalogue tab links to setup when it needs a key and reminds you to sign in to the forum before opening results.
