@@ -70,6 +70,10 @@ type Progress struct {
 	// transitions during the fetch phase, oldest first. It clears when a new
 	// run starts and stays small enough for the status payload.
 	Events []ArchiveEvent `json:"events,omitempty"`
+	// WorkerStates reports each fetch worker's current stage while the pool
+	// is active, one entry per worker capped at MaxFetchWorkers. It empties
+	// once no fetch pool is running.
+	WorkerStates []WorkerState `json:"workerStates,omitempty"`
 	// Phase names the run's lifecycle stage while a run is active:
 	// connecting, reconciling, checkingSaved, fetching, or finishing.
 	Phase        string `json:"phase,omitempty"`
@@ -128,6 +132,39 @@ type ActiveRange struct {
 	LastError string `json:"lastError,omitempty"`
 	// ElapsedMs is how long the chunk has been in flight.
 	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// Worker identifies the fetch worker handling this chunk, matching a
+	// WorkerStates entry id.
+	Worker string `json:"worker,omitempty"`
+}
+
+// Worker stage kinds reported in Progress.WorkerStates.
+const (
+	workerWaiting    = "waiting"
+	workerConnecting = "connecting"
+	workerFetching   = "fetching"
+	workerRetrying   = "retrying"
+	workerWriting    = "writing"
+	workerRetiring   = "retiring"
+)
+
+// WorkerState is one fetch worker's current stage while a run is in the
+// fetch phase. A worker holding a chunk carries that chunk's bounds and the
+// same attempt and last-error detail as its ActiveRange entry. Positions are
+// strings for the same reason as ActiveRange.
+type WorkerState struct {
+	// ID is the worker's stable identifier for the run.
+	ID    string `json:"id"`
+	Stage string `json:"stage"`
+	First string `json:"first,omitempty"`
+	Last  string `json:"last,omitempty"`
+	// Attempt is the chunk's upcoming fetch attempt while it retries.
+	Attempt int `json:"attempt,omitempty"`
+	// LastError is the chunk's last transient error while it retries.
+	LastError string `json:"lastError,omitempty"`
+	// ElapsedMs is how long the worker has been in its current stage.
+	ElapsedMs int64 `json:"elapsedMs,omitempty"`
+	// RetryInMs counts down to the next attempt while the stage is retrying.
+	RetryInMs int64 `json:"retryInMs,omitempty"`
 }
 
 // activeChunk tracks one in-flight batch's observability state while the
@@ -136,6 +173,17 @@ type activeChunk struct {
 	started   time.Time
 	attempt   int
 	lastError string
+	worker    int
+}
+
+// workerLiveState tracks one pool worker's reported stage. Guarded by the
+// pool's mu; entries live exactly as long as their worker.
+type workerLiveState struct {
+	stage    string
+	since    time.Time
+	batch    bounds
+	attached bool
+	retryAt  time.Time
 }
 
 const (
@@ -456,9 +504,13 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		// finish their current batch, then exit without pulling new work.
 		retiring = map[int]bool{}
 		active   = map[bounds]*activeChunk{}
-		streak   int
-		seq      int
-		wg       sync.WaitGroup
+		// workerStates tracks each worker's reported stage for status,
+		// keyed like workers. Entries are created in spawn and removed when
+		// the worker exits, so the list never outlives the pool.
+		workerStates = map[int]*workerLiveState{}
+		streak       int
+		seq          int
+		wg           sync.WaitGroup
 	)
 
 	// liveWorkers counts workers still allowed to pull new batches.
@@ -495,10 +547,41 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				Attempt:   chunk.attempt,
 				LastError: chunk.lastError,
 				ElapsedMs: time.Since(chunk.started).Milliseconds(),
+				Worker:    strconv.Itoa(chunk.worker),
 			})
+		}
+		// WorkerStates is rebuilt in worker-id order so the status payload
+		// is stable between polls.
+		ids := make([]int, 0, len(workerStates))
+		for id := range workerStates {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		now := time.Now()
+		states := make([]WorkerState, 0, len(ids))
+		for _, id := range ids {
+			live := workerStates[id]
+			entry := WorkerState{
+				ID:        strconv.Itoa(id),
+				Stage:     live.stage,
+				ElapsedMs: now.Sub(live.since).Milliseconds(),
+			}
+			if live.attached {
+				entry.First = strconv.FormatInt(live.batch.First, 10)
+				entry.Last = strconv.FormatInt(live.batch.Last, 10)
+				if chunk := active[live.batch]; chunk != nil {
+					entry.Attempt = chunk.attempt
+					entry.LastError = chunk.lastError
+				}
+				if live.retryAt.After(now) {
+					entry.RetryInMs = live.retryAt.Sub(now).Milliseconds()
+				}
+			}
+			states = append(states, entry)
 		}
 		snapshot := *progress
 		snapshot.ActiveRanges = ranges
+		snapshot.WorkerStates = states
 		snapshot.Events = slices.Clone(progress.Events)
 		snapshot.Workers = len(workers)
 		snapshot.Speed = speedLabel(modeWorkers, auto)
@@ -515,6 +598,25 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		progress.recordEvent(event)
 		mu.Unlock()
 		emit()
+	}
+
+	// setWorkerStage records a worker's stage for status. The waiting stage
+	// also drops any finished chunk attachment. Workers marked retiring keep
+	// their draining stage so a live speed decrease stays visible.
+	setWorkerStage := func(id int, stage string) {
+		mu.Lock()
+		defer mu.Unlock()
+		live := workerStates[id]
+		if live == nil || retiring[id] {
+			return
+		}
+		live.stage = stage
+		live.since = time.Now()
+		if stage == workerWaiting {
+			live.attached = false
+			live.batch = bounds{}
+			live.retryAt = time.Time{}
+		}
 	}
 
 	// spawn and runWorker reference each other, so both are declared before
@@ -600,6 +702,10 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				stop = workers[victim]
 				delete(workers, victim)
 				delete(retiring, victim)
+				if live := workerStates[victim]; live != nil {
+					live.stage = workerRetiring
+					live.since = time.Now()
+				}
 				stop()
 			}
 		}
@@ -652,6 +758,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			mu.Lock()
 			delete(workers, id)
 			delete(retiring, id)
+			delete(workerStates, id)
 			mu.Unlock()
 		}()
 		session := first
@@ -661,11 +768,13 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			}
 		}()
 		for wctx.Err() == nil {
+			setWorkerStage(id, workerWaiting)
 			batch, ok := pull(id)
 			if !ok {
 				return
 			}
 			if session == nil {
+				setWorkerStage(id, workerConnecting)
 				next, ok := acquireSession(id, wctx)
 				if !ok {
 					release(batch, runCtx.Err() == nil && wctx.Err() != nil)
@@ -687,10 +796,32 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			header := chunkHeader{Version: 1, Provider: providerName, Group: group, bounds: batch}
 			started := time.Now()
 			mu.Lock()
-			active[batch] = &activeChunk{started: started, attempt: 1}
+			active[batch] = &activeChunk{started: started, attempt: 1, worker: id}
+			if live := workerStates[id]; live != nil {
+				// Attach the chunk even for a retiring worker so the status
+				// strip keeps naming what it is draining.
+				live.batch = batch
+				live.attached = true
+				live.retryAt = time.Time{}
+				if !retiring[id] {
+					live.stage = workerFetching
+					live.since = started
+				}
+			}
 			mu.Unlock()
 			record(ArchiveEvent{Kind: eventStarted, First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10)})
 			transientSeen := false
+			// stage keeps the worker's reported stage in step with the chunk
+			// lifecycle inside fetchChunk and publishChunk.
+			stage := func(kind string) {
+				mu.Lock()
+				if live := workerStates[id]; live != nil && !retiring[id] {
+					live.stage = kind
+					live.since = time.Now()
+					live.retryAt = time.Time{}
+				}
+				mu.Unlock()
+			}
 			count, size, attempts, err := fetchChunk(wctx, dataset, header, provider, &session,
 				func(first, last int64, visit func(nntp.Overview) error) error {
 					return session.Overview(first, last, visit)
@@ -700,6 +831,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					if chunk := active[batch]; chunk != nil {
 						chunk.attempt = attempt
 						chunk.lastError = retryErr.Error()
+					}
+					if live := workerStates[id]; live != nil {
+						// The retry countdown keeps ticking for retiring
+						// workers even though their stage stays retiring.
+						live.retryAt = time.Now().Add(backoff)
+						if !retiring[id] {
+							live.stage = workerRetrying
+							live.since = time.Now()
+						}
 					}
 					mu.Unlock()
 					record(ArchiveEvent{
@@ -716,7 +856,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					}
 					transientSeen = true
 					noteTransient(id)
-				})
+				}, stage)
 			if err != nil {
 				switch {
 				case runCtx.Err() != nil:
@@ -795,6 +935,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		id := seq
 		wctx, stop := context.WithCancel(runCtx)
 		workers[id] = stop
+		workerStates[id] = &workerLiveState{stage: workerWaiting, since: time.Now()}
 		var first *nntp.Session
 		if initialSession != nil {
 			first, initialSession = initialSession, nil
@@ -828,6 +969,10 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			}
 			if !retiring[id] {
 				retiring[id] = true
+				if live := workerStates[id]; live != nil {
+					live.stage = workerRetiring
+					live.since = time.Now()
+				}
 			}
 		}
 		mu.Unlock()
@@ -1095,9 +1240,12 @@ var (
 // session until the retry budget is spent. Non-transient errors return wrapped
 // with the batch bounds. onRetry, when set, runs before each backoff sleep with
 // the upcoming attempt number (the first try is attempt 1), the transient
-// error, and the wait before that attempt. It returns the saved header count,
-// stored bytes, the number of fetch attempts made, and the terminal error.
-func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onRetry func(attempt int, err error, backoff time.Duration)) (int64, int64, int, error) {
+// error, and the wait before that attempt. stage, when set, reports the
+// worker's activity inside each attempt — connecting while a fresh session
+// opens, fetching while headers download, and writing while the batch file
+// is published. It returns the saved header count, stored bytes, the number
+// of fetch attempts made, and the terminal error.
+func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provider *nntp.Provider, session **nntp.Session, read func(int64, int64, func(nntp.Overview) error) error, onRetry func(attempt int, err error, backoff time.Duration), stage func(string)) (int64, int64, int, error) {
 	deadline := time.Now().Add(chunkRetryBudget)
 	backoff := chunkRetryMinBackoff
 	sessionLive := true
@@ -1107,8 +1255,11 @@ func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provi
 		var count, size int64
 		var err error
 		if sessionLive {
-			count, size, err = publishChunk(ctx, dataset, header, read)
+			count, size, err = publishChunkStage(ctx, dataset, header, read, stage)
 		} else {
+			if stage != nil {
+				stage(workerConnecting)
+			}
 			(*session).Close()
 			next, openErr := provider.Open(ctx)
 			if openErr == nil {
@@ -1148,6 +1299,15 @@ func fetchChunk(ctx context.Context, dataset *os.Root, header chunkHeader, provi
 }
 
 func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, read func(int64, int64, func(nntp.Overview) error) error) (int64, int64, error) {
+	return publishChunkStage(ctx, dataset, header, read, nil)
+}
+
+// publishChunkStage is publishChunk with a stage reporter: writing while the
+// batch file is created and finalized, fetching while headers stream in.
+func publishChunkStage(ctx context.Context, dataset *os.Root, header chunkHeader, read func(int64, int64, func(nntp.Overview) error) error, stage func(string)) (int64, int64, error) {
+	if stage != nil {
+		stage(workerWriting)
+	}
 	temporary := ".pending-" + rand.Text()
 	file, err := dataset.OpenFile(temporary, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
@@ -1161,6 +1321,9 @@ func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, rea
 	if err := encoder.Encode(header); err != nil {
 		return 0, 0, err
 	}
+	if stage != nil {
+		stage(workerFetching)
+	}
 	var count int64
 	if err := read(header.First, header.Last, func(article nntp.Overview) error {
 		if err := encoder.Encode(article); err != nil {
@@ -1170,6 +1333,9 @@ func publishChunk(ctx context.Context, dataset *os.Root, header chunkHeader, rea
 		return nil
 	}); err != nil {
 		return 0, 0, err
+	}
+	if stage != nil {
+		stage(workerWriting)
 	}
 	if err := ctx.Err(); err != nil {
 		return 0, 0, err

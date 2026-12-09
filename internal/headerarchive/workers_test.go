@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -486,5 +487,157 @@ func TestArchiveRunCancelStopsAllWorkers(t *testing.T) {
 	final := recorder.updates[len(recorder.updates)-1]
 	if len(final.ActiveRanges) != 0 || final.Workers != 0 {
 		t.Fatalf("cancelled run kept fetch state: %+v", final)
+	}
+}
+
+func TestArchiveRunReportsWorkerStates(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, _ := startPoolProvider(t, 4, group, 1, 50000, 40*time.Millisecond, 0, 0)
+	recorder := &progressRecorder{}
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 2}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	validStages := map[string]bool{
+		workerWaiting: true, workerConnecting: true, workerFetching: true,
+		workerRetrying: true, workerWriting: true, workerRetiring: true,
+	}
+	sawFetching := false
+	maxStates := 0
+	for _, progress := range recorder.updates {
+		if len(progress.WorkerStates) > maxStates {
+			maxStates = len(progress.WorkerStates)
+		}
+		if len(progress.WorkerStates) > MaxFetchWorkers {
+			t.Fatalf("workerStates exceeded the worker ceiling: %d", len(progress.WorkerStates))
+		}
+		ids := map[string]bool{}
+		previous := ""
+		for _, state := range progress.WorkerStates {
+			if !validStages[state.Stage] {
+				t.Fatalf("worker %s reported unknown stage %q", state.ID, state.Stage)
+			}
+			if state.ID <= previous {
+				t.Fatalf("workerStates not sorted by id: %q after %q", state.ID, previous)
+			}
+			previous = state.ID
+			if ids[state.ID] {
+				t.Fatalf("duplicate worker id %q", state.ID)
+			}
+			ids[state.ID] = true
+			if state.Stage == workerFetching || state.Stage == workerWriting || state.Stage == workerRetrying {
+				sawFetching = true
+			}
+			if state.First != "" || state.Last != "" {
+				if _, err := strconv.ParseInt(state.First, 10, 64); err != nil {
+					t.Fatalf("worker %s first position %q: %v", state.ID, state.First, err)
+				}
+				if _, err := strconv.ParseInt(state.Last, 10, 64); err != nil {
+					t.Fatalf("worker %s last position %q: %v", state.ID, state.Last, err)
+				}
+			}
+		}
+		// Every in-flight chunk names a worker that workerStates reports.
+		for _, active := range progress.ActiveRanges {
+			if active.Worker == "" || !ids[active.Worker] {
+				t.Fatalf("active range %s-%s names unknown worker %q (states %v)",
+					active.First, active.Last, active.Worker, progress.WorkerStates)
+			}
+		}
+	}
+	if maxStates != 2 {
+		t.Fatalf("expected both workers reported, peak states = %d", maxStates)
+	}
+	if !sawFetching {
+		t.Fatal("no worker ever reported fetching, writing, or retrying")
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if len(final.WorkerStates) != 0 {
+		t.Fatalf("final progress kept worker states: %+v", final.WorkerStates)
+	}
+}
+
+func TestArchiveRunWorkerRetryingReportsCountdown(t *testing.T) {
+	// Keep backoff long enough for the retrying snapshot to carry a positive
+	// countdown, unlike shrinkChunkRetry's millisecond waits.
+	budget, min, max := chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff
+	chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = 10*time.Second, 40*time.Millisecond, 200*time.Millisecond
+	t.Cleanup(func() {
+		chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = budget, min, max
+	})
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Two chunks on one worker; the first OVER fails once so its batch
+	// retries in place.
+	provider, _ := startPoolProvider(t, 2, group, 1, 20000, time.Millisecond, 0, 1)
+	recorder := &progressRecorder{}
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 20000, Workers: 1}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sawRetrying bool
+	for _, progress := range recorder.updates {
+		for _, state := range progress.WorkerStates {
+			if state.Stage != workerRetrying {
+				continue
+			}
+			sawRetrying = true
+			if state.RetryInMs <= 0 {
+				t.Fatalf("retrying worker missing countdown: %+v", state)
+			}
+			if state.Attempt < 2 {
+				t.Fatalf("retrying worker attempt = %d, want the upcoming retry", state.Attempt)
+			}
+			if state.LastError == "" {
+				t.Fatalf("retrying worker missing last error: %+v", state)
+			}
+			if state.First == "" || state.Last == "" {
+				t.Fatalf("retrying worker missing chunk bounds: %+v", state)
+			}
+		}
+	}
+	if !sawRetrying {
+		t.Fatal("no worker ever reported the retrying stage")
+	}
+}
+
+func TestArchiveRunReportsRetiringWorkers(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, _ := startPoolProvider(t, 8, group, 1, 50000, 80*time.Millisecond, 0, 0)
+	speed := newFetchSpeed(4)
+	recorder := &progressRecorder{}
+	var shrank atomic.Bool
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 4, speed: speed}, provider, func(progress Progress) {
+			recorder.update(progress)
+			if !shrank.Load() && progress.Workers >= 3 && len(progress.ActiveRanges) >= 2 {
+				shrank.Store(true)
+				speed.Set(1, false)
+			}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	sawRetiring := false
+	for _, progress := range recorder.updates {
+		for _, state := range progress.WorkerStates {
+			if state.Stage == workerRetiring {
+				sawRetiring = true
+			}
+		}
+	}
+	if !sawRetiring {
+		t.Fatal("live speed decrease never reported a retiring worker")
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if len(final.WorkerStates) != 0 {
+		t.Fatalf("final progress kept worker states: %+v", final.WorkerStates)
 	}
 }

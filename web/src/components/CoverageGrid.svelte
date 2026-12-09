@@ -157,6 +157,7 @@
       const range = activeRanges?.find((entry) => BigInt(entry.last) >= cell.first && BigInt(entry.first) <= cell.last)
       const attempt = range?.attempt ?? 1
       parts.push('Archive run fetching now')
+      if (range?.worker) parts.push(`worker ${range.worker}`)
       if (attempt > 1) parts.push(`attempt ${attempt}`)
       if (range?.lastError) parts.push(`last error: ${range.lastError}`)
     }
