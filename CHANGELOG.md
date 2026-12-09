@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.19.0
+
+- Fetch speed can be changed during a running header archive: the Headers selector stays enabled mid-run and applies immediately — growing adds workers for unclaimed batches, shrinking lets in-flight batches finish before retiring. Auto mode adapts from the live worker count when resumed.
+- The archive throughput chart now draws one bar per status poll, so stalls appear as gaps and bursts as teeth instead of a smoothed line.
+
 ## 0.18.0
 
 - Header archive runs can fetch batches through concurrent NNTP sessions. The run controls offer a Fetch speed choice — Auto (default) ramps workers while batches succeed and backs off on transient failures, or a fixed count — and the coverage grid highlights every in-flight range.
