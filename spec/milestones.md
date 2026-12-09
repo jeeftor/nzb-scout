@@ -112,5 +112,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M72 | **Headers workspace redesign** (ui.md). Rework the Headers tab into per-group status cards with inline actions, promoted failed-range warnings, and a compact storage summary. | Verify each group's actions, progress with a throughput graph, coverage bar with failed-range marks, a dense saved/failed/missing coverage grid with per-cell detail, monthly counts, and Archive tools remain reachable without regressing the Settings variant of the shared group list. |
 | M73 | **abook.link shareable search URLs** (abook-catalogue.md). Read catalogue filters from URL params on load and support auto-search. | Verify /abook?title=...&auto=1 runs a search, manual edits update the URL, and invalid or missing params degrade to the empty form. |
+| M74 | **Active-range highlight on coverage grid** (ui.md, header-archive-pilot.md). Report the in-flight article range in run status and highlight it on the Headers coverage grid. | Verify the grid marks the chunk being fetched during a run, updates as chunks complete, and clears when the run ends; status JSON exposes the range. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
