@@ -174,6 +174,99 @@ test('saves the abook.link API key through authenticated setup without displayin
   expect(patches).toEqual([{ abook: { api_key: developerKey } }]);
 });
 
+test('runs a shared search from URL params with auto=1 and syncs the URL on edits', async ({ page }) => {
+  await mockShell(page, true);
+  const queries: URLSearchParams[] = [];
+  await page.route('**/api/v1/abook/books?*', (route) => {
+    queries.push(new URL(route.request().url()).searchParams);
+    return route.fulfill({ json: {
+      items: [{
+        id: '42', subject: 'Example Author - Glass Meridian', url: 'https://abook.link/d/42-glass-meridian',
+        book: { title: 'Glass Meridian', author: 'Example Author' },
+      }],
+      nextBefore: null,
+    } });
+  });
+
+  await page.goto('/abook?title=Glass%20Meridian&author=Example%20Author&narrator=Test%20Reader&series=Star%20Saga&board=kids-children-12&bogus=ignored&auto=1');
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Glass Meridian');
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Example Author');
+  await page.getByText('More filters', { exact: true }).click();
+  await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('Test Reader');
+  await expect(page.getByLabel('Series', { exact: true })).toHaveValue('Star Saga');
+  await expect(page.getByLabel('Board slug', { exact: true })).toHaveValue('kids-children-12');
+  await expect(page.getByRole('heading', { name: 'Glass Meridian' })).toBeVisible();
+  expect(queries).toHaveLength(1);
+  expect(Object.fromEntries(queries[0])).toEqual({
+    title: 'Glass Meridian',
+    author: 'Example Author',
+    narrator: 'Test Reader',
+    series: 'Star Saga',
+    board: 'kids-children-12',
+  });
+  const synced = new URL(page.url());
+  expect(synced.pathname).toBe('/abook');
+  expect(synced.searchParams.get('title')).toBe('Glass Meridian');
+  expect(synced.searchParams.get('board')).toBe('kids-children-12');
+  expect(synced.searchParams.get('bogus')).toBeNull();
+
+  await page.getByLabel('Title', { exact: true }).fill('Another Book');
+  await expect.poll(() => new URL(page.url()).searchParams.get('title')).toBe('Another Book');
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect.poll(() => queries.length).toBe(2);
+  expect(queries[1].get('title')).toBe('Another Book');
+  expect(new URL(page.url()).searchParams.get('title')).toBe('Another Book');
+});
+
+test('fills the form from URL params without auto-searching and ignores invalid params', async ({ page }) => {
+  await mockShell(page, true);
+  let bookCalls = 0;
+  await page.route('**/api/v1/abook/books?*', (route) => {
+    bookCalls++;
+    return route.fulfill({ json: { items: [], nextBefore: null } });
+  });
+
+  await page.goto('/abook?author=Example%20Author&narrator=Only%20Narrator&unknown=1');
+  await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Example Author');
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('');
+  await page.getByText('More filters', { exact: true }).click();
+  await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('Only Narrator');
+  expect(bookCalls).toBe(0);
+  await page.getByRole('button', { name: 'Search catalogue' }).click();
+  await expect(page.getByText('No releases found.')).toBeVisible();
+  expect(bookCalls).toBe(1);
+  const url = new URL(page.url());
+  expect(url.searchParams.get('author')).toBe('Example Author');
+  expect(url.searchParams.get('narrator')).toBe('Only Narrator');
+  expect(url.searchParams.get('unknown')).toBeNull();
+});
+
+test('does not auto-search without a title or author', async ({ page }) => {
+  await mockShell(page, true);
+  let bookCalls = 0;
+  await page.route('**/api/v1/abook/books?*', (route) => {
+    bookCalls++;
+    return route.fulfill({ json: { items: [], nextBefore: null } });
+  });
+
+  await page.goto('/abook?narrator=Test%20Reader&series=Star%20Saga&auto=1');
+  await page.getByText('More filters', { exact: true }).click();
+  await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('Test Reader');
+  await expect(page.getByLabel('Series', { exact: true })).toHaveValue('Star Saga');
+  await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
+  await page.waitForTimeout(300);
+  expect(bookCalls).toBe(0);
+});
+
+test('truncates URL filter values to the field limit', async ({ page }) => {
+  await mockShell(page, true);
+  await page.route('**/api/v1/abook/books?*', (route) => route.fulfill({ json: { items: [], nextBefore: null } }));
+  const long = 'x'.repeat(200);
+  await page.goto(`/abook?title=${long}&auto=1`);
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('x'.repeat(120));
+  await expect(page.getByText('No releases found.')).toBeVisible();
+});
+
 test('filters the catalogue by a manually entered board slug', async ({ page }) => {
   await mockShell(page, true);
   const filtersSeen: (string | null)[] = [];

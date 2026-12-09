@@ -7,6 +7,7 @@
   type Status = components['schemas']['AbookStatus']
 
   let draft = $state({ title: '', author: '', narrator: '', series: '', board: '' })
+  const filterNames = ['title', 'author', 'narrator', 'series', 'board'] as const
   let configured = $state<boolean>()
   let connectionError = $state('')
   let submitted = $state<string>()
@@ -18,22 +19,45 @@
   const lifetime = new AbortController()
 
   onMount(() => {
+    const params = new URLSearchParams(location.search)
+    for (const name of filterNames) {
+      const value = params.get(name)?.trim()
+      if (value) draft[name] = value.slice(0, 120)
+    }
+    const autoSearch = params.get('auto') === '1'
     void request<Status>('/api/v1/abook/status', { signal: lifetime.signal })
-      .then((status) => { configured = status.configured })
+      .then((status) => {
+        configured = status.configured
+        if (autoSearch && status.configured) search()
+      })
       .catch(() => {
         if (!lifetime.signal.aborted) connectionError = 'Could not load the abook.link connection status.'
       })
     return () => lifetime.abort()
   })
 
-  function search(event: SubmitEvent) {
-    event.preventDefault()
-    if (loading || (!draft.title.trim() && !draft.author.trim())) return
-
+  function activeFilters() {
     const filters = new URLSearchParams()
     for (const [name, value] of Object.entries(draft)) {
       if (value.trim()) filters.set(name, value.trim())
     }
+    return filters
+  }
+
+  function syncURL() {
+    queueMicrotask(() => {
+      const filters = activeFilters()
+      const address = filters.size ? `/abook?${filters}` : '/abook'
+      if (location.pathname + location.search !== address) history.replaceState(null, '', address)
+    })
+  }
+
+  function search(event?: SubmitEvent) {
+    event?.preventDefault()
+    if (loading || (!draft.title.trim() && !draft.author.trim())) return
+
+    const filters = activeFilters()
+    history.replaceState(null, '', `/abook?${filters}`)
     submitted = filters.toString()
     items = []
     nextBefore = null
@@ -88,15 +112,15 @@
     </p>
     <form class="catalogue-panel" aria-label="Search abook.link" onsubmit={search}>
       <div class="filters">
-        <label>Title<input bind:value={draft.title} maxlength="120" type="search" /></label>
-        <label>Author<input bind:value={draft.author} maxlength="120" type="search" /></label>
+        <label>Title<input bind:value={draft.title} oninput={syncURL} maxlength="120" type="search" /></label>
+        <label>Author<input bind:value={draft.author} oninput={syncURL} maxlength="120" type="search" /></label>
       </div>
       <details>
         <summary>More filters</summary>
         <div class="filters optional">
-          <label>Narrator<input bind:value={draft.narrator} maxlength="120" aria-describedby="abook-narrator-note" /></label>
-          <label>Series<input bind:value={draft.series} maxlength="120" /></label>
-          <label>Board slug<input bind:value={draft.board} maxlength="120" aria-describedby="abook-board-note" /></label>
+          <label>Narrator<input bind:value={draft.narrator} oninput={syncURL} maxlength="120" aria-describedby="abook-narrator-note" /></label>
+          <label>Series<input bind:value={draft.series} oninput={syncURL} maxlength="120" /></label>
+          <label>Board slug<input bind:value={draft.board} oninput={syncURL} maxlength="120" aria-describedby="abook-board-note" /></label>
           <p class="muted" id="abook-board-note">Use the slug from the board's forum URL, such as kids-children-12.</p>
         </div>
         <p class="muted" id="abook-narrator-note">Narrator matches releases that include narrator metadata.</p>
