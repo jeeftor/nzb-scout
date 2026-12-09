@@ -58,6 +58,7 @@ func Frontend(baseURL string) (http.Handler, error) {
 			originJSON, _ := json.Marshal(origin)
 			script := bytes.Replace(scriptWithLogo, []byte(`"__NZB_SCOUT_ORIGIN__"`), originJSON, 1)
 			script = bytes.ReplaceAll(script, []byte("__NZB_SCOUT_SCRIPT_URL__"), []byte(origin+abookScriptPath))
+			script = bytes.Replace(script, []byte("__NZB_SCOUT_MATCH__"), []byte(origin+"/*"), 1)
 			w.Header().Set("Cache-Control", "no-store")
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Header().Set("X-Content-Type-Options", "nosniff")
