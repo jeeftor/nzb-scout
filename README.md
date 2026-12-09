@@ -69,7 +69,23 @@ To keep the YAML in your deployment checkout, replace the example's `config:/con
 
 ## Use the abook.link userscript
 
-Install a userscript manager and choose **Install abook.link script** on the **User Script** tab. The script uses the server address shown on that page for searches and update checks. After you click **Say thanks** on a release, click **Search in nzb-scout** beside **Unlocked** to start a search in a new tab.
+Install a userscript manager in the browser you use for abook.link. Open the **User Script** tab in nzb-scout and choose **Install abook.link script**. [Installation and updates](docs/user-guide.md#install-the-abooklink-userscript)
+
+1. Open a book discussion on abook.link and choose **Say thanks to unlock**.
+
+   <img src="docs/images/01-thank.webp" alt="Say thanks to unlock button highlighted on an abook.link discussion" width="500">
+
+2. Once the release is unlocked, the installed script adds **Search in nzb-scout** beside **Unlocked**.
+
+   <img src="docs/images/02-unlocked.webp" alt="Search in nzb-scout button beside the Unlocked badge" width="760">
+
+3. Choose **Search in nzb-scout**. A new tab runs the search with the release details filled in.
+
+   <img src="docs/images/03-results.webp" alt="nzb-scout search results with Send to SABnzbd highlighted" width="900">
+
+4. Choose **Send to SABnzbd** on a result. Review the name, category, and priority in the drawer, then choose **Send to SABnzbd** again to queue the download.
+
+   <img src="docs/images/04-send.webp" alt="SABnzbd drawer with the final Send to SABnzbd button highlighted" width="460">
 
 ## Search from a URL
 
