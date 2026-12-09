@@ -23,5 +23,5 @@
 
 ## Versioning
 - **Semver, pre-1.0:** minor versions may break config or API, as long as the release notes say so. The query-string entry points (api.md) are kept backward compatible even before 1.0.
-- **Release cadence:** publish each independently verified change requested for release under its own SemVer tag after it lands on `master`.
+- **Release cadence:** do not tag per milestone. Publish in batches when a coherent set of verified milestones lands on `master` or when requested, choosing the SemVer bump by content. The final pull request of a release batch carries its own `CHANGELOG.md` entry so the tagged tree matches the CI-tested tree and the fast path applies.
 - **Spec version:** tracks the milestone scope (spec/README.md).
