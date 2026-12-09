@@ -127,7 +127,7 @@
   {/if}
   <div class="timeline-heading">
     <button type="button" class="button-ghost" aria-expanded={opened} onclick={() => { opened = !opened }}>
-      {opened ? 'Hide monthly counts' : 'Show monthly counts'}
+      {opened ? 'Hide monthly counts' : 'Load monthly counts'}
     </button>
     {#if opened}
       <p class="muted timeline-note">Highlights show months with saved headers in UTC. A month can be partially archived.</p>

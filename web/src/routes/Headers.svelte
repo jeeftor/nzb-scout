@@ -120,28 +120,11 @@
       <p class="storage-status" data-state={inventory.state} role="status">{storageLabels[inventory.state]}</p>
       {#if inventory.state === 'ready'}
         <dl class="storage-metrics">
-          <div><dt>Space available</dt><dd>{formatSize(inventory.availableBytes)}</dd></div>
-          <div><dt>Filesystem capacity</dt><dd>{formatSize(inventory.totalBytes)}</dd></div>
+          <div><dt>Mount state</dt><dd>Mounted</dd></div>
+          <div><dt>Free space</dt><dd>{formatSize(inventory.availableBytes)}</dd></div>
           <div><dt>Archive size</dt><dd>{formatSize(archiveBytes)}</dd></div>
+          <div><dt>Groups with batches</dt><dd>{counts.format(inventory.datasets.length)}</dd></div>
         </dl>
-
-        {#if inventory.datasets.length}
-          <ul class="datasets" aria-label="Archived groups">
-            {#each inventory.datasets as dataset (JSON.stringify([dataset.provider, dataset.group]))}
-              <li>
-                <h3><code>{dataset.group}</code></h3>
-                <p class="muted">{dataset.provider}</p>
-                <dl>
-                  <div><dt>Saved positions</dt><dd>{counts.format(dataset.coveredPositions)}</dd></div>
-                  <div><dt>Saved batches</dt><dd>{counts.format(dataset.chunkCount)}</dd></div>
-                  <div><dt>Compressed size</dt><dd>{formatSize(dataset.storedBytes)}</dd></div>
-                </dl>
-              </li>
-            {/each}
-          </ul>
-        {:else}
-          <p class="muted">No header batches have been saved yet.</p>
-        {/if}
       {:else if inventory.state === 'unavailable'}
         <p class="muted">Check the archive mount and marker file, then refresh.</p>
       {:else}
@@ -219,7 +202,7 @@
     margin-block-end: .875rem;
   }
 
-  .section-header h2, .datasets h3 { margin: 0; }
+  .section-header h2 { margin: 0; }
   .section-header a { color: var(--action); font-weight: 650; }
   section > p:last-child { margin-block-end: 0; }
   code { overflow-wrap: anywhere; }
@@ -246,21 +229,4 @@
   }
 
   .storage-metrics dd { font-size: var(--t-lead); }
-  .storage-metrics + p { margin-block-start: .75rem; }
-
-  .datasets {
-    list-style: none;
-    display: grid;
-    gap: .75rem;
-    padding: 0;
-    margin: .875rem 0 0;
-  }
-
-  .datasets li {
-    padding: .75rem;
-    border: 1px solid var(--line);
-    border-radius: .5rem;
-  }
-
-  .datasets li > p { margin: .25rem 0 .5rem; font-size: var(--t-small); }
 </style>

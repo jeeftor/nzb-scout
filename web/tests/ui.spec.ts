@@ -1195,12 +1195,20 @@ test('Headers exposes archive actions and progress without expanding the tools',
     } });
   });
   const base = { scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0, checkingSaved: false, fetchElapsedMs: 0 };
-  let status = { ...base, state: 'idle' };
+  let status: components['schemas']['GroupArchiveStatus'] = { ...base, state: 'idle' };
   const starts: unknown[] = [];
   let statusReads = 0;
+  let failedCleared = false;
+  const failedRanges = [
+    { first: 123, last: 456, attempts: 3, lastError: 'NNTP timeout', updatedAt: createdAt },
+    { first: 789, last: 999, attempts: 1, lastError: 'Connection reset', updatedAt: createdAt },
+  ];
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
     const request = route.request();
-    expect(new URL(request.url()).searchParams.get('group')).toBe(group);
+    const url = new URL(request.url());
+    // This glob also matches /archive/failed; leave that to its own route.
+    if (url.pathname !== '/api/v1/providers/primary/groups/archive') return route.fallback();
+    expect(url.searchParams.get('group')).toBe(group);
     if (request.method() === 'POST') {
       const payload = request.postDataJSON();
       starts.push(payload);
@@ -1211,10 +1219,19 @@ test('Headers exposes archive actions and progress without expanding the tools',
     }
     if (request.method() === 'DELETE') {
       cancelled = true;
-      status = { ...status, state: 'cancelled', elapsedMs: 62000 };
+      status = { ...status, state: 'cancelled', elapsedMs: 62000, failedRanges };
     }
-    if (request.method() === 'GET') statusReads++;
+    if (request.method() === 'GET') {
+      statusReads++;
+      return route.fulfill({ json: failedCleared ? { ...status, failedRanges: undefined } : status });
+    }
     return route.fulfill({ json: status });
+  });
+  // Registered last so it wins over the broader archive?* glob above.
+  await page.route('**/api/v1/providers/primary/groups/archive/failed?*', (route) => {
+    expect(route.request().method()).toBe('DELETE');
+    failedCleared = true;
+    return route.fulfill({ json: {} });
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/');
@@ -1222,8 +1239,11 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.getByRole('heading', { level: 1, name: 'Headers' })).toBeVisible();
   const storage = page.getByRole('region', { name: 'Archive storage' });
   await expect(storage.getByText('Archive ready', { exact: true })).toBeVisible();
-  await expect(storage.getByText('750 MB', { exact: true })).toBeVisible();
-  await expect(storage.getByText('No header batches have been saved yet.')).toBeVisible();
+  await expect(storage.locator('dl > div').filter({ hasText: 'Mount state' })).toContainText('Mounted');
+  await expect(storage.locator('dl > div').filter({ hasText: 'Free space' })).toContainText('750 MB');
+  await expect(storage.locator('dl > div').filter({ hasText: 'Archive size' })).toContainText('0 B');
+  await expect(storage.locator('dl > div').filter({ hasText: 'Groups with batches' })).toContainText('0');
+  await expect(storage.getByRole('list', { name: 'Archived groups' })).toHaveCount(0);
   const retention = page.getByRole('region', { name: 'Article position coverage' });
   await expect(retention.getByText('0 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('Oldest position')).toContainText('2009-01-09');
@@ -1245,6 +1265,8 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
   await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
+  const chips = page.locator('.group-chips');
+  await expect(chips.getByText('Running', { exact: true })).toBeVisible();
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   expect(starts).toEqual([{ positions: 1000000 }]);
@@ -1259,6 +1281,19 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
   await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
   await expect(estimate).toHaveCount(0);
+  await expect(chips.getByText('Running', { exact: true })).toHaveCount(0);
+  await expect(chips.getByText('20,000 saved', { exact: true })).toBeVisible();
+  await expect(chips.getByText('70% of retention', { exact: true })).toBeVisible();
+  await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();
+  const failedStrip = page.locator('.failed-strip');
+  await expect(failedStrip.getByText('2 ranges failed to archive and will be skipped.', { exact: true })).toBeVisible();
+  await expect(failedStrip.getByText('Positions 123–999', { exact: false })).toBeVisible();
+  await expect(failedStrip.getByText(/last error: Connection reset/)).toBeVisible();
+  const retryFailed = page.getByRole('button', { name: `Retry failed ranges for ${group}`, exact: true });
+  await expect(retryFailed).toBeEnabled();
+  await retryFailed.click();
+  await expect(failedStrip).toHaveCount(0);
+  await expect(chips.getByText('2 failed ranges', { exact: true })).toHaveCount(0);
   await expect(storage.getByText('96 kB', { exact: true }).first()).toBeVisible();
   await expect(retention.getByText('14,000 of 20,000 positions saved')).toBeVisible();
   await expect(retention.getByText('(70%)', { exact: true })).toBeVisible();
@@ -1273,7 +1308,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   expect(timelineRequests).toBe(0);
   await tools.click();
   const dates = page.getByRole('region', { name: 'Saved header dates' });
-  await dates.getByRole('button', { name: 'Show monthly counts', exact: true }).press('Enter');
+  await dates.getByRole('button', { name: 'Load monthly counts', exact: true }).press('Enter');
   const month = dates.getByRole('cell', { name: 'January 2013, 2,110 saved headers' });
   await expect(month).toBeVisible();
   const yearLabels = dates.locator('.year-label');
