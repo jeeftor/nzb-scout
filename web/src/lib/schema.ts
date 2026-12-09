@@ -1029,6 +1029,10 @@ export interface components {
              * @description Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.
              */
             skippedFailedPositions?: number;
+            /** @description First article position of the chunk currently being fetched. Present only while a fetch is in flight. */
+            activeFirst?: string;
+            /** @description Last article position of the chunk currently being fetched. Present only while a fetch is in flight. */
+            activeLast?: string;
             /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
             failedRanges?: components["schemas"]["ArchiveFailedRange"][];
             error?: string;
@@ -1999,6 +2003,10 @@ export interface operations {
                             processedPositions: number;
                             /** Format: int64 */
                             targetPositions: number;
+                            /** @description First article position of the chunk currently being fetched. */
+                            activeFirst?: string;
+                            /** @description Last article position of the chunk currently being fetched. */
+                            activeLast?: string;
                         };
                     };
                 };

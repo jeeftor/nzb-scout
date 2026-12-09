@@ -99,6 +99,90 @@ func TestArchiveContinuesAcrossFailedBatchesAndMovingTail(t *testing.T) {
 	}
 }
 
+func TestArchiveReportsActiveRangePerChunkAndClearsWhenDone(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1")
+	provider := testProvider(t, []exchange{
+		{"GROUP " + group, "211 25000 1 25000 " + group + "\r\n"},
+		{"OVER 15001-15001", "423 empty\r\n"},
+		{"OVER 15001-25000", "423 empty\r\n"},
+		{"OVER 5001-15000", "423 empty\r\n"},
+		{"OVER 1-5000", "423 empty\r\n"},
+	})
+	var updates []Progress
+	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 25000}, provider, func(progress Progress) {
+		updates = append(updates, progress)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Bounded runs fetch newest first in batches of at most BatchPositions.
+	want := []bounds{{15001, 25000}, {5001, 15000}, {1, 5000}}
+	var seen []bounds
+	for _, progress := range updates {
+		active := bounds{progress.ActiveFirst, progress.ActiveLast}
+		if len(seen) > 0 && seen[len(seen)-1] == active {
+			continue
+		}
+		seen = append(seen, active)
+	}
+	// Planning updates all carry a zero range; drop that leading entry so the
+	// sequence starts at the first in-flight chunk.
+	if len(seen) > 0 && seen[0] == (bounds{}) {
+		seen = seen[1:]
+	}
+	// The trailing zero entry is the cleared range after the final chunk.
+	if len(seen) != len(want)+1 || seen[len(seen)-1] != (bounds{}) {
+		t.Fatalf("active range sequence = %+v, want %+v then cleared", seen, want)
+	}
+	for index, batch := range want {
+		if seen[index] != batch {
+			t.Fatalf("active range %d = %+v, want %+v (all: %+v)", index, seen[index], batch, seen)
+		}
+	}
+	final := updates[len(updates)-1]
+	if final.ScannedPositions != 25000 || final.ActiveFirst != 0 || final.ActiveLast != 0 {
+		t.Fatalf("final progress kept an active range: %+v", final)
+	}
+}
+
+func TestArchiveClearsActiveRangeOnCancel(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	writeArchiveFixture(t, root, ".nzb-scout-header-archive", "nzb-scout-header-archive-v1")
+	provider := testProvider(t, []exchange{
+		{"GROUP " + group, "211 25000 1 25000 " + group + "\r\n"},
+		{"OVER 15001-15001", "423 empty\r\n"},
+		{"OVER 15001-25000", "423 empty\r\n"},
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var updates []Progress
+	err := Run(ctx, root, "fixture", group, RunOptions{Positions: 25000}, provider, func(progress Progress) {
+		updates = append(updates, progress)
+		if progress.ScannedPositions == 10000 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("expected cancellation after the first completed batch, got %v", err)
+	}
+	var sawActive bool
+	for _, progress := range updates {
+		if progress.ActiveFirst == 15001 && progress.ActiveLast == 25000 {
+			sawActive = true
+		}
+	}
+	if !sawActive {
+		t.Fatalf("run never reported its in-flight range: %+v", updates)
+	}
+	final := updates[len(updates)-1]
+	if final.ActiveFirst != 0 || final.ActiveLast != 0 {
+		t.Fatalf("cancelled run kept its active range: %+v", final)
+	}
+}
+
 func TestArchiveOlderResumesFromSavedBatchesAndFillsGap(t *testing.T) {
 	const group = "alt.binaries.fixture"
 	root := t.TempDir()

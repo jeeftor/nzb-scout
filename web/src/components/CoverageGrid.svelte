@@ -5,10 +5,11 @@
   type SavedRange = components['schemas']['HeaderArchiveInventory']['datasets'][number]['savedRanges'][number]
   type FailedRange = components['schemas']['ArchiveFailedRange']
 
-  let { coverage, savedRanges, failedRanges = [] }: {
+  let { coverage, savedRanges, failedRanges = [], activeRange }: {
     coverage?: Coverage
     savedRanges: SavedRange[]
     failedRanges?: FailedRange[]
+    activeRange?: { first: string; last: string }
   } = $props()
 
   const number = new Intl.NumberFormat()
@@ -16,7 +17,7 @@
   const cellTarget = 12000
 
   type CellState = 'empty' | 'saved' | 'failed'
-  type Cell = { first: bigint; last: bigint; saved: number; failed: number; state: CellState; error?: string }
+  type Cell = { first: bigint; last: bigint; saved: number; failed: number; state: CellState; fetching: boolean; error?: string }
 
   let grid = $state<HTMLElement>()
   let active = $state(-1)
@@ -83,6 +84,10 @@
     const savedCover = bucketCover(saved, first, bucket, count)
     const failedCover = bucketCover(failed, first, bucket, count)
 
+    // The active fetch range overlays cell state rather than replacing it:
+    // saved or failed coverage keeps its color underneath the fetching mark.
+    const fetching = activeRange ? { first: BigInt(activeRange.first), last: BigInt(activeRange.last) } : undefined
+
     const result: Cell[] = []
     for (let index = 0; index < count; index++) {
       const cellFirst = first + BigInt(index) * bucket
@@ -98,6 +103,7 @@
         saved: savedShare,
         failed: failedShare,
         state,
+        fetching: fetching !== undefined && cellLast >= fetching.first && cellFirst <= fetching.last,
         error: failedCover.errors[index],
       })
     }
@@ -144,6 +150,7 @@
     } else {
       parts.push('Not yet archived')
     }
+    if (cell.fetching) parts.push('Archive run fetching now')
     return parts.join(' · ')
   })
 </script>
@@ -152,7 +159,7 @@
   <section class="coverage-grid-section" aria-label="Article position coverage grid">
     <div class="grid-heading">
       <strong>Coverage grid</strong>
-      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent.</span>
+      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent; a pulsing outline marks the range an archive run is fetching.</span>
     </div>
     <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need arrow keys to inspect cells.) -->
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The group is keyboard-navigable via arrow keys.) -->
@@ -173,6 +180,7 @@
           class:cell-saved={cell.state === 'saved'}
           class:cell-failed={cell.state === 'failed'}
           class:cell-active={index === active}
+          class:cell-fetching={cell.fetching}
           data-cell={index}
           style:--share={cell.state === 'failed' ? cell.failed : cell.saved}
           aria-hidden="true"
@@ -232,6 +240,22 @@
   .cell-active {
     outline: 1px solid var(--bone);
     outline-offset: 0;
+  }
+
+  /* The fetching mark overlays the cell's saved/failed color instead of
+     replacing it, so coverage state stays visible while a run is in flight. */
+  .cell-fetching {
+    outline: 1px solid var(--action);
+    outline-offset: 0;
+    animation: fetching-pulse 1.4s ease-in-out infinite;
+  }
+
+  @keyframes fetching-pulse {
+    50% { filter: brightness(1.7); }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cell-fetching { animation: none; }
   }
 
   .grid-detail { margin: 0; overflow-wrap: anywhere; }

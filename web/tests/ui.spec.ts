@@ -1218,12 +1218,14 @@ test('Headers exposes archive actions and progress without expanding the tools',
       starts.push(payload);
       status = payload.all
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
-        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000 };
+        : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000,
+            activeFirst: String(firstArticle + 15000n), activeLast: String(firstArticle + 15999n) };
       return route.fulfill({ status: 202, json: status });
     }
     if (request.method() === 'DELETE') {
       cancelled = true;
-      status = { ...status, state: 'cancelled', elapsedMs: 62000, failedRanges };
+      const { activeFirst: _activeFirst, activeLast: _activeLast, ...rest } = status;
+      status = { ...rest, state: 'cancelled', elapsedMs: 62000, failedRanges };
     }
     if (request.method() === 'GET') {
       statusReads++;
@@ -1275,6 +1277,10 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.locator('svg.throughput-graph polyline')).toHaveAttribute('points', /\d/);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
+  // The grid highlights the in-flight chunk while the run is active.
+  const fetchingCells = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.cell-fetching');
+  await expect(fetchingCells).not.toHaveCount(0);
+  expect(await fetchingCells.count()).toBeLessThan(2000);
   expect(starts).toEqual([{ positions: 1000000 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
   const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
@@ -1288,6 +1294,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.getByText('1m 02s', { exact: true })).toBeVisible();
   await expect(estimate).toHaveCount(0);
   await expect(chips.getByText('Running', { exact: true })).toHaveCount(0);
+  await expect(fetchingCells).toHaveCount(0);
   await expect(chips.getByText('20,000 saved', { exact: true })).toBeVisible();
   await expect(chips.getByText('70% of retention', { exact: true })).toBeVisible();
   await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();

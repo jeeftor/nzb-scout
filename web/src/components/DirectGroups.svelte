@@ -791,6 +791,9 @@
               coverage={check?.state === 'ready' ? check.coverage : undefined}
               savedRanges={archiveDataset?.savedRanges ?? noSavedRanges}
               failedRanges={archive?.failedRanges ?? noFailedRanges}
+              activeRange={archive?.state === 'running' && archive.activeFirst && archive.activeLast
+                ? { first: archive.activeFirst, last: archive.activeLast }
+                : undefined}
             />
           {/if}
           {#if workspace && archiveAvailable && provider && !providerProblem && canContinueOlder}

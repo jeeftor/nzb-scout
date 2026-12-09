@@ -15,6 +15,8 @@ import (
 type archiveActivityProgress struct {
 	ProcessedPositions int64 `json:"processedPositions"`
 	TargetPositions    int64 `json:"targetPositions"`
+	ActiveFirst        int64 `json:"activeFirst,omitempty,string"`
+	ActiveLast         int64 `json:"activeLast,omitempty,string"`
 }
 
 func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
@@ -31,6 +33,8 @@ func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
 			response.Progress = &archiveActivityProgress{
 				ProcessedPositions: progress.ScannedPositions + progress.ReusedPositions,
 				TargetPositions:    progress.TargetPositions,
+				ActiveFirst:        progress.ActiveFirst,
+				ActiveLast:         progress.ActiveLast,
 			}
 		}
 	}
