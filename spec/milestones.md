@@ -106,4 +106,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M69 | **Remove forum account board test** (abook-catalogue.md). Drop the forum credential test, board picker, and its setup endpoint; keep the manual board slug filter. | Verify catalogue search still filters by a typed slug and no forum credential path remains. |
 
+| M70 | **Userscript install indicator** (ui.md). Let the userscript report its version on the nzb-scout User Script page. | Verify the page shows not-detected by default, installed with the served version after injection, and the metadata version stays in sync. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
