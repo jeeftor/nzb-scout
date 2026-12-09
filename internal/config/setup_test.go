@@ -23,14 +23,14 @@ easynews:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ordinary.SetupEnabled || ordinary.Fields["sabnzbd.api_key"].Editable || ordinary.Fields["sabnzbd.url"].Editable {
+	if !ordinary.SetupEnabled || ordinary.Fields["sabnzbd.api_key"].Editable || ordinary.Fields["sabnzbd.url"].Editable || ordinary.Fields["abook.api_key"].Editable {
 		t.Fatal("ordinary Settings changed its permissions or omitted setup availability")
 	}
 	setup, err := editor.SetupView()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !setup.SetupEnabled || !setup.Fields["sabnzbd.api_key"].Editable || !setup.Fields["sabnzbd.url"].Editable {
+	if !setup.SetupEnabled || !setup.Fields["sabnzbd.api_key"].Editable || !setup.Fields["sabnzbd.url"].Editable || !setup.Fields["abook.api_key"].Editable {
 		t.Fatal("setup did not unlock the saved SABnzbd connection fields")
 	}
 	for path, names := range map[string][2]string{
@@ -48,6 +48,7 @@ easynews:
 	setup, err = editor.PatchSetup(map[string]any{
 		"sabnzbd":  map[string]any{"url": "https://sab.example.test/sabnzbd", "api_key": "fixture-new-sab-key"},
 		"easynews": map[string]any{"password": "fixture-easy-key"},
+		"abook":    map[string]any{"api_key": "fixture-abook-key"},
 		"providers": []any{map[string]any{
 			"name": "Backup-1", "host": "news.example.test", "username": "fixture-nntp-user", "password": "fixture-nntp-key",
 		}},
@@ -59,7 +60,7 @@ easynews:
 		setup.Fields["providers.Backup-1.port"].Pending != 563 || setup.Fields["providers.Backup-1.host"].Value != nil {
 		t.Fatal("pending settings did not show the new connection or provider defaults")
 	}
-	for _, path := range []string{"sabnzbd.api_key", "easynews.password", "providers.Backup-1.password"} {
+	for _, path := range []string{"sabnzbd.api_key", "easynews.password", "abook.api_key", "providers.Backup-1.password"} {
 		field := setup.Fields[path]
 		if field.Set == nil || field.PendingSet == nil || !*field.PendingSet || field.Value != nil || field.Pending != nil {
 			t.Errorf("secret field %s did not remain write-only", path)
@@ -87,6 +88,9 @@ easynews:
 	restarted, err := Load(editor.options)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if restarted.Abook.APIKey != "fixture-abook-key" || editor.active.Abook.APIKey != "" {
+		t.Fatal("catalogue key did not apply after restart")
 	}
 	names := make([]string, 0, len(restarted.Providers))
 	for _, provider := range restarted.Providers {

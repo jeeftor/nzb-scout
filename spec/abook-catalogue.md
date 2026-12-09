@@ -6,11 +6,11 @@ Let users search the abook.link release catalogue from nzb-scout and open a matc
 
 ## User flow
 
-1. An administrator configures a read-only developer key, if their forum account has catalogue access. In **Settings → Connections**, show availability and provide an explicit connection check.
-2. Users open the **abook.link** tab, enter a title or author, and optionally filter by narrator, series, or board. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
+1. An administrator configures a read-only developer key, if their forum account has catalogue access. Settings includes [the forum’s key-creation guide](https://abook.link/d/112498-making-an-api-key). In **Settings → Connections**, show availability and provide an explicit connection check.
+2. Users open the **abook.link** tab. Above the search form, link to the forum and remind users to sign in before opening a discussion. They enter a title or author, and optionally filter by narrator, series, or board. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
 3. **Open discussion** opens the canonical HTTPS forum link in a new tab. From the forum, the user can thank the post and start a Usenet search using the installed script. Catalogue browsing creates no Usenet search jobs.
 
-Catalogue search is optional. Without a key, Settings explains how to enable it and the Usenet search and userscript remain available. Metadata can be missing on older posts. Explain that narrator filtering covers structured releases.
+Catalogue search is optional. Without a key, the tab explains the requirement and links to Settings and the Usenet search and userscript remain available. Metadata can be missing on older posts. Explain that narrator filtering covers structured releases.
 
 ## Upstream contract
 
@@ -25,7 +25,7 @@ Keep the cursor tied to the submitted filters. A new search resets the cursor. D
 
 ## Credentials and connection behavior
 
-- Set `NZBSCOUT_ABOOK_API_KEY` or mount a file and set `NZBSCOUT_ABOOK_API_KEY_FILE`. The YAML equivalent is `abook.api_key`. Restart Scout after changing it. Show whether it is configured. Keep the key out of browser responses, generated userscripts, history, and logs.
+- Use the write-only key field in **Settings → Connections → Connection setup** when authenticated browser setup is enabled. Deployment values managed by `NZBSCOUT_ABOOK_API_KEY` or `NZBSCOUT_ABOOK_API_KEY_FILE` stay locked in the browser. The YAML equivalent is `abook.api_key`. Restart Scout after changing it. Show whether it is configured. Keep the key out of browser responses, generated userscripts, history, and logs.
 - Send authenticated requests only to the configured integration's fixed abook.link HTTPS origin. Reject redirects for authenticated requests. Validate the origin and discussion path of links before displaying an **Open discussion** action.
 - The forum applies the key owner's permissions and shares a limit of 60 requests per minute across that account's keys. Submit searches explicitly. On HTTP 429, report the wait from `Retry-After` when available and let the user retry. Preserve the displayed page if loading another page fails.
 - Use bounded, cancellable upstream requests. Distinguish an expired or revoked key, missing scope, rate limitation, upstream failure, and an empty result set. Keep raw upstream payloads and request headers out of diagnostics.

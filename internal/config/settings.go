@@ -360,7 +360,7 @@ func lockReason(item field, source string, forSetup bool) string {
 
 func setupEditable(path string) bool {
 	switch path {
-	case "sabnzbd.url", "sabnzbd.api_key", "easynews.username", "easynews.password":
+	case "sabnzbd.url", "sabnzbd.api_key", "easynews.username", "easynews.password", "abook.api_key":
 		return true
 	}
 	if fields, ok := strings.CutPrefix(path, "providers."); ok {

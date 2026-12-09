@@ -22,7 +22,7 @@
 
 ## Connection setup
 
-Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deployment to enable the connection setup form. The setup key is managed through deployment configuration and is separate from the SABnzbd API key. The form uses the key for its current page session. With setup enabled, authenticated administrators can save the SABnzbd URL and API key, Easynews credentials, and add or edit named NNTP providers. The setup response shows whether credentials are set and whether a replacement is pending. Credential values are write-only. Omit a credential to retain its saved value.
+Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deployment to enable the connection setup form. The setup key is managed through deployment configuration and is separate from the SABnzbd API key. The form uses the key for its current page session. With setup enabled, authenticated administrators can save the SABnzbd URL and API key, Easynews credentials, the abook.link developer key, and add or edit named NNTP providers. The setup response shows whether credentials are set and whether a replacement is pending. Credential values are write-only. Omit a credential to retain its saved value.
 
 Environment, secret-file, flag and read-only settings keep precedence during setup. Settings shows their source and lock reason. All saved changes take effect after restart. Saved connection tests and server discovery use the effective SABnzbd settings that will apply after restart. Discovery returns connection details for a user-selected NNTP provider. The provider password is entered separately. Search and send through SABnzbd require only the SABnzbd connection. Direct search and completeness use nzb-scout's own NNTP connections. `server.base_url` is always managed through the deployment.
 
@@ -34,7 +34,7 @@ Saving a new credential through setup restricts the saved YAML to its owner. Ord
 
 ## abook.link catalogue
 
-Set `abook.api_key`, `NZBSCOUT_ABOOK_API_KEY`, or `NZBSCOUT_ABOOK_API_KEY_FILE` to enable [read-only catalogue search](abook-catalogue.md). The key takes effect after restart.
+Save the key through authenticated Connection setup, or set `abook.api_key`, `NZBSCOUT_ABOOK_API_KEY`, or `NZBSCOUT_ABOOK_API_KEY_FILE` to enable [read-only catalogue search](abook-catalogue.md). The key takes effect after restart.
 
 ## Schema
 `internal/config/config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:

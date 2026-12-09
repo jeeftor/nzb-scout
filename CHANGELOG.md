@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.12.1
+
+- Save the abook.link developer key through Connection setup. The catalogue tab links to setup when it needs a key and reminds you to sign in to the forum before opening results.
+
 ## 0.12.0
 
 - Search the abook.link catalogue by title or author and open the original discussion. Configure a read-only developer key to enable catalogue lookups.

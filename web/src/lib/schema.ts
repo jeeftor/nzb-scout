@@ -192,7 +192,7 @@ export interface paths {
         head?: never;
         /**
          * Save connection settings and write-only credentials for restart
-         * @description Use a partial JSON object shaped like the YAML config. Omitted credentials are retained. Named NNTP providers can be added or edited. Deployment overrides remain locked.
+         * @description Use a partial JSON object shaped like the YAML config. Omitted credentials are retained. Use abook.api_key to save the catalogue developer key. Named NNTP providers can be added or edited. Deployment overrides remain locked.
          */
         patch: operations["patchSetup"];
         trace?: never;

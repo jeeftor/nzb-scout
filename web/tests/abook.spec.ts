@@ -39,6 +39,11 @@ test('searches abook.link and retries a page without losing results or submitted
 
   await page.goto('/abook');
   await expect(page.getByRole('navigation').getByRole('link', { name: 'abook.link' })).toHaveAttribute('aria-current', 'page');
+  const signIn = page.getByRole('link', { name: 'Sign in to abook.link', exact: true });
+  await expect(signIn).toBeVisible();
+  await expect(signIn).toHaveAttribute('href', 'https://abook.link/');
+  await expect(signIn).toHaveAttribute('target', '_blank');
+  await expect(page.getByText(/page-not-found error/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
   await page.getByLabel('Title', { exact: true }).fill('Glass Meridian');
   await page.getByText('More filters', { exact: true }).click();
@@ -50,6 +55,8 @@ test('searches abook.link and retries a page without losing results or submitted
   await expect(discussion).toHaveAttribute('target', '_blank');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await page.screenshot({ path: testInfo.outputPath('abook-catalogue-phone.png'), fullPage: true, animations: 'disabled' });
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(signIn).toBeVisible();
   await page.setViewportSize({ width: 640, height: 900 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);
 
@@ -87,8 +94,14 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
     return route.fulfill({ json: { scopes: ['catalogue:read'] } });
   });
   await page.goto('/abook');
+  await expect(page.getByText('Catalogue search requires an abook.link API key.', { exact: false })).toBeVisible();
+  await expect(page.getByRole('form', { name: 'Search abook.link' })).toHaveCount(0);
   await page.getByRole('link', { name: 'Open connection settings' }).click();
   const connection = page.getByRole('region', { name: 'abook.link' });
+  await expect(connection.getByText('Security → API keys', { exact: true })).toBeVisible();
+  await expect(connection.getByText('Read-only', { exact: true })).toBeVisible();
+  await expect(connection.getByText('Create key', { exact: true })).toBeVisible();
+  await expect(connection.getByRole('link', { name: 'How to make an abook.link API key' })).toHaveAttribute('href', 'https://abook.link/d/112498-making-an-api-key');
   await expect(connection.getByText('NZBSCOUT_ABOOK_API_KEY_FILE', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect(connection.getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
@@ -100,4 +113,46 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await connection.getByRole('button', { name: 'Test abook.link connection' }).click();
   await expect(connection.getByRole('status')).toHaveText('Catalogue access verified.');
   expect(capabilityCalls).toBe(1);
+});
+
+test('saves the abook.link API key through authenticated setup without displaying it again', async ({ page }) => {
+  await mockShell(page, false);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields: {}, setupEnabled: true } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [] }));
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: {} }));
+  const setupKey = 'example-setup-key';
+  const developerKey = 'example-developer-key';
+  const fields = { 'abook.api_key': { editable: true, set: false, source: 'default' } };
+  const patches: unknown[] = [];
+  await page.route('**/api/v1/setup', (route) => {
+    expect(route.request().headers()['x-nzb-scout-setup-key']).toBe(setupKey);
+    if (route.request().method() === 'PATCH') {
+      patches.push(route.request().postDataJSON());
+      return route.fulfill({ json: {
+        fields: { 'abook.api_key': { ...fields['abook.api_key'], pendingSet: true } },
+        restartRequired: true,
+      } });
+    }
+    return route.fulfill({ json: { fields } });
+  });
+
+  await page.goto('/abook');
+  await page.getByRole('link', { name: 'Open connection settings' }).click();
+  await page.getByRole('link', { name: 'connection setup', exact: true }).click();
+  const setup = page.getByRole('region', { name: 'Connection setup' });
+  await expect(setup.getByLabel('abook.link API key')).toHaveCount(0);
+  await setup.getByLabel('Setup key').fill(setupKey);
+  await setup.getByRole('button', { name: 'Unlock setup', exact: true }).click();
+  await setup.getByText('abook.link catalogue', { exact: true }).click();
+  const form = setup.getByRole('form', { name: 'abook.link catalogue' });
+  const keyField = form.getByLabel('abook.link API key');
+  await expect(keyField).toHaveAttribute('type', 'password');
+  await keyField.fill(developerKey);
+  await form.getByRole('button', { name: 'Save abook.link API key' }).click();
+  await expect(form.getByRole('status')).toHaveText('Connection settings saved. Restart nzb-scout to apply them.');
+  await expect(keyField).toHaveValue('');
+  await expect(form.getByText('Credential saved for restart')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'abook.link', exact: true }).getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
+  expect(patches).toEqual([{ abook: { api_key: developerKey } }]);
 });
