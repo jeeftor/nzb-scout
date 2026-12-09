@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.0
+
+- Archive runs no longer stall or die on dead article ranges: a batch that hits transient NNTP failures moves to a deferred queue and the worker keeps fetching later batches, revisiting deferred work when its backoff elapses. Batches that exhaust their retry budget are marked failed and the run continues; consecutive failures or session-level outages still abort the run so a sick provider cannot poison the index. Deferred batches show in the activity feed and a "Batches deferred" total.
+- The archive throughput chart's axis labels no longer clip off the chart edges.
+- Release pipeline: CI image jobs stage release-candidate images and the publish job promotes them, so versioned releases skip the rebuild when the tagged tree matches CI evidence.
+
 ## 0.21.0
 
 - Archive runs now show each fetch worker's live state on Headers: waiting for a batch, connecting, fetching, retrying with a countdown, writing, or retiring — one line per worker with its chunk, attempt, and last error. In-flight grid cells also name their worker.
