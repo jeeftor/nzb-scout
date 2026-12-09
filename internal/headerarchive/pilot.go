@@ -36,6 +36,7 @@ type Pilot struct {
 	cancel          context.CancelFunc
 	done            chan struct{}
 	started         time.Time
+	speed           *FetchSpeed
 	timeline        timelineCache
 
 	indexOnce sync.Once
@@ -113,6 +114,8 @@ func (p *Pilot) start(name, group string, options RunOptions, provider *nntp.Pro
 	p.provider, p.group = name, group
 	p.status = Status{State: "running", Scheduled: options.catchup}
 	p.started = time.Now()
+	options.speed = newFetchSpeed(options.Workers)
+	p.speed = options.speed
 	p.cancel = cancel
 	p.done = make(chan struct{})
 	go p.run(ctx, name, group, options, provider)
@@ -168,6 +171,22 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 	if err != nil && p.status.State == "failed" {
 		p.logger.Warn("Header archive run stopped", "provider", name, "group", group, "scheduled", options.catchup, "error", err)
 	}
+}
+
+// SetSpeed changes the fetch speed of the active run on the selected dataset.
+// Auto selects adaptive concurrency; otherwise Workers is the fixed session
+// count. It reports false when no run is active for the provider and group.
+func (p *Pilot) SetSpeed(provider, group string, workers int, auto bool) (Status, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.provider != provider || p.group != group || p.cancel == nil || p.speed == nil {
+		return Status{}, false
+	}
+	p.speed.Set(workers, auto)
+	// Reflect the request immediately; progress updates keep it current once
+	// the fetch pool applies the change.
+	p.status.Progress.Speed = speedLabel(workers, auto)
+	return p.snapshot(), true
 }
 
 // Cancel requests cancellation for the active run on the selected dataset.

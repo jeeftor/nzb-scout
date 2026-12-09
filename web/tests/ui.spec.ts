@@ -1399,6 +1399,58 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
 });
 
+test('Headers applies fetch speed changes during an archive run', async ({ page }) => {
+  await mockAPI(page);
+  const group = 'alt.binaries.mp3.abooks';
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
+    state: 'ready', totalBytes: 0, availableBytes: 0, datasets: [],
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 8 },
+  ] }));
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => route.fulfill({ json: {
+    estimatedArticles: 10000, firstArticle: '100', lastArticle: '20000',
+  } }));
+  const base = { scannedPositions: 0, targetPositions: 100000, fetchedHeaders: 500, reusedPositions: 0, storedBytes: 1000, elapsedMs: 5000, fetchElapsedMs: 4000 };
+  let status: components['schemas']['GroupArchiveStatus'] = { ...base, state: 'idle' };
+  const speedChanges: unknown[] = [];
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
+    const url = new URL(route.request().url());
+    // Leave /archive/speed to its own route.
+    if (url.pathname !== '/api/v1/providers/primary/groups/archive') return route.fallback();
+    if (route.request().method() === 'POST') {
+      const payload = route.request().postDataJSON() as Record<string, unknown>;
+      status = { ...base, state: 'running', speed: payload.auto ? 'auto' : String(payload.workers), workers: payload.auto ? 3 : Number(payload.workers), activeRanges: [{ first: '15000', last: '15999' }] };
+      return route.fulfill({ status: 202, json: status });
+    }
+    return route.fulfill({ json: status });
+  });
+  // Registered last so it wins over the broader archive?* glob above.
+  await page.route('**/api/v1/providers/primary/groups/archive/speed?*', (route) => {
+    const payload = route.request().postDataJSON() as Record<string, unknown>;
+    speedChanges.push(payload);
+    status = { ...status, speed: payload.auto ? 'auto' : String(payload.workers), workers: payload.auto ? 3 : Number(payload.workers) };
+    return route.fulfill({ json: status });
+  });
+  await page.goto('/');
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Headers' }).click();
+  const speed = page.getByRole('combobox', { name: 'Fetch speed' });
+  await expect(speed).toHaveValue('auto');
+  await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
+  // The selector stays enabled while the run is active.
+  await expect(speed).toBeEnabled();
+  await expect(speed).toHaveValue('auto');
+  await speed.selectOption('6');
+  await expect.poll(() => speedChanges).toEqual([{ workers: 6 }]);
+  // The selector and totals reflect the server-confirmed mode.
+  await expect(speed).toHaveValue('6');
+  await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('6');
+  await speed.selectOption('auto');
+  await expect.poll(() => speedChanges).toEqual([{ workers: 6 }, { auto: true }]);
+  await expect(speed).toHaveValue('auto');
+  await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('3');
+});
+
 test('Headers imports saved batches and searches individual indexed articles without a date', async ({ page }) => {
   await mockAPI(page);
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));

@@ -17,7 +17,7 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
-  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed'
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed' | 'speed'
 
   let {
     id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
@@ -196,6 +196,10 @@
     return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive?${new URLSearchParams({ group })}`
   }
 
+  function archiveSpeedPath(providerName: string, group: string) {
+    return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive/speed?${new URLSearchParams({ group })}`
+  }
+
   function applyArchiveStatus(key: string, result: ArchiveProgress) {
     const previous = archives[key]?.state
     archives[key] = result
@@ -267,6 +271,46 @@
     } catch (error) {
       if (lifetime.signal.aborted) return
       archiveErrors[key] = error instanceof Error ? error.message : 'Could not update the header archive.'
+    } finally {
+      delete archiveActions[key]
+    }
+  }
+
+  // The selector shows the server-confirmed mode while a run is active and
+  // the remembered choice otherwise. Return the option's own value: Svelte
+  // matches select values strictly, so the string "6" would not select 6.
+  function archiveSpeedValue(providerGroup: string, archive: ArchiveProgress | undefined) {
+    const confirmed = archive?.state === 'running' ? archive.speed : undefined
+    const choice = confirmed ?? archiveSpeedsByGroup[providerGroup] ?? 'auto'
+    return archiveSpeeds.find((speed) => String(speed) === choice) ?? 'auto'
+  }
+
+  async function changeArchiveSpeed(group: string, speed: string) {
+    if (!archiveAvailable || !provider || providerProblem) return
+    const providerName = provider.name
+    const key = checkKey(providerName, group)
+    if (archiveActions[key]) return
+    if (archives[key]?.state !== 'running') {
+      archiveSpeedsByGroup[key] = speed
+      return
+    }
+    archivePolls.delete(key)
+    archiveActions[key] = 'speed'
+    delete archiveErrors[key]
+    try {
+      const result = await request<ArchiveProgress>(archiveSpeedPath(providerName, group), {
+        method: 'POST',
+        signal: lifetime.signal,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(speed === 'auto' ? { auto: true } : { workers: Number(speed) }),
+      })
+      applyArchiveStatus(key, result)
+      delete archiveStatusErrors[key]
+      // Keep the choice for the next run in sync with the confirmed mode.
+      if (result.speed) archiveSpeedsByGroup[key] = result.speed
+    } catch (error) {
+      if (lifetime.signal.aborted) return
+      archiveErrors[key] = error instanceof Error ? error.message : 'Could not change the fetch speed.'
     } finally {
       delete archiveActions[key]
     }
@@ -555,6 +599,18 @@
             <div class="archive-actions">
               {#if archiveAvailable}
                 {#if archive?.state === 'running'}
+                  <label class="run-size">
+                    Fetch speed
+                    <select
+                      value={archiveSpeedValue(providerGroup, archive)}
+                      disabled={!provider || !!providerProblem || !!archiveAction}
+                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
+                    >
+                      {#each archiveSpeeds as speed (speed)}
+                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
+                      {/each}
+                    </select>
+                  </label>
                   <button
                     type="button"
                     class="button-ghost"
@@ -578,9 +634,9 @@
                   <label class="run-size">
                     Fetch speed
                     <select
-                      value={archiveSpeedsByGroup[providerGroup] ?? 'auto'}
+                      value={archiveSpeedValue(providerGroup, archive)}
                       disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { archiveSpeedsByGroup[providerGroup] = event.currentTarget.value }}
+                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
                     >
                       {#each archiveSpeeds as speed (speed)}
                         <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
@@ -625,6 +681,18 @@
                 <div class="archive-toolbar">
                   <strong>Archive headers</strong>
                   {#if archive?.state === 'running'}
+                    <label class="run-size">
+                      Fetch speed
+                      <select
+                        value={archiveSpeedValue(providerGroup, archive)}
+                        disabled={!provider || !!providerProblem || !!archiveAction}
+                        onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
+                      >
+                        {#each archiveSpeeds as speed (speed)}
+                          <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
+                        {/each}
+                      </select>
+                    </label>
                     <button
                       type="button"
                       class="button-ghost"
@@ -652,9 +720,9 @@
                   <label>
                     Fetch speed
                     <select
-                      value={archiveSpeedsByGroup[providerGroup] ?? 'auto'}
+                      value={archiveSpeedValue(providerGroup, archive)}
                       disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { archiveSpeedsByGroup[providerGroup] = event.currentTarget.value }}
+                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
                     >
                       {#each archiveSpeeds as speed (speed)}
                         <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>

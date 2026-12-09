@@ -493,6 +493,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/providers/{name}/groups/archive/speed": {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the fetch speed of the active archive run
+         * @description Applies the new speed without restarting the run. Growing adds workers for unclaimed batches immediately; shrinking lets excess workers finish their current batch before retiring.
+         */
+        post: operations["setGroupArchiveSpeed"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/providers/{name}/groups/archive/failed": {
         parameters: {
             query: {
@@ -1033,6 +1057,8 @@ export interface components {
             activeRanges?: components["schemas"]["ArchiveFetchRange"][];
             /** @description Effective concurrent NNTP sessions while the run is active. */
             workers?: number;
+            /** @description Requested fetch speed — "auto" or a fixed worker count. Present once a run reports progress. */
+            speed?: string;
             /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
             failedRanges?: components["schemas"]["ArchiveFailedRange"][];
             error?: string;
@@ -2278,6 +2304,44 @@ export interface operations {
             400: components["responses"]["InvalidRequest"];
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
+            503: components["responses"]["Unavailable"];
+        };
+    };
+    setGroupArchiveSpeed: {
+        parameters: {
+            query: {
+                group: string;
+            };
+            header?: never;
+            path: {
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Fixed concurrent NNTP sessions for the rest of the run. */
+                    workers?: number;
+                    /** @description Let the run adapt its session count between 1 and 8. Provide either workers or auto, not both. */
+                    auto?: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["GroupArchiveStatus"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            404: components["responses"]["NotFound"];
+            /** @description No archive run is active for this provider and group. */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorReply"];
+                };
+            };
             503: components["responses"]["Unavailable"];
         };
     };

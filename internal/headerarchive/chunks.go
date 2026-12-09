@@ -60,7 +60,11 @@ type Progress struct {
 	ActiveRanges []ActiveRange `json:"activeRanges,omitempty"`
 	// Workers reports the effective concurrent NNTP session count while a run
 	// is active. It is zero when no fetch is in flight.
-	Workers      int `json:"workers,omitempty"`
+	Workers int `json:"workers,omitempty"`
+	// Speed is the requested fetch speed: "auto" or a fixed worker count.
+	// Workers remains the effective session count, which can differ while a
+	// live speed change drains or ramps the pool.
+	Speed        string `json:"speed,omitempty"`
 	retentionGap bool
 }
 
@@ -91,6 +95,54 @@ type RunOptions struct {
 	catchup      bool
 	onChunkSaved func(bounds)
 	index        *RangeIndex
+	// speed carries live fetch-speed changes into the fetch pool. Nil keeps
+	// the pool on the speed chosen by Workers for the whole run.
+	speed *FetchSpeed
+}
+
+// FetchSpeed carries live fetch-speed changes into a running fetch pool.
+// Auto selects adaptive concurrency; Workers selects a fixed session count.
+type FetchSpeed struct {
+	mu      sync.Mutex
+	workers int
+	auto    bool
+	changed chan struct{}
+}
+
+// newFetchSpeed records the starting speed: Auto when workers is 0.
+func newFetchSpeed(workers int) *FetchSpeed {
+	speed := &FetchSpeed{changed: make(chan struct{}, 1)}
+	speed.workers, speed.auto = workers, workers == 0
+	return speed
+}
+
+// Set records the requested speed and wakes the fetch pool. Workers is the
+// fixed session count and is ignored when Auto is true.
+func (s *FetchSpeed) Set(workers int, auto bool) {
+	s.mu.Lock()
+	s.workers, s.auto = workers, auto
+	s.mu.Unlock()
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
+}
+
+// current returns the latest requested speed.
+func (s *FetchSpeed) current() (workers int, auto bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.workers, s.auto
+}
+
+// speedLabel renders the requested fetch speed for status: "auto" or the
+// fixed worker count the operator chose, unclamped by the provider limit.
+// Workers remains the effective session count.
+func speedLabel(workers int, auto bool) string {
+	if auto {
+		return "auto"
+	}
+	return strconv.Itoa(max(workers, 1))
 }
 
 // Validate ensures the run selects one kind of archive range.
@@ -227,13 +279,23 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	}
 
 	progress := Progress{TargetPositions: target.Last - target.First + 1, retentionGap: retentionGap}
+	// Report the requested speed while saved-range verification runs; the
+	// fetch pool keeps it current through live speed changes.
+	emitProgress := func() {
+		requestedWorkers, requestedAuto := options.Workers, options.Workers == 0
+		if options.speed != nil {
+			requestedWorkers, requestedAuto = options.speed.current()
+		}
+		progress.Speed = speedLabel(requestedWorkers, requestedAuto)
+		update(progress)
+	}
 	var covered []bounds
 	if !options.catchup {
 		progress.CheckingSaved = true
-		update(progress)
+		emitProgress()
 		verified := func(reused int64) {
 			progress.ReusedPositions += reused
-			update(progress)
+			emitProgress()
 		}
 		if options.index != nil {
 			covered, err = coveredRangesIndexed(ctx, dataset, options.index, providerName, group, header, target, verified)
@@ -242,7 +304,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		}
 		progress.CheckingSaved = false
 	}
-	update(progress)
+	emitProgress()
 	if err != nil {
 		return err
 	}
@@ -255,7 +317,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	if !ascending {
 		slices.Reverse(gaps)
 	}
-	update(progress)
+	emitProgress()
 	tasks := chunkTasks(gaps, ascending)
 	if len(tasks) == 0 {
 		return nil
@@ -287,14 +349,21 @@ func chunkTasks(gaps []bounds, ascending bool) []bounds {
 // pull batches from a shared queue, so completion order does not matter.
 // Auto mode starts at one worker, adds one after autoRampStreak consecutive
 // saved chunks, and halves the target on transient NNTP failures; a fixed
-// RunOptions.Workers count skips the adaptation. The pool never exceeds
-// MaxFetchWorkers or the provider's connection limit.
+// RunOptions.Workers count skips the adaptation. A live FetchSpeed change
+// grows the pool immediately for unclaimed batches and drains excess workers
+// after their current batch. The pool never exceeds MaxFetchWorkers or the
+// provider's connection limit.
 func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider, providerName, group string, tasks []bounds, options RunOptions, progress *Progress, update func(Progress), initial *nntp.Session, fetchStarted time.Time) error {
 	ceiling := min(MaxFetchWorkers, provider.ConnectionLimit())
+	speed := options.speed
 	auto := options.Workers == 0
-	target := options.Workers
-	if auto {
-		target = 1
+	modeWorkers := options.Workers
+	if speed != nil {
+		modeWorkers, auto = speed.current()
+	}
+	target := 1
+	if !auto {
+		target = min(max(modeWorkers, 1), ceiling)
 	}
 	target = min(target, ceiling)
 
@@ -307,11 +376,25 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		pending  []bounds   // batches requeued by retired workers
 		inflight int        // pulled batches not yet resolved
 		workers  = map[int]context.CancelFunc{}
+		// retiring marks workers draining after a live speed decrease. They
+		// finish their current batch, then exit without pulling new work.
+		retiring = map[int]bool{}
 		active   = map[bounds]struct{}{}
 		streak   int
 		seq      int
 		wg       sync.WaitGroup
 	)
+
+	// liveWorkers counts workers still allowed to pull new batches.
+	liveWorkers := func() int {
+		count := 0
+		for id := range workers {
+			if !retiring[id] {
+				count++
+			}
+		}
+		return count
+	}
 
 	// emitMu serializes update callbacks, which workers on different
 	// goroutines invoke concurrently.
@@ -329,6 +412,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		snapshot := *progress
 		snapshot.ActiveRanges = ranges
 		snapshot.Workers = len(workers)
+		snapshot.Speed = speedLabel(modeWorkers, auto)
 		mu.Unlock()
 		emitMu.Lock()
 		update(snapshot)
@@ -343,11 +427,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	var runWorker func(id int, wctx context.Context, stop context.CancelFunc, first *nntp.Session)
 	initialSession := initial
 
-	// pull hands out the next batch, preferring requeued work. Callers must
-	// not hold mu.
-	pull := func() (bounds, bool) {
+	// pull hands out the next batch, preferring requeued work. A worker
+	// marked retiring stops pulling so a live speed decrease drains instead
+	// of killing its in-flight chunk. Callers must not hold mu.
+	pull := func(id int) (bounds, bool) {
 		mu.Lock()
 		defer mu.Unlock()
+		if retiring[id] {
+			return bounds{}, false
+		}
 		if n := len(pending); n > 0 {
 			batch := pending[n-1]
 			pending = pending[:n-1]
@@ -387,18 +475,20 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		streak = 0
 		if auto && target > 1 {
 			target = max(1, target/2)
-			for len(workers) > target {
+			for liveWorkers() > target {
 				victim, stop := -1, context.CancelFunc(nil)
 				for id := range workers {
-					if id != self {
+					if id != self && !retiring[id] {
 						victim = id
 						break
 					}
 				}
 				if victim < 0 {
 					for id := range workers {
-						victim = id
-						break
+						if !retiring[id] {
+							victim = id
+							break
+						}
 					}
 				}
 				if victim < 0 {
@@ -406,6 +496,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				}
 				stop = workers[victim]
 				delete(workers, victim)
+				delete(retiring, victim)
 				stop()
 			}
 		}
@@ -457,6 +548,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		defer func() {
 			mu.Lock()
 			delete(workers, id)
+			delete(retiring, id)
 			mu.Unlock()
 		}()
 		session := first
@@ -466,7 +558,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 			}
 		}()
 		for wctx.Err() == nil {
-			batch, ok := pull()
+			batch, ok := pull(id)
 			if !ok {
 				return
 			}
@@ -474,6 +566,17 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				next, ok := acquireSession(id, wctx)
 				if !ok {
 					release(batch, runCtx.Err() == nil && wctx.Err() != nil)
+					return
+				}
+				mu.Lock()
+				retire := retiring[id]
+				mu.Unlock()
+				if retire {
+					// A live speed decrease landed while the session was
+					// being opened; hand the batch back and drain.
+					next.Close()
+					release(batch, true)
+					emit()
 					return
 				}
 				session = next
@@ -536,7 +639,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				streak = 0
 				if auto && target < ceiling {
 					target++
-					if len(workers) < target {
+					if liveWorkers() < target {
 						spawn()
 					}
 				}
@@ -561,13 +664,63 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		wg.Go(func() { runWorker(id, wctx, stop, first) })
 	}
 
+	// applySpeed reconciles the pool with the latest requested speed. Growing
+	// spawns workers immediately for unclaimed batches; shrinking marks the
+	// excess workers retiring so they finish their current batch and then
+	// exit. Switching to Auto resumes adapting from the live worker count.
+	applySpeed := func() {
+		if speed == nil {
+			return
+		}
+		requested, wantAuto := speed.current()
+		mu.Lock()
+		auto = wantAuto
+		modeWorkers = requested
+		if wantAuto {
+			target = min(max(liveWorkers(), 1), ceiling)
+		} else {
+			target = min(max(modeWorkers, 1), ceiling)
+		}
+		for liveWorkers() < target {
+			spawn()
+		}
+		for id := range workers {
+			if liveWorkers() <= target {
+				break
+			}
+			if !retiring[id] {
+				retiring[id] = true
+			}
+		}
+		mu.Unlock()
+		emit()
+	}
+
 	mu.Lock()
 	for range target {
 		spawn()
 	}
 	mu.Unlock()
 	emit()
+
+	// A watcher applies live speed changes between chunk assignments.
+	watcher := sync.WaitGroup{}
+	if speed != nil {
+		watcher.Add(1)
+		go func() {
+			defer watcher.Done()
+			for {
+				select {
+				case <-runCtx.Done():
+					return
+				case <-speed.changed:
+					applySpeed()
+				}
+			}
+		}()
+	}
 	wg.Wait()
+	watcher.Wait()
 	emit()
 
 	mu.Lock()

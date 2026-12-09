@@ -155,6 +155,53 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// groupArchiveSpeed applies a live fetch-speed change to the active archive
+// run for the selected provider and group.
+func (h searchHandlers) groupArchiveSpeed(w http.ResponseWriter, r *http.Request) {
+	pilot := h.options.HeaderArchive
+	if pilot == nil {
+		writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "archive_disabled", Message: "Set NZBSCOUT_HEADER_ARCHIVE_DIR to enable the header archive pilot."})
+		return
+	}
+	name, group := r.PathValue("name"), r.URL.Query().Get("group")
+	if !h.savedArchiveGroup(group) {
+		h.failure(w, invalidQuery("Choose a saved Direct search group."))
+		return
+	}
+	if h.configuredProvider(w, name) == nil {
+		return
+	}
+	var input struct {
+		Workers *int `json:"workers"`
+		Auto    bool `json:"auto"`
+	}
+	if err := decodeJSON(w, r, &input, false); err != nil {
+		h.failure(w, err)
+		return
+	}
+	if input.Auto && input.Workers != nil {
+		h.failure(w, invalidQuery("Choose either a fixed fetch speed or Auto."))
+		return
+	}
+	workers := 0
+	if input.Workers != nil {
+		if *input.Workers < 1 || *input.Workers > headerarchive.MaxFetchWorkers {
+			h.failure(w, invalidQuery("Choose a fixed fetch speed from 1 to 8 workers."))
+			return
+		}
+		workers = *input.Workers
+	} else if !input.Auto {
+		h.failure(w, invalidQuery("Choose a fixed fetch speed or Auto."))
+		return
+	}
+	status, applied := pilot.SetSpeed(name, group, workers, input.Auto)
+	if !applied {
+		writeProblem(w, http.StatusConflict, &domain.Problem{Code: "archive_not_running", Message: "No header archive run is active for this provider and group."})
+		return
+	}
+	writeJSON(w, http.StatusOK, status)
+}
+
 // clearArchiveFailed removes failed range marks so later runs retry them.
 func (h searchHandlers) clearArchiveFailed(w http.ResponseWriter, r *http.Request) {
 	pilot := h.options.HeaderArchive

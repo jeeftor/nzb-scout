@@ -241,6 +241,113 @@ func TestArchiveRunAutoRampsAndBacksOff(t *testing.T) {
 	}
 }
 
+func TestArchiveRunLiveSpeedGrowsPool(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, _ := startPoolProvider(t, 8, group, 1, 50000, 60*time.Millisecond, 0, 0)
+	speed := newFetchSpeed(1)
+	recorder := &progressRecorder{}
+	var grew atomic.Bool
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 1, speed: speed}, provider, func(progress Progress) {
+			recorder.update(progress)
+			if !grew.Load() && progress.ScannedPositions > 0 {
+				grew.Store(true)
+				speed.Set(4, false)
+			}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkFileCount(t, root, group); got != 5 {
+		t.Fatalf("expected 5 published chunks, got %d", got)
+	}
+	if recorder.maxWorkers < 3 {
+		t.Fatalf("live speed increase never added workers: %+v", recorder.workers())
+	}
+	var sawSpeed bool
+	for _, progress := range recorder.updates {
+		if progress.Speed == "4" {
+			sawSpeed = true
+		}
+	}
+	if !sawSpeed {
+		t.Fatalf("status never reported the requested speed: %+v", recorder.updates[len(recorder.updates)-1])
+	}
+}
+
+func TestArchiveRunLiveSpeedShrinksAndDrains(t *testing.T) {
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, stats := startPoolProvider(t, 8, group, 1, 50000, 80*time.Millisecond, 0, 0)
+	speed := newFetchSpeed(4)
+	recorder := &progressRecorder{}
+	var shrank atomic.Bool
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 50000, Workers: 4, speed: speed}, provider, func(progress Progress) {
+			recorder.update(progress)
+			if !shrank.Load() && progress.Workers >= 3 && len(progress.ActiveRanges) >= 2 {
+				shrank.Store(true)
+				speed.Set(1, false)
+			}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkFileCount(t, root, group); got != 5 {
+		t.Fatalf("expected 5 published chunks after drain, got %d", got)
+	}
+	workers := recorder.workers()
+	peak, settled := 0, false
+	for _, count := range workers {
+		peak = max(peak, count)
+		if count == 1 {
+			settled = true
+		}
+	}
+	if peak < 3 || !settled {
+		t.Fatalf("pool did not grow then drain to one worker: %v", workers)
+	}
+	// Draining keeps in-flight chunks alive, so overlap may exceed the new
+	// target briefly but must never exceed the old one.
+	if peak := stats.maxSeen.Load(); peak > 4 {
+		t.Fatalf("drain spawned extra sessions: peak %d", peak)
+	}
+}
+
+func TestArchiveRunLiveSpeedSwitchesToAuto(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	provider, _ := startPoolProvider(t, 8, group, 1, 80000, time.Millisecond, 8, 4)
+	speed := newFetchSpeed(1)
+	recorder := &progressRecorder{}
+	var switched atomic.Bool
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 80000, Workers: 1, speed: speed}, provider, func(progress Progress) {
+			recorder.update(progress)
+			if !switched.Load() && progress.ScannedPositions > 0 {
+				switched.Store(true)
+				speed.Set(0, true)
+			}
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := chunkFileCount(t, root, group); got != 8 {
+		t.Fatalf("expected 8 published chunks, got %d", got)
+	}
+	var sawAuto bool
+	for _, progress := range recorder.updates {
+		if progress.Speed == "auto" {
+			sawAuto = true
+		}
+	}
+	if !sawAuto {
+		t.Fatalf("status never reported Auto after the live switch")
+	}
+}
+
 func TestArchiveRunCancelStopsAllWorkers(t *testing.T) {
 	const group = "alt.binaries.fixture"
 	root := archiveFixtureRoot(t)
