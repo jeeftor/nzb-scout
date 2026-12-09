@@ -9,7 +9,7 @@
 ## Milestone delivery and releases
 
 - Work on a dedicated branch. When a milestone meets its acceptance criteria, squash-merge its pull request into `master` as one commit labeled with the milestone, such as `M1: Service skeleton`, `M2: NZBIndex and SABnzbd`, or `M3: Easynews and NZBLNK`.
-- Release each independently verified, user-testable change in a small batch. Include a user-facing entry in `CHANGELOG.md` for every versioned release.
+- Release each independently verified, user-testable change in a small batch. Include a user-facing entry in `CHANGELOG.md` for every versioned release. Once an implementation change is merged, cut the next SemVer tag in the same session without asking — do not leave merged work unreleased.
 - Use CI for automated checks and container smoke tests. Run acceptance that needs real providers or SABnzbd on a deployed test host. Record which checks ran and their results. Keep site-specific deployment files and credentials outside this repository.
 - Follow the [release spec](spec/release.md) for publishing. Publish container images from SemVer tags on `master`. Reuse the successful PR check only when its tested tree matches the tree being published. Milestone numbers label commits. SemVer tags identify versioned releases starting at M7.
 
