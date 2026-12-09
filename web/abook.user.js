@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.7
+// @version      1.0.8
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @run-at       document-idle
@@ -56,6 +56,15 @@
       outline: 2px solid #b97814;
       outline-offset: 3px;
     }
+    [data-nzb-scout-signin] {
+      margin: 2rem auto;
+      max-width: 34rem;
+      padding: 1rem 1.25rem;
+      border: 1px solid rgb(127 127 127 / 35%);
+      border-radius: 12px;
+      text-align: center;
+    }
+    [data-nzb-scout-signin] p { margin: 0 0 .75rem; }
   `;
   document.head.append(style);
 
@@ -212,7 +221,82 @@
     return row;
   }
 
+  const returnKey = 'nzb-scout:return-to';
+  const returnTTL = 15 * 60 * 1000;
+
+  function fetchGuest() {
+    return fetch('/', { credentials: 'include', cache: 'no-store' })
+      .then(response => response.text())
+      .then(html => html.includes('abook-nav--guest') || html.includes('abook-guest-btn'))
+      .catch(() => false);
+  }
+
+  function missingDiscussion() {
+    if (!/^\/d\/[1-9][0-9]{0,19}(?:[-/]|$)/.test(location.pathname)) return false;
+    if (document.querySelector('.PostStream, .DiscussionHero')) return false;
+    return /could not be found/i.test(document.querySelector('.container')?.innerText ?? '');
+  }
+
+  function signInCard() {
+    let card = document.querySelector('[data-nzb-scout-signin]');
+    if (card) return card;
+    card = document.createElement('div');
+    card.dataset.nzBScoutSignin = '';
+    const note = document.createElement('p');
+    note.textContent = 'This discussion is for abook.link members. You\u2019re signed out, so the forum shows a not-found page.';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'abook-btn';
+    button.textContent = 'Sign in to abook.link';
+    button.addEventListener('click', () => {
+      try {
+        localStorage.setItem(returnKey, JSON.stringify({ url: location.href.split('#')[0], at: Date.now() }));
+      } catch { /* storage unavailable */ }
+      location.href = '/';
+    });
+    card.append(note, button);
+    (document.querySelector('.container') ?? document.body).append(card);
+    return card;
+  }
+
+  let signInPath = '';
+  function maybeSignInCard() {
+    if (signInPath === location.pathname) return;
+    signInPath = location.pathname;
+    fetchGuest().then(guest => {
+      if (guest && missingDiscussion()) signInCard();
+      else document.querySelector('[data-nzb-scout-signin]')?.remove();
+    });
+  }
+
+  function watchReturn() {
+    const clear = () => { try { localStorage.removeItem(returnKey); } catch { /* ignore */ } };
+    let target = '';
+    try {
+      const saved = JSON.parse(localStorage.getItem(returnKey) ?? 'null');
+      if (saved && typeof saved.url === 'string' && saved.url.startsWith(`${location.origin}/d/`) &&
+          Date.now() - saved.at < returnTTL) target = saved.url;
+    } catch { /* ignore */ }
+    if (!target || location.href.split('#')[0] === target) { clear(); return; }
+    const timer = setInterval(() => {
+      let saved;
+      try { saved = JSON.parse(localStorage.getItem(returnKey) ?? 'null'); } catch { saved = null; }
+      if (!saved || Date.now() - saved.at >= returnTTL) { clearInterval(timer); return; }
+      fetchGuest().then(guest => {
+        if (guest) return;
+        clearInterval(timer);
+        clear();
+        location.replace(saved.url);
+      });
+    }, 2000);
+  }
+
   function scan() {
+    if (missingDiscussion()) {
+      maybeSignInCard();
+      return;
+    }
+    document.querySelector('[data-nzb-scout-signin]')?.remove();
     const discussion = /^\/d\/([1-9][0-9]{0,19})(?:[-/]|$)/.exec(location.pathname);
     if (location.origin !== 'https://abook.link' || !discussion) {
       document.querySelectorAll(rowSelector).forEach(row => row.remove());
@@ -289,5 +373,6 @@
     attributeFilter: ['class'],
   });
   window.addEventListener('popstate', queueScan);
+  watchReturn();
   scan();
 })();

@@ -102,4 +102,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M67 | **Archive fetch retries** (header-archive-pilot.md). Retry transient NNTP failures during archive runs with backoff and a bounded budget, then report the exhausted error on Headers. | Verify a flaky provider recovers mid-run, a dead provider fails after the budget with saved ranges intact, and fatal errors still stop immediately. |
 
+| M68 | **Signed-out discussion recovery** (ui.md). Detect the forum's not-found page for signed-out visitors and offer a sign-in path that returns to the discussion. | Verify the prompt appears only when signed out, the return link survives login, and member views are untouched. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
