@@ -2,10 +2,13 @@ package headerarchive
 
 import (
 	"bufio"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -345,6 +348,121 @@ func TestArchiveRunLiveSpeedSwitchesToAuto(t *testing.T) {
 	}
 	if !sawAuto {
 		t.Fatalf("status never reported Auto after the live switch")
+	}
+}
+
+func TestProgressEventFeedStaysBounded(t *testing.T) {
+	var progress Progress
+	for i := 0; i < archiveEventLimit+30; i++ {
+		progress.recordEvent(ArchiveEvent{Kind: eventCompleted, First: fmt.Sprint(i + 1), Last: fmt.Sprint(i + 1)})
+	}
+	if len(progress.Events) != archiveEventLimit {
+		t.Fatalf("event feed kept %d entries, want %d", len(progress.Events), archiveEventLimit)
+	}
+	// The oldest 30 events rolled off; the feed keeps the newest entries in
+	// order with non-decreasing timestamps.
+	if progress.Events[0].First != "31" || progress.Events[len(progress.Events)-1].First != fmt.Sprint(archiveEventLimit+30) {
+		t.Fatalf("event feed bounds = %s..%s", progress.Events[0].First, progress.Events[len(progress.Events)-1].First)
+	}
+	for i := 1; i < len(progress.Events); i++ {
+		if progress.Events[i].At.Before(progress.Events[i-1].At) {
+			t.Fatalf("event feed out of order at %d", i)
+		}
+	}
+}
+
+func TestArchiveRunReportsChunkLifecycle(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Two chunks; the first OVER fails once so its batch retries in place.
+	provider, _ := startPoolProvider(t, 2, group, 1, 20000, time.Millisecond, 0, 1)
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	recorder := &progressRecorder{}
+	err := Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 20000, Workers: 1, logger: logger}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var sawRetrying, sawFirstTry bool
+	phases := map[string]bool{}
+	for _, progress := range recorder.updates {
+		if progress.Phase != "" {
+			phases[progress.Phase] = true
+		}
+		for _, active := range progress.ActiveRanges {
+			if active.First != "10001" || active.Last != "20000" {
+				continue
+			}
+			if active.Attempt == 1 && active.LastError == "" && active.ElapsedMs >= 0 {
+				sawFirstTry = true
+			}
+			if active.Attempt > 1 && active.LastError != "" {
+				sawRetrying = true
+			}
+		}
+	}
+	if !sawFirstTry || !sawRetrying {
+		t.Fatalf("active range never reported attempt lifecycle: first=%v retry=%v", sawFirstTry, sawRetrying)
+	}
+	// Two chunks on one worker pass through fetching into the finishing tail.
+	if !phases["fetching"] || !phases["finishing"] {
+		t.Fatalf("run never reported fetching/finishing phases: %v", phases)
+	}
+
+	final := recorder.updates[len(recorder.updates)-1]
+	kinds := make([]string, 0, len(final.Events))
+	for _, event := range final.Events {
+		kinds = append(kinds, event.Kind)
+		if event.At.IsZero() {
+			t.Fatalf("event missing timestamp: %+v", event)
+		}
+	}
+	want := []string{eventStarted, eventRetry, eventCompleted, eventStarted, eventCompleted}
+	if fmt.Sprint(kinds) != fmt.Sprint(want) {
+		t.Fatalf("event kinds = %v, want %v", kinds, want)
+	}
+	retry := final.Events[1]
+	if retry.Attempt != 2 || retry.Error == "" || retry.BackoffMs <= 0 || retry.First != "10001" || retry.Last != "20000" {
+		t.Fatalf("retry event = %+v", retry)
+	}
+	completed := final.Events[2]
+	if completed.Headers != 0 || completed.Bytes <= 0 || completed.DurationMs < 0 {
+		t.Fatalf("completed event = %+v", completed)
+	}
+	// Positions serialize as strings so they survive JavaScript clients.
+	encoded, err := json.Marshal(retry)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"first":"10001"`) || !strings.Contains(string(encoded), `"last":"20000"`) {
+		t.Fatalf("event positions did not serialize as strings: %s", encoded)
+	}
+
+	// Structured logs fire once per retry attempt and once per saved batch.
+	var retries, saved int
+	for _, line := range bytes.Split(bytes.TrimSpace(logs.Bytes()), []byte("\n")) {
+		var entry map[string]any
+		if err := json.Unmarshal(line, &entry); err != nil {
+			t.Fatal(err)
+		}
+		switch entry["msg"] {
+		case "Header archive chunk retrying":
+			retries++
+			if entry["attempt"] != float64(2) || entry["error"] == "" || entry["backoffMs"] == nil {
+				t.Fatalf("retry log missing fields: %v", entry)
+			}
+		case "Header archive chunk saved":
+			saved++
+			if entry["headers"] == nil || entry["bytes"] == nil || entry["durationMs"] == nil {
+				t.Fatalf("saved log missing fields: %v", entry)
+			}
+		}
+	}
+	if retries != 1 || saved != 2 {
+		t.Fatalf("log lines: %d retries, %d saved; want 1 and 2", retries, saved)
 	}
 }
 

@@ -1454,6 +1454,7 @@ components:
         fetchedHeaders: {type: integer, minimum: 0}
         reusedPositions: {type: integer, minimum: 0}
         checkingSaved: {type: boolean, description: The archive is verifying existing batches before fetching uncovered positions.}
+        phase: {type: string, enum: [connecting, reconciling, checkingSaved, fetching, finishing], description: Current run lifecycle stage while a run is active.}
         fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
         skippedFailedPositions: {type: integer, format: int64, minimum: 0, description: Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.}
@@ -1463,6 +1464,10 @@ components:
           items: {$ref: '#/components/schemas/ArchiveFetchRange'}
         workers: {type: integer, minimum: 1, maximum: 8, description: Effective concurrent NNTP sessions while the run is active.}
         speed: {type: string, description: Requested fetch speed — "auto" or a fixed worker count. Present once a run reports progress.}
+        events:
+          type: array
+          description: Bounded feed of the most recent chunk lifecycle transitions during the fetch phase, oldest first. Capped so older events roll off; cleared when a new run starts.
+          items: {$ref: '#/components/schemas/ArchiveRunEvent'}
         failedRanges:
           type: array
           description: Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared.
@@ -1475,6 +1480,25 @@ components:
       properties:
         first: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of an in-flight chunk.}
         last: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of an in-flight chunk.}
+        attempt: {type: integer, minimum: 1, description: Current fetch attempt of the chunk; the first try is 1. Present once the chunk reports progress.}
+        lastError: {type: string, description: Last transient NNTP error while the chunk retries.}
+        elapsedMs: {type: integer, format: int64, minimum: 0, description: How long the chunk has been in flight.}
+    ArchiveRunEvent:
+      type: object
+      additionalProperties: false
+      required: [at, kind, first, last]
+      properties:
+        at: {type: string, format: date-time, description: When the transition was recorded.}
+        kind: {type: string, enum: [started, completed, retry, failed], description: Chunk lifecycle transition.}
+        first: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk.}
+        last: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk.}
+        attempt: {type: integer, minimum: 1, description: Upcoming attempt number on retry events.}
+        attempts: {type: integer, minimum: 1, description: Total fetch attempts on failed events.}
+        error: {type: string, description: Last transient or terminal NNTP error.}
+        backoffMs: {type: integer, format: int64, minimum: 0, description: Wait before the next attempt on retry events.}
+        headers: {type: integer, format: int64, minimum: 0, description: Usable headers saved on completed events.}
+        bytes: {type: integer, format: int64, minimum: 0, description: Compressed bytes written on completed events.}
+        durationMs: {type: integer, format: int64, minimum: 0, description: Fetch time of the chunk on completed events.}
     ArchiveFailedRange:
       type: object
       additionalProperties: false

@@ -189,6 +189,20 @@ func TestCompletenessHTTPAndProviderDiagnostic(t *testing.T) {
 				if status.TargetPositions != expected.TargetPositions || status.FetchedHeaders != expected.FetchedHeaders || status.ReusedPositions != expected.ReusedPositions {
 					t.Fatalf("archive run %d = %+v", iteration, status)
 				}
+				if iteration == 0 {
+					// The first run fetched one batch, so its status keeps the
+					// chunk lifecycle feed: started then completed.
+					kinds := make([]string, 0, len(status.Events))
+					for _, event := range status.Events {
+						kinds = append(kinds, event.Kind)
+					}
+					if fmt.Sprint(kinds) != fmt.Sprint([]string{"started", "completed"}) {
+						t.Fatalf("archive events = %v", status.Events)
+					}
+					if status.Events[1].Headers != 1 {
+						t.Fatalf("completed event headers = %+v", status.Events[1])
+					}
+				}
 				checkContract(t, http.MethodGet, archivePath, response)
 				break
 			}

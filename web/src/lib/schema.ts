@@ -1042,6 +1042,11 @@ export interface components {
             /** @description The archive is verifying existing batches before fetching uncovered positions. */
             checkingSaved?: boolean;
             /**
+             * @description Current run lifecycle stage while a run is active.
+             * @enum {string}
+             */
+            phase?: "connecting" | "reconciling" | "checkingSaved" | "fetching" | "finishing";
+            /**
              * Format: int64
              * @description Time through the latest new batch, excluding initial planning and reuse verification.
              */
@@ -1059,6 +1064,8 @@ export interface components {
             workers?: number;
             /** @description Requested fetch speed — "auto" or a fixed worker count. Present once a run reports progress. */
             speed?: string;
+            /** @description Bounded feed of the most recent chunk lifecycle transitions during the fetch phase, oldest first. Capped so older events roll off; cleared when a new run starts. */
+            events?: components["schemas"]["ArchiveRunEvent"][];
             /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
             failedRanges?: components["schemas"]["ArchiveFailedRange"][];
             error?: string;
@@ -1068,6 +1075,57 @@ export interface components {
             first: string;
             /** @description Last article position of an in-flight chunk. */
             last: string;
+            /** @description Current fetch attempt of the chunk; the first try is 1. Present once the chunk reports progress. */
+            attempt?: number;
+            /** @description Last transient NNTP error while the chunk retries. */
+            lastError?: string;
+            /**
+             * Format: int64
+             * @description How long the chunk has been in flight.
+             */
+            elapsedMs?: number;
+        };
+        ArchiveRunEvent: {
+            /**
+             * Format: date-time
+             * @description When the transition was recorded.
+             */
+            at: string;
+            /**
+             * @description Chunk lifecycle transition.
+             * @enum {string}
+             */
+            kind: "started" | "completed" | "retry" | "failed";
+            /** @description First article position of the chunk. */
+            first: string;
+            /** @description Last article position of the chunk. */
+            last: string;
+            /** @description Upcoming attempt number on retry events. */
+            attempt?: number;
+            /** @description Total fetch attempts on failed events. */
+            attempts?: number;
+            /** @description Last transient or terminal NNTP error. */
+            error?: string;
+            /**
+             * Format: int64
+             * @description Wait before the next attempt on retry events.
+             */
+            backoffMs?: number;
+            /**
+             * Format: int64
+             * @description Usable headers saved on completed events.
+             */
+            headers?: number;
+            /**
+             * Format: int64
+             * @description Compressed bytes written on completed events.
+             */
+            bytes?: number;
+            /**
+             * Format: int64
+             * @description Fetch time of the chunk on completed events.
+             */
+            durationMs?: number;
         };
         ArchiveFailedRange: {
             /**

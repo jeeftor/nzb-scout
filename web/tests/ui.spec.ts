@@ -1220,9 +1220,16 @@ test('Headers exposes archive actions and progress without expanding the tools',
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
         : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000,
             activeRanges: [
-              { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n) },
-              { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n) },
-            ], workers: 4 };
+              { first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, lastError: 'TLS timeout', elapsedMs: 41200 },
+              { first: String(firstArticle + 17000n), last: String(firstArticle + 17999n), attempt: 1, elapsedMs: 8300 },
+            ], workers: 4, phase: 'fetching',
+            events: [
+              { at: '2026-12-09T12:00:00Z', kind: 'started', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n) },
+              { at: '2026-12-09T12:00:04Z', kind: 'retry', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 2, error: 'TLS timeout', backoffMs: 4000 },
+              { at: '2026-12-09T12:00:11Z', kind: 'retry', first: String(firstArticle + 15000n), last: String(firstArticle + 15999n), attempt: 3, error: 'TLS timeout', backoffMs: 8000 },
+              { at: '2026-12-09T12:00:13Z', kind: 'started', first: String(firstArticle + 17000n), last: String(firstArticle + 17999n) },
+              { at: '2026-12-09T12:00:14Z', kind: 'completed', first: String(firstArticle + 12000n), last: String(firstArticle + 12999n), headers: 10000, bytes: 512000, durationMs: 41800 },
+            ] };
       return route.fulfill({ status: 202, json: status });
     }
     if (request.method() === 'DELETE') {
@@ -1289,6 +1296,14 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const fetchingCells = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.cell-fetching');
   await expect(fetchingCells).not.toHaveCount(0);
   expect(await fetchingCells.count()).toBeLessThan(2000);
+  // The live activity feed shows the most recent chunk events, and a
+  // retrying in-flight range reports its attempt and last error.
+  const activity = page.getByRole('list', { name: `Archive activity for ${group}` });
+  await expect(activity).toBeVisible();
+  await expect(page.getByText('Fetching batches', { exact: true })).toBeVisible();
+  await expect(activity.locator('li')).toHaveCount(5);
+  await expect(activity).toContainText('retry 3 · TLS timeout');
+  await expect(activity).toContainText('10,000 headers in 41.8 s');
   await expect(page.locator('dl > div').filter({ hasText: 'Fetch workers' })).toContainText('4');
   expect(starts).toEqual([{ positions: 1000000, workers: 4 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
@@ -1297,6 +1312,12 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(rate).toHaveText('Headers/min5,000');
   await expect(estimate).toHaveText('Estimated time left20 min');
   await expect(estimate).toBeInViewport();
+  // Hovering a fetching cell scrolls the grid into view, so check the
+  // retrying range's attempt and last error after the viewport assertion.
+  await fetchingCells.first().hover();
+  const gridDetail = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.grid-detail');
+  await expect(gridDetail).toContainText('attempt 3');
+  await expect(gridDetail).toContainText('last error: TLS timeout');
   await page.screenshot({ path: testInfo.outputPath('headers-active-archive.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
