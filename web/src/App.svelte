@@ -15,7 +15,7 @@
   type ArchiveActivity = paths['/api/v1/header-archive/activity']['get']['responses'][200]['content']['application/json'];
   const url = new URL(window.location.href);
   const tabs = [
-    { path: '/search', label: 'Search' },
+    { path: '/search', label: 'NZB Search' },
     { path: '/abook', label: 'abook.link' },
     { path: '/history', label: 'History' },
     { path: '/headers', label: 'Headers' },
