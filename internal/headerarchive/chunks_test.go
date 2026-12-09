@@ -319,3 +319,80 @@ func testProvider(t *testing.T, calls ...[]exchange) *nntp.Provider {
 		Username: "fixture", Password: "fixture", Connections: 1,
 	})
 }
+
+func shrinkChunkRetry(t *testing.T) {
+	t.Helper()
+	budget, min, max := chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff
+	chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = 200*time.Millisecond, time.Millisecond, 4*time.Millisecond
+	t.Cleanup(func() {
+		chunkRetryBudget, chunkRetryMinBackoff, chunkRetryMaxBackoff = budget, min, max
+	})
+}
+
+func TestArchiveRunRetriesTransientNNTPFailure(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider := testProvider(t,
+		[]exchange{
+			{"GROUP " + group, "211 50000 10001 50000 " + group + "\r\n"},
+			{"OVER 40001-40001", "423 empty\r\n"},
+			{"OVER 40001-50000", "503 service unavailable\r\n"},
+		},
+		[]exchange{
+			{"GROUP " + group, "211 50000 10001 50000 " + group + "\r\n"},
+			{"OVER 40001-50000", "423 empty\r\n"},
+		},
+	)
+	if err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, nil); err != nil {
+		t.Fatalf("transient NNTP failure was not retried: %v", err)
+	}
+}
+
+func TestArchiveRunFailsAfterRetryBudget(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	calls := [][]exchange{
+		{
+			{"GROUP " + group, "211 50000 10001 50000 " + group + "\r\n"},
+			{"OVER 40001-40001", "423 empty\r\n"},
+			{"OVER 40001-50000", "503 service unavailable\r\n"},
+		},
+	}
+	for i := 0; i < 300; i++ {
+		calls = append(calls, []exchange{
+			{"GROUP " + group, "211 50000 10001 50000 " + group + "\r\n"},
+			{"OVER 40001-50000", "503 service unavailable\r\n"},
+		})
+	}
+	provider := testProvider(t, calls...)
+	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, nil)
+	if err == nil || !strings.Contains(err.Error(), "stayed unavailable") {
+		t.Fatalf("expected retry-budget exhaustion, got %v", err)
+	}
+}
+
+func TestArchiveRunDoesNotRetryPermanentNNTPFailure(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	provider := testProvider(t, []exchange{
+		{"GROUP " + group, "211 50000 10001 50000 " + group + "\r\n"},
+		{"OVER 40001-40001", "423 empty\r\n"},
+		{"OVER 40001-50000", "430 no such article\r\n"},
+	})
+	err := Run(t.Context(), root, "fixture", group, RunOptions{Positions: 10000}, provider, nil)
+	if err == nil || strings.Contains(err.Error(), "stayed unavailable") {
+		t.Fatalf("permanent NNTP failure should stop immediately, got %v", err)
+	}
+}
