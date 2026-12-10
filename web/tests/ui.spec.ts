@@ -185,6 +185,17 @@ test('the first-visit guide can be dismissed for the current page without browse
   await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeFocused();
 });
 
+async function themeColor(page: Page, token: string) {
+  return page.evaluate((name) => {
+    const sample = document.createElement('span');
+    sample.style.color = `var(${name})`;
+    document.body.append(sample);
+    const color = getComputedStyle(sample).color;
+    sample.remove();
+    return color;
+  }, token);
+}
+
 async function checkAccessibility(page: Page) {
   const { violations } = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
   expect(violations).toEqual([]);
@@ -281,7 +292,12 @@ for (const size of [{ name: 'desktop', width: 1440, height: 960 }, { name: 'phon
           if (screen === 'User Script') {
             await page.reload();
             await expect(page.getByRole('heading', { name: 'abook.link', exact: true })).toBeVisible();
-            await expect(page.getByRole('link', { name: 'Install abook.link script' })).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+            const install = page.getByRole('link', { name: 'Install abook.link script' });
+            await expect(install).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+            await expect(install).toHaveCSS('background-color', await themeColor(page, '--action'));
+            await expect(page.locator('[data-userscript-state="missing"]')).toHaveCSS(
+              'background-color', colorScheme === 'light' ? 'rgb(255, 244, 206)' : 'rgb(53, 43, 28)',
+            );
             await expect(page.locator('dd')).toHaveText(new URL(page.url()).origin);
             const updateDetails = page.getByText('How updates work', { exact: true });
             const updateInstructions = page.getByText(/Your userscript manager checks/);
@@ -366,7 +382,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
     expect(new Set(colors).size).toBe(2);
     await page.getByText('Search engines', { exact: true }).click();
     const activity = page.getByRole('region', { name: 'Search engine activity' });
-    await expect(activity.getByRole('button', { name: /NZBIndex.*found/i })).toBeVisible();
+    const found = activity.getByRole('button', { name: /NZBIndex.*found/i });
+    await expect(found).toBeVisible();
+    await expect(found.locator('.lane-fill')).toHaveCSS('background-color', await themeColor(page, '--verdigris'));
     await expect(activity.locator('img')).toHaveCount(2);
     await expect.poll(() => activity.locator('img').evaluateAll((images) => images.every((node) =>
       node instanceof HTMLImageElement && node.alt === '' && node.naturalWidth > 0
@@ -430,7 +448,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
     expect(new Set(badgeColors).size).toBe(3);
     await expect(row('Legacy result').getByRole('listitem')).toHaveText('NZBKing');
     await expect(row('Failed search').getByText('Failed', { exact: true })).toHaveCSS(
-      'color', colorScheme === 'dark' ? 'rgb(255, 153, 162)' : 'rgb(180, 35, 45)',
+      'color', await themeColor(page, '--signal-text'),
     );
     await expect(row('Active search').getByText('Searching')).toBeVisible();
     await expect(row('Cancelled search').getByText('Cancelled', { exact: true })).toBeVisible();
@@ -1296,7 +1314,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.locator('svg.throughput-graph')).toBeVisible({ timeout: 10000 });
   await expect(page.locator('svg.throughput-graph rect.throughput-bar').first()).toBeAttached();
   await expect(page.locator('svg.throughput-graph rect.throughput-bar')).not.toHaveCount(0);
-  await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('value', '20000');
+  const archiveProgress = page.getByRole('progressbar', { name: `Archive progress for ${group}` });
+  await expect(archiveProgress).toHaveAttribute('value', '20000');
+  await expect(archiveProgress).toHaveCSS('accent-color', await themeColor(page, '--timeline'));
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   // The grid highlights every in-flight chunk while the run is active, and
   // the totals show the effective worker count.

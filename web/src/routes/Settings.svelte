@@ -1001,7 +1001,7 @@
   }
   .settings-save p { margin: 0; }
   .failed { color: var(--signal-text); }
-  .pending-note { padding: 8px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-subtle); font-weight: 600; }
+  .pending-note { padding: 8px 12px; border: 1px solid var(--sodium); border-radius: 8px; background: var(--sodium-wash); font-weight: 600; }
   .shortcut-actions, .build-info { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; }
   .shortcut-actions { margin-block-end: 10px; }
   .url-example + .url-example { margin-block-start: 12px; }

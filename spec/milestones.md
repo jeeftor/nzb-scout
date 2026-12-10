@@ -135,4 +135,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M89 | **First stable release** (release.md, testing.md). Publish 1.0 after the deployed candidate passes the upgrade and rollback rehearsal. | Verify existing history and archive state, undated Direct search, archive reuse after restart, a paused SABnzbd test send, and recovery with the prior image and backup. |
 
+| M90 | **Theme color roles** (ui.md). Give light mode neutral surfaces and use shared colors for actions, warnings, activity, success, and errors in both themes. | Verify the Safari warning, primary actions, search outcomes, and archive progress in both themes at desktop and phone widths. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

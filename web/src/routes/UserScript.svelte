@@ -164,6 +164,11 @@
     background: linear-gradient(145deg, var(--action-wash), var(--petrol-raised) 72%);
   }
 
+  :global(:root[data-theme="light"]) .install-panel {
+    border-color: var(--line);
+    background: var(--petrol-raised);
+  }
+
   .install-panel h2 { font-size: clamp(1.25rem, 2.6vw, 1.75rem); }
   p, li { color: var(--lichen); }
   strong { color: var(--bone); }
@@ -214,7 +219,7 @@
   .install-status a { color: var(--action); font-weight: 650; }
   .install-status:global([data-userscript-state='installed']) {
     border-color: var(--verdigris);
-    background: color-mix(in oklch, var(--verdigris) 10%, var(--petrol-raised));
+    background: var(--success-wash);
     color: var(--verdigris);
     font-weight: 700;
   }
@@ -226,7 +231,7 @@
   ol { margin-block: 1rem; padding-inline-start: 1.5rem; }
   li { padding-inline-start: .25rem; }
   li + li { margin-block-start: .75rem; }
-  li::marker { color: var(--sodium-text); font-weight: 750; }
+  li::marker { color: var(--action); font-weight: 750; }
   .steps-panel a { color: var(--action); font-weight: 650; }
   .step-screenshot { display: block; width: fit-content; font-size: var(--t-small); }
   .step-screenshot img {

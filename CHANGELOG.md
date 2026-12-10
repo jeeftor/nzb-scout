@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.5
+
+- Light mode uses slate and white surfaces. Primary actions use violet, warnings get a pale yellow fill in light mode, and progress, success, and errors have consistent accents in both themes.
+
 ## 0.23.4
 
 - The Headers activity badge recovers after a temporary connection error, even when the first status check fails.

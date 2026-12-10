@@ -1063,7 +1063,7 @@
   .group-list { list-style: none; display: grid; gap: .375rem; padding: 0; margin: 0; }
   .group-list li { min-inline-size: 0; padding: .5rem .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); }
   .group-row { display: flex; align-items: center; flex-wrap: wrap; gap: .375rem .75rem; justify-content: space-between; }
-  .archive-workspace .group-list > li { background: light-dark(#fcfbff, var(--surface-subtle)); }
+  .archive-workspace .group-list > li { background: light-dark(var(--petrol-raised), var(--surface-subtle)); }
   .archive-workspace .group-row {
     padding: .375rem .5rem;
     border-radius: .375rem;
@@ -1097,7 +1097,7 @@
   .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
   .sample-controls button { font-size: inherit; }
-  .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--lichen); }
+  .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--timeline); }
   .throughput-figure { margin: .25rem 0 .5rem; }
   .throughput-graph { display: block; inline-size: 100%; block-size: auto; }
   .throughput-graph .throughput-grid { stroke: var(--line); stroke-width: 1; }
@@ -1129,7 +1129,7 @@
     gap: .375rem;
     padding: .625rem .75rem;
     border-color: var(--control-line);
-    background: light-dark(#fcfbff, var(--surface-subtle));
+    background: light-dark(var(--petrol-raised), var(--surface-subtle));
   }
   .group-card .group-row { padding: 0; background: transparent; }
   .group-card .group-name strong { color: var(--timeline); }
@@ -1157,8 +1157,8 @@
     font-weight: 650;
   }
   .chip-live {
-    border-color: var(--verdigris);
-    color: var(--verdigris);
+    border-color: var(--timeline);
+    color: var(--timeline);
     font-weight: 650;
   }
   .archive-actions {
