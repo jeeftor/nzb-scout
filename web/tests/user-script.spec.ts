@@ -535,6 +535,18 @@ test('the User Script page reports the installed userscript version', async ({ p
   await expect(reinstall).toBeVisible();
   await expect(reinstall).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
   await expect(reinstall).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+
+  await status.evaluate((element) => { element.textContent = 'Installed — userscript v1.0.9'; });
+  await expect(page.getByRole('heading', { name: 'Userscript update available' })).toBeVisible();
+  await expect(page.getByText(`You have v1.0.9. This server offers v${await scriptVersion()}.`)).toBeVisible();
+  const update = page.getByRole('link', { name: 'Update script', exact: true });
+  await expect(update).toBeVisible();
+  await expect(update).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+  await expect(reinstall).toHaveCount(0);
+
+  await status.evaluate((element) => { element.textContent = 'Installed — userscript v99.0.0'; });
+  await expect(update).toHaveCount(0);
+  await expect(status).toHaveText('Installed — userscript v99.0.0');
 });
 
 test('the User Script warning shows Safari setup guidance', async ({ page }) => {

@@ -1,9 +1,14 @@
+import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { defineConfig } from 'vite';
 
+const userscript = readFileSync(new URL('./abook.user.js', import.meta.url), 'utf8');
+const userscriptVersion = /^\/\/ @version\s+(\d+\.\d+\.\d+)$/m.exec(userscript)?.[1];
+
 export default defineConfig({
+  define: { 'import.meta.env.NZBSCOUT_USERSCRIPT_VERSION': JSON.stringify(userscriptVersion ?? '') },
   plugins: [svelte(), {
     name: 'additional-runtime-licenses',
     apply: 'build',

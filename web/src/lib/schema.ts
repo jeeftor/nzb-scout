@@ -2516,6 +2516,14 @@ export interface operations {
                     auto?: boolean;
                 } | {
                     /**
+                     * @description Fetch positions after the newest saved batch, up to one million positions.
+                     * @enum {boolean}
+                     */
+                    catchUp: true;
+                    workers?: number;
+                    auto?: boolean;
+                } | {
+                    /**
                      * @description Retry only marked failed positions still within the provider retention bounds.
                      * @enum {boolean}
                      */

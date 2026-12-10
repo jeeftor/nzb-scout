@@ -27,7 +27,7 @@ func TestScheduledCatchupResumesAtNextUnsavedPosition(t *testing.T) {
 	}, []exchange{
 		{"GROUP " + group, "211 20400 1 20400 " + group + "\r\n"},
 	})
-	options := RunOptions{catchup: true}
+	options := RunOptions{CatchUp: true, scheduled: true}
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	err := Run(ctx, pilot.root, "fixture", group, options, provider, func(progress Progress) {
@@ -97,7 +97,7 @@ func TestScheduledCatchupSharesManualRunLease(t *testing.T) {
 	if !started {
 		t.Fatal("could not start manual run")
 	}
-	if _, wait, started := pilot.start("fixture", group, RunOptions{catchup: true}, provider); started || wait != done {
+	if _, wait, started := pilot.start("fixture", group, RunOptions{CatchUp: true, scheduled: true}, provider); started || wait != done {
 		t.Fatal("scheduled run did not receive the active manual run's completion")
 	}
 	pilot.Cancel("fixture", group)

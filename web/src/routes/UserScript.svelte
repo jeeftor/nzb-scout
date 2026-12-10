@@ -17,6 +17,35 @@
   }
 
   const browser = browserName(navigator.userAgent);
+  const scriptVersion: string = import.meta.env.NZBSCOUT_USERSCRIPT_VERSION;
+  let installStatus = $state<HTMLElement>();
+  let installedVersion = $state<string>();
+  const updateAvailable = $derived(installedVersion ? isNewerVersion(scriptVersion, installedVersion) : false);
+
+  function isNewerVersion(available: string, installed: string) {
+    if (!available) return false;
+    const installedParts = installed.split('.').map(Number);
+    const availableParts = available.split('.').map(Number);
+    for (let index = 0; index < availableParts.length; index++) {
+      if (availableParts[index] !== installedParts[index]) return availableParts[index] > installedParts[index];
+    }
+    return false;
+  }
+
+  // Older installed scripts report by updating this element's text.
+  $effect(() => {
+    const status = installStatus;
+    if (!status) return;
+    const readVersion = () => {
+      installedVersion = status.dataset.userscriptState === 'installed'
+        ? /v(\d+\.\d+\.\d+)$/.exec(status.textContent?.trim() ?? '')?.[1]
+        : undefined;
+    };
+    const observer = new MutationObserver(readVersion);
+    observer.observe(status, { attributes: true, attributeFilter: ['data-userscript-state'], childList: true, characterData: true, subtree: true });
+    readVersion();
+    return () => observer.disconnect();
+  });
 
   type Preview = { trigger: HTMLAnchorElement; positionedAbove: boolean; style: string };
   let preview = $state<Preview>();
@@ -65,7 +94,13 @@
 <div class="script-layout">
   <section class="install-panel" aria-labelledby="abook-heading">
     <h2 id="abook-heading">abook.link</h2>
-    <div class="install-status" data-userscript-status data-userscript-state="missing" role="status">
+    {#if updateAvailable}
+      <div class="install-status" role="status">
+        <h3 class="warning-title">Userscript update available</h3>
+        <p>You have v{installedVersion}. This server offers v{scriptVersion}.</p>
+      </div>
+    {/if}
+    <div class="install-status" bind:this={installStatus} hidden={updateAvailable} data-userscript-status data-userscript-state="missing" role="status">
       <h3 class="warning-title"><span aria-hidden="true">!</span> Warning</h3>
       {#if browser === 'Safari'}
         <p><strong>You’re using Safari.</strong> We haven’t verified this userscript setup in Safari.</p>
@@ -77,14 +112,18 @@
           or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.</p>
       {/if}
     </div>
-    <div class="install-target">
+    <div class="install-target" class:update-target={updateAvailable}>
       <dl>
         <dt>Search destination</dt>
         <dd><code>{destination}</code></dd>
       </dl>
       <a class="button-primary install-link" href="/user-script/nzb-scout.user.js">
-        <span class="install-label">Install abook.link script</span>
-        <span class="reinstall-label">Reinstall script</span>
+        {#if updateAvailable}
+          Update script
+        {:else}
+          <span class="install-label">Install abook.link script</span>
+          <span class="reinstall-label">Reinstall script</span>
+        {/if}
       </a>
     </div>
     <details>
@@ -227,7 +266,7 @@
   }
 
   .reinstall-label { display: none; }
-  .install-status:global([data-userscript-state='installed']) + .install-target .install-link {
+  .install-status:global([data-userscript-state='installed']) + .install-target:not(.update-target) .install-link {
     border-color: transparent;
     background: transparent;
     color: var(--action);
