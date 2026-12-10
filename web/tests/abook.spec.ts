@@ -83,6 +83,39 @@ test('searches abook.link and retries a page without losing results or submitted
   expect(Object.fromEntries(queries[3])).toEqual({ title: 'Another Book', narrator: 'Test Reader' });
 });
 
+for (const { key, label, value } of [
+  { key: 'narrator', label: 'Narrator', value: 'Test Reader' },
+  { key: 'series', label: 'Series', value: 'Star Saga' },
+  { key: 'board', label: 'Board slug', value: 'kids-children-12' },
+]) {
+  test(`searches the catalogue using only the ${key} filter in the form and shared URL`, async ({ page }) => {
+    await mockShell(page, true);
+    const queries: Record<string, string>[] = [];
+    await page.route('**/api/v1/abook/books?*', (route) => {
+      queries.push(Object.fromEntries(new URL(route.request().url()).searchParams));
+      return route.fulfill({ json: { items: [], nextBefore: null } });
+    });
+
+    await page.goto('/abook');
+    await page.getByText('More filters', { exact: true }).click();
+    const filter = page.getByLabel(label, { exact: true });
+    const search = page.getByRole('button', { name: 'Search catalogue' });
+    await filter.fill('   ');
+    await expect(search).toBeDisabled();
+    await filter.fill(` ${value} `);
+    await search.click();
+    await expect(page.getByText('No releases found.')).toBeVisible();
+    expect(queries).toEqual([{ [key]: value }]);
+
+    const sharedURL = new URL(page.url());
+    expect(sharedURL.searchParams.get(key)).toBe(value);
+    sharedURL.searchParams.set('auto', '1');
+    await page.goto(sharedURL.toString());
+    await expect(page.getByText('No releases found.')).toBeVisible();
+    expect(queries).toEqual([{ [key]: value }, { [key]: value }]);
+  });
+}
+
 test('directs an unconfigured catalogue to Settings and checks a configured key explicitly', async ({ page }, testInfo) => {
   await mockShell(page, false);
   await page.setViewportSize({ width: 320, height: 844 });
@@ -241,18 +274,18 @@ test('fills the form from URL params without auto-searching and ignores invalid 
   expect(url.searchParams.get('unknown')).toBeNull();
 });
 
-test('does not auto-search without a title or author', async ({ page }) => {
+test('does not auto-search when every filter is blank', async ({ page }) => {
   await mockShell(page, true);
   let bookCalls = 0;
-  await page.route('**/api/v1/abook/books?*', (route) => {
+  await page.route('**/api/v1/abook/books**', (route) => {
     bookCalls++;
     return route.fulfill({ json: { items: [], nextBefore: null } });
   });
 
-  await page.goto('/abook?narrator=Test%20Reader&series=Star%20Saga&auto=1');
+  await page.goto('/abook?narrator=%20%20&series=&unknown=ignored&auto=1');
   await page.getByText('More filters', { exact: true }).click();
-  await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('Test Reader');
-  await expect(page.getByLabel('Series', { exact: true })).toHaveValue('Star Saga');
+  await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('');
+  await expect(page.getByLabel('Series', { exact: true })).toHaveValue('');
   await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
   await page.waitForTimeout(300);
   expect(bookCalls).toBe(0);

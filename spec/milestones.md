@@ -131,4 +131,8 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M87 | **Browser-specific userscript warning** (ui.md). Put a browser-specific setup warning above the install button and show a green confirmation when the script reports its version. | Verify Firefox and Safari warning states, successful detection, and keyboard access to the walkthrough. |
 
+| M88 | **Release readiness fixes** (ui.md, abook-catalogue.md, release.md). Recover the Headers badge after a temporary status failure, enable all supported catalogue filters on their own, and document compatibility and recovery. | Verify a first-request failure followed by successful archive polling. Verify filter-only catalogue searches and links. |
+
+| M89 | **First stable release** (release.md, testing.md). Publish 1.0 after the deployed candidate passes the upgrade and rollback rehearsal. | Verify existing history and archive state, undated Direct search, archive reuse after restart, a paused SABnzbd test send, and recovery with the prior image and backup. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

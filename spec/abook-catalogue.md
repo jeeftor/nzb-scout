@@ -7,7 +7,7 @@ Let users search the abook.link release catalogue from nzb-scout and open a matc
 ## User flow
 
 1. An administrator configures a read-only developer key, if their forum account has catalogue access. Settings includes [the forum’s key-creation guide](https://abook.link/d/112498-making-an-api-key). In **Settings → Connections**, show availability and provide an explicit connection check.
-2. Users open the **abook.link** tab. Above the search form, link to the forum and remind users to sign in before opening a discussion. They enter a title or author, and optionally filter by narrator, series, or board. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
+2. Users open the **abook.link** tab. Above the search form, link to the forum and remind users to sign in before opening a discussion. They enter one or more filters. Title, author, narrator, series, and board each work on their own. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
 3. **Open discussion** opens the canonical HTTPS forum link in a new tab. From the forum, the user can thank the post and start a Usenet search using the installed script. Catalogue browsing creates no Usenet search jobs.
 
 Catalogue search is optional. Without a key, the tab explains the requirement and links to Settings and the Usenet search and userscript remain available. Metadata can be missing on older posts. Explain that narrator filtering covers structured releases.
@@ -39,7 +39,7 @@ Use local HTTP fixtures for credential redaction, a key without scope, expiry or
 
 ## Shareable search URLs
 
-The abook.link tab reads its filters from the page URL on load: `title`, `author`, `narrator`, `series`, and `board` map to the matching form fields. With `auto=1`, the tab submits the search as soon as the fields populate, so a link can run a catalogue search directly. Automatic search still requires a title or author, matching the form's own rule. Submitting the form writes the active filters back to the URL with `replaceState`, so a search stays shareable and reloadable. Unknown parameters are ignored and values are trimmed to the field limits.
+The abook.link tab reads its filters from the page URL on load: `title`, `author`, `narrator`, `series`, and `board` map to the matching form fields. With `auto=1`, the tab submits the search as soon as the fields populate, so a link can run a catalogue search directly. Automatic search and form submission both require at least one nonblank filter. Submitting the form writes the active filters back to the URL with `replaceState`, so a search stays shareable and reloadable. Unknown parameters are ignored and values are trimmed to the field limits.
 
 ## Scout routes
 

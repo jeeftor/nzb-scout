@@ -39,7 +39,7 @@ docker run -d --name nzb-scout --read-only \
   ghcr.io/jeeftor/nzb-scout:latest
 ```
 
-Open `http://127.0.0.1:8080/`, enter a Usenet header, and choose **Search**. Use a versioned image tag when you want to pin a specific release. [Releases](https://github.com/jeeftor/nzb-scout/releases)
+Open `http://127.0.0.1:8080/`, enter a Usenet header, and choose **Search**. Use a versioned image tag when you want to pin a specific release. For existing deployments, [back up your mounts before upgrading](docs/user-guide.md#back-up-before-upgrading). [Releases](https://github.com/jeeftor/nzb-scout/releases)
 
 ## Screenshots
 

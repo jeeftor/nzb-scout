@@ -61,7 +61,7 @@
     void request<Version>('/version', { signal }).then((info) => { version = info; })
       .catch(() => { if (!signal.aborted) version = null; });
     let archiveTimer: ReturnType<typeof setTimeout>;
-    let archiveEnabled = false;
+    let archiveEnabled: boolean | undefined;
     async function readArchiveActivity() {
       try {
         const activity = await request<ArchiveActivity>('/api/v1/header-archive/activity', { signal });
@@ -71,7 +71,7 @@
       } catch {
         if (!signal.aborted) archiveActivity = undefined;
       } finally {
-        if (!signal.aborted && archiveEnabled) archiveTimer = setTimeout(readArchiveActivity, 5000);
+        if (!signal.aborted && archiveEnabled !== false) archiveTimer = setTimeout(readArchiveActivity, 5000);
       }
     }
     void readArchiveActivity();

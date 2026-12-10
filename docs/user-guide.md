@@ -15,13 +15,13 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.yaml -o compose.yaml
+   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.23.4/compose.yaml -o compose.yaml
    ```
 
 2. Create a `.env` file to pin the image version.
 
    ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.9.5
+   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.23.4
    ```
 
 3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
@@ -41,7 +41,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.9.5/compose.setup.yaml -o compose.setup.yaml
+curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.23.4/compose.setup.yaml -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
 (umask 077 && openssl rand -hex 24 > secrets/setup_key)
@@ -129,7 +129,7 @@ Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to t
 
 Create a read-only abook.link developer key with `catalogue:read`. See [Making an API key](https://abook.link/d/112498-making-an-api-key). Save it through authenticated **Settings → Connections → Connection setup**, or set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
 
-Sign in to abook.link in the same browser profile before opening results. Open the **abook.link** tab in Scout, search by title or author, and use **More filters** for narrator, series, or board slug. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
+Sign in to abook.link in the same browser profile before opening results. Open the **abook.link** tab in Scout, search by title, author, narrator, series, or board slug. Use **More filters** to show narrator, series, and board. Any one filter can run a search. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
 
 ## Install the abook.link userscript
 
@@ -146,7 +146,21 @@ Open **How updates work** on the **User Script** tab for update details. The use
 
 ## Update and troubleshoot
 
+### Back up before upgrading
+
+Record the current image tag and keep a copy of your Compose files, overrides, environment file, and mounted secrets with their permissions. Stop nzb-scout before copying its persistent state or taking snapshots. Back up the complete config and data mounts, plus the separate header archive mount if enabled. Include hidden files, SQLite sidecar files if present, numeric ownership, and modification times. Keep the backup private because configuration can contain credentials and history can contain search details.
+
+### Upgrade and verify
+
 Change `NZBSCOUT_IMAGE` in `.env` to the exact release you want. Run `docker compose pull` and `docker compose up -d` from the same deployment directory. Check `/version` to confirm the running release. Compose reuses the config and data volumes.
+
+Open History and check a saved job. If you use Direct search, check saved and indexed counts on Headers, then search for a known indexed header without a date. Use the same Compose files and mounts as before.
+
+### Roll back from a backup
+
+Stop nzb-scout and keep the upgraded state in case you need to recover later changes. Restore the pre-upgrade config, data, and archive snapshots together to separate paths or volumes. Point Compose at the restored mounts and original pinned image, then start and check `/version`, `/readyz`, and your saved jobs. A backup contains the state at the time it was taken, so searches and batches added after that point stay with the upgraded state.
+
+### Troubleshoot
 
 | What you see | What to check |
 |---|---|
