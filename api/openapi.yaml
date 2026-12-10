@@ -79,7 +79,7 @@ paths:
           in: query
           style: form
           explode: false
-          description: Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP.
+          description: Eligible engines use the configured stages. The default runs public indexers first, then Easynews, then Direct search.
           schema: {type: array, items: {type: string}}
         - name: first_hit
           in: query

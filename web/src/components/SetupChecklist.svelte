@@ -162,7 +162,9 @@
   const tasks = $derived([sab, easynews, nntp, headerArchive])
   const configured = $derived(tasks.filter((task) => task.state === 'Configured'))
   const remaining = $derived(tasks.filter((task) => task.state !== 'Configured'))
-  const showSharedRestart = $derived(config?.restartRequired && !tasks.some(({ state }) => state === 'Restart required'))
+  const showSharedRestart = $derived(config?.restartRequired && (
+    !tasks.some(({ state }) => state === 'Restart required') || tasks.some(({ state }) => state === 'Setup key required')
+  ))
 </script>
 
 <section class="setup-checklist" aria-labelledby="optional-setup">
@@ -170,7 +172,7 @@
   {#if showSharedRestart}
     <p class="restart-note">
       Some saved settings await restart.
-      {#if config?.setupEnabled}Unlock Connection setup to review any pending credential changes.{/if}
+      {#if config?.setupEnabled}Saved credential changes may also be waiting for restart. Unlock Connection setup to review them.{/if}
       <a href={restartSettings}>Review restart</a>
     </p>
   {/if}

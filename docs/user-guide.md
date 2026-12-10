@@ -160,7 +160,7 @@ Open History and check a saved job. If you use Direct search, check saved and in
 
 ### Roll back from a backup
 
-Stop nzb-scout and keep the upgraded state in case you need to recover later changes. Restore the pre-upgrade config, data, and archive snapshots together to separate paths or volumes. Point Compose at the restored mounts and original pinned image, then start and check `/version`, `/readyz`, and your saved jobs. A backup contains the state at the time it was taken, so searches and batches added after that point stay with the upgraded state.
+Stop nzb-scout and keep the upgraded state in case you need to recover later changes. Restore the pre-upgrade config, data, and archive snapshots together to separate paths or volumes. Point Compose at the restored mounts and original pinned image, then start and check `/version`, `/readyz`, and your saved jobs. A backup contains the state at the time it was taken, so searches and batches added after that point stay with the upgraded state. Restore the original configuration when rolling back from 0.27.0 after saving search stages. Older releases can reject the new stage setting.
 
 ### Troubleshoot
 

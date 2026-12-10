@@ -1599,7 +1599,7 @@ export interface operations {
                 password?: string;
                 group?: string[];
                 date?: string;
-                /** @description Eligible engines run in stage order, with public indexers first, then Easynews, then direct NNTP. */
+                /** @description Eligible engines use the configured stages. The default runs public indexers first, then Easynews, then Direct search. */
                 engines?: string[];
                 first_hit?: boolean;
                 source_url?: components["schemas"]["SourceURL"];

@@ -30,7 +30,7 @@ With that permalink, use `source_board` on a search URL or `sourceBoard` in a JS
 
 Set `check=1` to request a sample check on the selected result. This requires an enabled provider in `check.providers`. Its report is advisory, and a requested SABnzbd send can proceed before the check finishes. Read the latest report from the result's check URL if the one-shot wait expires first.
 
-By default the search tries public indexers, then Easynews, then Direct search, stopping at the first hit. Direct search uses the local header index without a date and scans live NNTP with a date. It uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
+The search uses configured engine stages. The default runs public indexers, then Easynews, then Direct search, and stops at the first hit. Direct search uses the local header index without a date and scans live NNTP with a date. It uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
 
 The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
 

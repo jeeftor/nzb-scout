@@ -150,8 +150,12 @@ func TestConcurrentStageCancelsSiblingsAfterFirstSearchHit(t *testing.T) {
 		t.Fatal("the winning engine did not cancel the running sibling")
 	}
 	for _, name := range []string{"nzbindex", "nzbking", "easynews"} {
-		if state := job.Engines[name]; state.Status != "skipped" || state.Error != "binsearch found a result." {
+		state := job.Engines[name]
+		if state.Status != "skipped" || state.Error != "binsearch found a result." {
 			t.Errorf("%s final state = %+v", name, state)
+		}
+		if (state.DurationMs > 0) != (name == "nzbindex") {
+			t.Errorf("%s duration = %d ms; only the cancelled peer ran", name, state.DurationMs)
 		}
 	}
 }
@@ -203,8 +207,9 @@ func TestConcurrentStageSendFallsThroughUnusableHitsAndUploadsOnce(t *testing.T)
 	if job.Hit == nil || job.Hit.Engine != "nzbking" || len(job.Results) != 2 || job.Send.Status != "failed" || uploads.Load() != 1 || laterCalls.Load() != 0 {
 		t.Fatalf("one-shot job = %+v, uploads = %d, later calls = %d", job, uploads.Load(), laterCalls.Load())
 	}
-	if job.Engines["nzbindex"].Status != "skipped" || job.Engines["easynews"].Status != "skipped" {
-		t.Fatalf("remaining engines were not skipped: %+v", job.Engines)
+	stopped, queued := job.Engines["nzbindex"], job.Engines["easynews"]
+	if stopped.Status != "skipped" || stopped.DurationMs < 1 || queued.Status != "skipped" || queued.DurationMs != 0 {
+		t.Fatalf("remaining engines did not distinguish stopped and queued work: running %+v, queued %+v", stopped, queued)
 	}
 }
 

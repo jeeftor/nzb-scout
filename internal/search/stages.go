@@ -45,6 +45,9 @@ func (s *Service) executeStage(current *run, job *domain.Job, plan []Registratio
 				return failures, true
 			}
 			for _, registration := range plan[next:end] {
+				if current.engineStarts != nil {
+					current.engineStarts[registration.Engine.Name()] = time.Now()
+				}
 				workers.Go(func() { searchStageEngine(ctx, registration, query, updates) })
 			}
 			active += end - next
@@ -101,7 +104,7 @@ func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOpt
 		if job.Query.FirstHit {
 			cancelStage()
 			job.Status = "done"
-			events = append(events, skipPending(job, name+" found a result.")...)
+			events = append(events, skipPending(job, name+" found a result.", current.engineStarts)...)
 			s.finish(job, events...)
 			return true
 		}

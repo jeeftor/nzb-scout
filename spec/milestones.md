@@ -151,4 +151,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M97 | **Configurable engine priority.** Assign engines to search stages in Settings (engines.md, config.md). | Verify defaults for old configurations, stage scheduling, selected engines, and Stop at first hit. |
 
+| M98 | **Release-readiness fixes.** Preserve search timing after first-hit cancellation, keep onboarding recovery clear, and stop showing stale archive speeds. | Verify concurrent stages, settings retry, unavailable archive storage, and synthetic upgrade and rollback. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

@@ -847,7 +847,7 @@
                     {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
                     <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed ({processed > 0 && !share ? '<0.01%' : runPercentage.format(share)})</p>
                   {/if}
-                  {#if archive.state === 'running'}
+                  {#if archive.state === 'running' && !archiveStatusErrors[providerGroup]}
                     {@const throughput = throughputGraph(archiveSamples[providerGroup] ?? [])}
                     {#if throughput}
                       <figure class="throughput-figure">
@@ -979,7 +979,8 @@
             {@const pendingBatches = savedBatches !== undefined && indexStatus && indexStatus.state !== 'failed' && indexStatus.indexedBatches <= savedBatches
               ? savedBatches - indexStatus.indexedBatches : undefined}
             {@const samples = archiveSamples[providerGroup]}
-            {@const rate = archive?.state === 'running' ? sampleRate(samples?.at(-2), samples?.at(-1)) : undefined}
+            {@const liveArchive = archiveAvailable && !providerProblem && !archiveStatusErrors[providerGroup] ? archive : undefined}
+            {@const rate = liveArchive?.state === 'running' ? sampleRate(samples?.at(-2), samples?.at(-1)) : undefined}
             <dl class="archive-stats" aria-label={`Archive and index statistics for ${name}`}>
               <div><dt>Saved positions</dt><dd>{archiveAvailable ? articleCount.format(archiveDataset?.coveredPositions ?? 0) : 'Unavailable'}</dd></div>
               <div><dt>Saved batches</dt><dd>{savedBatches === undefined ? 'Unavailable' : articleCount.format(savedBatches)}</dd></div>
@@ -987,7 +988,7 @@
               <div><dt>Indexed batches</dt><dd>{indexStatus ? articleCount.format(indexStatus.indexedBatches) : 'Unavailable'}</dd></div>
               <div><dt>Estimated pending batches</dt><dd>{pendingBatches === undefined ? 'Unavailable' : articleCount.format(pendingBatches)}</dd></div>
               <div><dt>SQLite database (all groups)</dt><dd>{indexStatus ? formatSampleSize(indexStatus.databaseBytes) : 'Unavailable'}</dd></div>
-              <div><dt>Current archive speed</dt><dd>{rate !== undefined ? articleCount.format(Math.round(rate)) + ' headers/min' : archive?.state === 'running' ? 'Measuring…' : archive ? 'Idle' : 'Unavailable'}</dd></div>
+              <div><dt>Current archive speed</dt><dd>{rate !== undefined ? articleCount.format(Math.round(rate)) + ' headers/min' : liveArchive?.state === 'running' ? 'Measuring…' : liveArchive ? 'Idle' : 'Unavailable'}</dd></div>
             </dl>
           {/if}
           {#if check}

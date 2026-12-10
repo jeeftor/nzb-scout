@@ -74,10 +74,11 @@ type Service struct {
 }
 
 type run struct {
-	ctx     context.Context
-	cancel  context.CancelFunc
-	done    chan struct{}
-	sending bool
+	ctx          context.Context
+	cancel       context.CancelFunc
+	done         chan struct{}
+	sending      bool
+	engineStarts map[string]time.Time // owned by the search orchestrator
 }
 
 // New constructs a search service. Registrations in the same stage keep their supplied order.
@@ -207,6 +208,9 @@ func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]dom
 }
 
 func (s *Service) execute(current *run, job *domain.Job, plan []Registration, send *SendOptions) {
+	if job.Query.FirstHit {
+		current.engineStarts = make(map[string]time.Time, len(plan))
+	}
 	failures := 0
 	for start := 0; start < len(plan) && current.ctx.Err() == nil; {
 		end := start + 1
@@ -230,7 +234,7 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	switch {
 	case current.ctx.Err() != nil:
 		job.Status = "cancelled"
-		events = skipPending(job, "The search was cancelled.")
+		events = skipPending(job, "The search was cancelled.", nil)
 	case send != nil && len(job.Results) > 0:
 		job.Status = "failed"
 		job.Error = &domain.Problem{Code: "nzb_unavailable", Message: "The matching results did not provide a usable NZB."}
@@ -243,11 +247,16 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 	s.finish(job, events...)
 }
 
-func skipPending(job *domain.Job, reason string) []Event {
+func skipPending(job *domain.Job, reason string, started map[string]time.Time) []Event {
 	var events []Event
+	stopped := time.Now()
 	for _, name := range slices.Sorted(maps.Keys(job.Engines)) {
 		if status := job.Engines[name].Status; status == "queued" || status == "searching" {
 			state := domain.EngineState{Status: "skipped", Error: reason}
+			if start, ok := started[name]; status == "searching" && ok {
+				// Zero duration identifies engines that never entered the stage.
+				state.DurationMs = max(1, stopped.Sub(start).Milliseconds())
+			}
 			job.Engines[name] = state
 			events = append(events, engineTransition(name, state))
 		}
@@ -295,7 +304,7 @@ func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *dom
 		}
 		name := result.Engines[0]
 		job.Hit = &domain.Hit{Engine: name, ResultID: result.ID}
-		events := skipPending(job, name+" found a usable NZB.")
+		events := skipPending(job, name+" found a usable NZB.", current.engineStarts)
 		job.Send = &domain.SendOutcome{Status: "sending"}
 		if err := s.save(job, events...); err != nil {
 			return true
