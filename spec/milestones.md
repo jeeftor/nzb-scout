@@ -145,4 +145,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M94 | **abook.link browser sign-in status** (abook-catalogue.md). Show the latest forum session observation beside catalogue search. | Verify signed-in, signed-out, unknown, stale, and missing-script states, and preserve catalogue filters while checking. |
 
+| M95 | **Guided connection setup.** Show each optional connection task and direct users to the relevant setup controls (onboarding.md). | Verify task permissions, pending restart state, direct links, and the Search shortcut. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

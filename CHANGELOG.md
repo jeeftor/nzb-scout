@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.0
+
+- Getting started now checks SABnzbd, Easynews, NNTP, and header archiving and links to the relevant setup or test control.
+
 ## 0.24.0
 
 - The abook.link catalogue shows the recent browser sign-in state reported by the updated userscript and provides a Check sign-in link.

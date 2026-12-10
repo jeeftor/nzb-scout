@@ -38,7 +38,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 
 ### Connect optional services
 
-You can add SABnzbd, Easynews, or an NNTP provider later. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
+Open **Getting started** from Settings to review SABnzbd, Easynews, NNTP, and header archive setup. You can search before or after connecting any of them. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.23.4/compose.setup.yaml -o compose.setup.yaml
@@ -95,6 +95,8 @@ If date sampling is interrupted, you can still see the provider's article estima
 At the default log level, `docker compose logs --since 10m nzb-scout` shows the outcome and duration of explicit engine, provider, and coverage tests.
 
 Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 recent article positions. The sample shows how many usable headers came back, how long it took, and a rough uncompressed size estimate based on the provider's reported article count. The estimate excludes indexes and may vary across posting eras. Sampling leaves disk storage untouched.
+
+### Archive headers
 
 To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Choose a run size in the archive controls beneath a saved group. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. For a full backfill, choose **Archive all** and confirm. It works from the oldest to the newest position reported by the provider at the start. A full run may take hours and use significant space. Choose **Archive all** again to resume using your saved batches. The run shows elapsed time, progress, headers saved per minute, and estimated time remaining. The rate and estimate come from newly processed batches. Storage totals and the retention timeline refresh while batches are saved and again when the run stops. The run-size selector applies to Archive recent and Continue older. Each saved batch covers up to 10,000 positions. The **Article position coverage** loads automatically and shows where batches cover the provider’s retained range, with newest positions on the left and oldest on the right. Choose **Show monthly counts** to see a calendar and table of saved headers by month. Open **Archive tools** to sample headers or manage the SQLite index. **Search saved subjects** shows matching indexed articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
 

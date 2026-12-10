@@ -130,7 +130,9 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await page.goto('/');
   await expect(guide.getByText('Public search engines')).toBeVisible();
   await expect(guide.getByText('NZBIndex, BinSearch')).toBeVisible();
-  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/settings?section=connections#connection-setup');
+  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/getting-started');
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  await expect(checklist).toHaveCount(0);
   await expect(header).toBeEditable();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
@@ -140,9 +142,11 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await expect(header).toBeFocused();
   await page.reload();
   await expect(guide).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Set up optional connections' })).toHaveAttribute('href', '/getting-started');
 
   await page.goto('/search?getting-started=1');
   await expect(guide).toBeVisible();
+  await expect(checklist).toBeVisible();
   await guide.getByRole('button', { name: 'Start searching', exact: true }).click();
   await expect(page).toHaveURL(/\/search$/);
   await page.goto('/settings');
@@ -151,6 +155,11 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await expect(guide).toBeVisible();
   await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(guide).toBeVisible();
+  await expect(checklist.getByRole('heading', { name: 'Configured' })).toBeVisible();
+  await checkAccessibility(page);
+  await page.setViewportSize({ width: 320, height: 1500 });
+  await checklist.screenshot({ path: testInfo.outputPath('optional-setup-checklist-phone-light.png'), animations: 'disabled' });
+  await page.setViewportSize({ width: 320, height: 844 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await guide.getByRole('button', { name: 'Start searching', exact: true }).press('Enter');
   await expect(guide).toHaveCount(0);
@@ -164,16 +173,118 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   expect(changes).toEqual([]);
 });
 
-test('Getting started takes a phone user straight to connection setup', async ({ page }) => {
-  await mockAPI(page);
+test('Getting started keeps setup optional and focuses the chosen connection on a phone', async ({ page }) => {
+  await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  const fields = {
+    'sabnzbd.url': { value: '', source: 'default', editable: true },
+    'sabnzbd.api_key': { set: false, source: 'default', editable: true },
+    'easynews.username': { set: false, source: 'default', editable: true },
+    'easynews.password': { set: false, source: 'default', editable: true },
+  };
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields, setupEnabled: true, restartRequired: false } }));
+  const setupRequests: string[] = [];
+  await page.route('**/api/v1/setup', (route) => {
+    setupRequests.push(route.request().method());
+    return route.fulfill({ json: { fields, setupEnabled: true, restartRequired: false } });
+  });
+  let providerReads = 0;
+  let archiveReads = 0;
+  await page.route('**/api/v1/providers', (route) => {
+    providerReads++;
+    return route.fulfill({ json: [] });
+  });
+  await page.route('**/api/v1/header-archive', (route) => {
+    archiveReads++;
+    return route.fallback();
+  });
   await page.setViewportSize({ width: 320, height: 568 });
-  await page.goto('/getting-started');
+  await page.goto('/');
+  await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeEditable();
+  expect(providerReads).toBe(0);
+  expect(archiveReads).toBe(0);
   await page.getByRole('link', { name: 'Add a connection', exact: true }).click();
-  await expect(page).toHaveURL(/section=connections#connection-setup$/);
-  const instructions = page.getByText('Configure a setup key', { exact: true });
-  await expect(instructions).toBeFocused();
-  await expect(instructions).toBeInViewport();
-  await expect(page.getByText('Set a setup key in your deployment, then restart nzb-scout.')).toBeVisible();
+  await expect(page).toHaveURL(/\/getting-started$/);
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  const task = (name: string) => checklist.getByRole('listitem').filter({ has: page.getByRole('heading', { name, exact: true }) });
+  await expect(task('Archive headers').getByRole('link', { name: 'Read archive setup guide' })).toHaveAttribute('href', /#archive-headers$/);
+  expect(providerReads).toBe(1);
+  expect(archiveReads).toBe(1);
+  expect(setupRequests).toEqual([]);
+
+  for (const [name, suffix, label] of [
+    ['Send to SABnzbd', 'sabnzbd-setup', 'SABnzbd URL'],
+    ['Search Easynews', 'easynews-setup', 'Easynews username'],
+    ['Connect a Usenet provider', 'nntp-setup', 'Provider'],
+  ]) {
+    await expect(task(name).getByText('Setup key required')).toBeVisible();
+    await task(name).getByRole('link', { name: 'Open connection setup' }).click();
+    await expect(page).toHaveURL(new RegExp(`section=connections#${suffix}$`));
+    const key = page.getByLabel('Setup key', { exact: true });
+    await expect(key).toBeFocused();
+    await expect(key).toBeInViewport();
+    await key.fill('fixture-setup-key');
+    await page.getByRole('button', { name: 'Unlock setup' }).click();
+    await expect(page.getByLabel(label, { exact: true })).toBeFocused();
+    await page.getByRole('link', { name: 'Getting started' }).click();
+  }
+  expect(setupRequests).toEqual(['GET', 'GET', 'GET']);
+});
+
+test('Getting started reports service-specific changes and summarizes configured services', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { restartRequired: true, fields: {
+    'sabnzbd.url': { value: 'https://sab.example.net', pending: 'https://new-sab.example.net', source: 'file', editable: false },
+    'easynews.username': { set: true, source: 'env-file', editable: false },
+    'easynews.password': { set: true, source: 'env-file', editable: false },
+  } } }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [{ name: 'easynews', enabled: true, order: 1 }] }));
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'unavailable', datasets: [] } }));
+  await page.goto('/getting-started');
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  await expect(checklist.getByText('Restart required', { exact: true })).toHaveCount(1);
+  await expect(checklist.getByText('Saved SABnzbd changes take effect after restart.')).toBeVisible();
+  await expect(checklist.getByRole('heading', { name: 'Configured' })).toBeVisible();
+  await expect(checklist.getByRole('link', { name: 'Open provider tests' })).toBeVisible();
+  await expect(checklist.getByRole('link', { name: 'Open Headers status' })).toBeVisible();
+  await checklist.getByRole('link', { name: 'Open Easynews test' }).click();
+  await expect(page.getByRole('button', { name: 'Test Easynews', exact: true })).toBeVisible();
+  await expect(page.locator('#settings-engine-easynews')).toBeFocused();
+});
+
+test('Getting started reports deployment ownership and unknown status without guessing from a restart flag', async ({ page }) => {
+  await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    restartRequired: true, setupEnabled: true, readOnly: true, fields: {
+      'sabnzbd.api_key': { set: false, source: 'env-file', editable: false, envVar: 'NZBSCOUT_SABNZBD_API_KEY' },
+    },
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ status: 503, json: {} }));
+  await page.goto('/getting-started');
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  await expect(checklist.getByText('Some saved settings await restart.', { exact: false })).toBeVisible();
+  await expect(checklist.getByText('Restart required', { exact: true })).toHaveCount(0);
+  await expect(checklist.getByText('Status unavailable', { exact: true })).toBeVisible();
+  await expect(checklist.getByText('The configuration file is read-only.', { exact: false })).toHaveCount(2);
+  await expect(checklist.getByText('NZBSCOUT_SABNZBD_API_KEY', { exact: true })).toBeVisible();
+  await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeEditable();
+});
+
+test('Getting started requires a provider and group before marking a mounted archive configured', async ({ page }) => {
+  await mockAPI(page);
+  let groups: string[] = [];
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: { restartRequired: false, fields: {
+    'engines.directsearch.provider': { value: 'Example', source: 'file', editable: true },
+    'engines.directsearch.groups': { value: groups, source: 'file', editable: true },
+  } } }));
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.goto('/getting-started');
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  await expect(checklist.getByRole('link', { name: 'Open Direct search settings' }))
+    .toHaveAttribute('href', '/settings?section=directsearch#setting-engines.directsearch.groups');
+  groups = ['alt.binaries.mp3.abooks'];
+  await page.reload();
+  await expect(checklist.getByRole('link', { name: 'Open Headers', exact: true })).toHaveAttribute('href', '/headers');
+  await expect(checklist.getByRole('link', { name: 'Open Direct search settings' })).toHaveCount(0);
 });
 
 test('the first-visit guide can be dismissed for the current page without browser storage', async ({ page }) => {

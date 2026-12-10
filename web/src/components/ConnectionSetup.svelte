@@ -51,7 +51,9 @@
   let sabHeading = $state<HTMLHeadingElement>()
   let setupHeading = $state<HTMLHeadingElement>()
   let abookDetails = $state<HTMLDetailsElement>()
-  let focusAfterUnlock: 'sabnzbd' | 'abook' | undefined
+  let easynewsDetails = $state<HTMLDetailsElement>()
+  let providerDetails = $state<HTMLDetailsElement>()
+  let focusAfterUnlock: Section | undefined
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
@@ -86,7 +88,7 @@
     return hasDrafts
   }
 
-  export function focusSetup(destination?: 'sabnzbd' | 'abook') {
+  export function focusSetup(destination?: Section) {
     if (setupInstructions) {
       setupInstructions.open = true
       setupInstructions.querySelector('summary')?.focus()
@@ -97,13 +99,19 @@
       const field = sabForm?.querySelector<HTMLInputElement>('.setup-fields input:enabled')
       const target = field ?? sabHeading
       target?.focus()
-    } else if (destination === 'abook' && abookDetails) {
-      abookDetails.open = true
-      const field = abookDetails.querySelector<HTMLInputElement>('.setup-fields input:enabled')
-      const target = field ?? abookDetails.querySelector('summary')
-      target?.focus()
     } else {
-      setupHeading?.focus()
+      const details = destination === 'abook' ? abookDetails : destination === 'easynews' ? easynewsDetails
+        : destination === 'providers' ? providerDetails : undefined
+      if (!details) {
+        setupHeading?.focus()
+        return
+      }
+      details.open = true
+      const field = details.querySelector<HTMLInputElement | HTMLSelectElement>(
+        destination === 'providers' ? '#setup-provider:enabled' : '.setup-fields input:enabled',
+      )
+      const target = field ?? details.querySelector('summary')
+      target?.focus()
     }
   }
 
@@ -411,7 +419,7 @@
       </form>
     </details>
 
-    <details>
+    <details id="easynews-setup" bind:this={easynewsDetails}>
       <summary>Easynews search</summary>
       <form aria-label="Easynews search" onsubmit={(event) => saveSection(event, 'easynews')}>
         <fieldset class="setup-fields" disabled={!!busy}>
@@ -422,7 +430,7 @@
       </form>
     </details>
 
-    <details>
+    <details id="nntp-setup" bind:this={providerDetails}>
       <summary>NNTP providers</summary>
       <p class="muted">Add an NNTP provider for direct search or completeness checks. You can copy server details from SABnzbd and enter your credentials separately.</p>
       <div class="setup-actions">

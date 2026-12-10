@@ -4,6 +4,7 @@
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
   import SearchSweep from '../components/SearchSweep.svelte'
+  import SetupChecklist from '../components/SetupChecklist.svelte'
   import { post, request } from '../lib/api'
   import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
@@ -18,6 +19,7 @@
   type CheckReport = components['schemas']['CheckReport']
   type ProviderCheck = components['schemas']['ProviderCheck']
   type Capabilities = components['schemas']['Capabilities']
+  type ConfigView = components['schemas']['ConfigView']
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
@@ -28,7 +30,11 @@
 
   const guideKey = 'nzb-scout.getting-started.dismissed'
   const publicEngines = new Set(['nzbindex', 'binsearch', 'nzbking'])
+  const checklistRequested = $derived(url.pathname === '/getting-started' ||
+    ((url.pathname === '/' || url.pathname === '/search') && url.search === '?getting-started=1'))
   let guideOpen = $state(false)
+  let setupConfig = $state<ConfigView | null>()
+  let enginesLoaded = $state<boolean>()
 
   let header = $state('')
   let title = $state('')
@@ -44,6 +50,9 @@
   let sourceUrl = $state('')
   let sourceBoard = $state('')
   let engines = $state<Engine[]>([])
+  const easynewsAvailable = $derived(enginesLoaded === true
+    ? engines.some(({ name, enabled }) => name === 'easynews' && enabled)
+    : enginesLoaded === false ? null : undefined)
   const enabledEngines = $derived(engines.filter(({ enabled }) => enabled))
   let selectedEngines = $state<string[]>([])
   let enginesPicked = $state(false)
@@ -95,7 +104,7 @@
 
   onMount(() => {
     const searchPage = url.pathname === '/' || url.pathname === '/search'
-    const reopen = url.pathname === '/getting-started' || (searchPage && url.search === '?getting-started=1')
+    const reopen = checklistRequested
     if (reopen || (searchPage && !url.hash && !url.search)) {
       guideOpen = true
       if (!reopen) {
@@ -110,9 +119,11 @@
     const lifetime = new AbortController()
     request<Engine[]>('/api/v1/engines', { signal: lifetime.signal }).then((available) => {
       engines = available
+      enginesLoaded = true
       if (!enginesPicked) selectedEngines = available.filter((engine) => engine.enabled).map((engine) => engine.name)
-    }).catch(() => {})
-    const groupSettings = request<{ fields: Record<string, { value?: unknown }> }>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
+    }).catch(() => { if (!lifetime.signal.aborted) enginesLoaded = false })
+    const groupSettings = request<ConfigView>('/api/v1/config', { signal: lifetime.signal }).then((config) => {
+      if (checklistRequested) setupConfig = config
       const value = config.fields['search.first_hit']?.value
       if (typeof value === 'boolean' && !firstHitPicked) firstHit = value
       const configured = config.fields['engines.directsearch.groups']?.value
@@ -120,7 +131,10 @@
         ? [...new Set(configured.filter((group): group is string => typeof group === 'string'))]
         : []
     }).catch(() => {
-      if (!lifetime.signal.aborted) groupConfigError = true
+      if (!lifetime.signal.aborted) {
+        groupConfigError = true
+        if (checklistRequested) setupConfig = null
+      }
     })
     const activeServices = refreshCapabilities(lifetime.signal)
     const poll = setInterval(() => {
@@ -613,6 +627,7 @@
       if (!signal.aborted) capabilities = available
       return available
     } catch {
+      if (!signal.aborted && capabilities === undefined) capabilities = null
       return null
     }
   }
@@ -750,9 +765,10 @@
         </div>
         <div class="guide-actions">
           <button type="button" onclick={dismissGuide}>Start searching</button>
-          <a class="button-ghost" href="/settings?section=connections#connection-setup">Add a connection</a>
+          {#if !checklistRequested}<a class="button-ghost" href="/getting-started">Add a connection</a>{/if}
         </div>
       </section>
+      {#if checklistRequested}<SetupChecklist config={setupConfig} {capabilities} {easynewsAvailable} />{/if}
     {/if}
     <div class="search-workspace">
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>
@@ -870,7 +886,7 @@
         <p>Add <code>&amp;auto=0</code> to prefill the form and review it before searching.</p>
       </details>
       {#if capabilities && (!sabConfigured || !checksAvailable)}
-        <p class="muted connection-hint"><a href="/settings">Set up optional connections</a> to send NZBs or check article availability.</p>
+        <p class="muted connection-hint"><a href={checklistRequested && guideOpen ? "#optional-setup" : "/getting-started"}>Set up optional connections</a> to send NZBs or check article availability.</p>
       {/if}
     </aside>
     </div>

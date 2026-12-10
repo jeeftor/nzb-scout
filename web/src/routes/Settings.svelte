@@ -25,6 +25,9 @@
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
   const buildDate = $derived(version?.buildDate === 'unknown' ? '' : version?.buildDate)
 
+  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nntp-setup': 'providers' } as const
+  const sectionTargets = new Set(['abook-link', 'settings-providers', 'settings-engine-easynews', 'settings-sabnzbd', 'settings-server-restart'])
+
   const sourceLabels: Record<string, string> = {
     default: 'Default', file: 'Config file', env: 'Environment', 'env-file': 'Environment file', flag: 'Command-line flag',
   }
@@ -286,7 +289,10 @@
     testState = { engines: {}, providers: {} }
     await Promise.all([
       request<Engine[]>('/api/v1/engines', { signal }).then((items) => {
-        if (!signal.aborted) engines = [...items].sort((left, right) => left.order - right.order)
+        if (!signal.aborted) {
+          engines = [...items].sort((left, right) => left.order - right.order)
+          if (window.location.hash === '#settings-engine-easynews') void focusURLTarget()
+        }
       }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' }),
       request<Provider[]>('/api/v1/providers', { signal }).then((items) => {
         if (!signal.aborted) providers = items
@@ -386,7 +392,8 @@
   function sectionFromURL(): Section {
     const url = new URL(window.location.href)
     const requested = url.searchParams.get('section')
-    if (['#abook-link', '#connection-setup', '#setup-heading', '#sabnzbd-setup', '#abook-setup'].includes(url.hash)) {
+    const fragment = url.hash.slice(1)
+    if (['abook-link', 'connection-setup', 'setup-heading'].includes(fragment) || Object.hasOwn(setupDestinations, fragment)) {
       return 'connections'
     }
     return sections.find(({ key }) => key === requested)?.key ?? 'connections'
@@ -423,11 +430,11 @@
       connectionSetup?.focusSetup()
       return
     }
-    if (fragment === 'sabnzbd-setup' || fragment === 'abook-setup') {
-      connectionSetup?.focusSetup(fragment === 'sabnzbd-setup' ? 'sabnzbd' : 'abook')
+    if (Object.hasOwn(setupDestinations, fragment)) {
+      connectionSetup?.focusSetup(setupDestinations[fragment as keyof typeof setupDestinations])
       return
     }
-    if (!fragment.startsWith('setting-engines.') && fragment !== 'abook-link') return
+    if (!fragment.startsWith('setting-engines.') && !sectionTargets.has(fragment)) return
     const target = document.getElementById(fragment)
     if (!target) return
     const disclosure = target.closest('details')
@@ -862,7 +869,7 @@
   {#if engines?.length}
     <ul class="summary-list">
       {#each engines as engine (engine.name)}
-        <li class="engine-row">
+        <li id={`settings-engine-${engine.name}`} tabindex="-1" class="engine-row">
           <div>
             <strong>{engineLabels[engine.name] ?? engine.name}</strong>
             <span class="status-pill" data-status={engine.enabled ? 'completed' : undefined}>{engine.enabled ? 'On' : 'Off'}</span>
@@ -898,7 +905,7 @@
 
 <div hidden={filtering ? !abookConnectionMatches : section !== 'connections'}>
 <section class="settings-panel" aria-labelledby="settings-providers" hidden={filtering}>
-  <h2 id="settings-providers">Providers</h2>
+  <h2 id="settings-providers" tabindex="-1">Providers</h2>
   {#if providers?.length}
     <ul class="summary-list">
       {#each providers as provider (provider.name)}
@@ -937,7 +944,7 @@
 
 {#if !filtering && section === 'downloads'}
 <section class="settings-panel" aria-labelledby="settings-sabnzbd">
-  <h2 id="settings-sabnzbd">SABnzbd</h2>
+  <h2 id="settings-sabnzbd" tabindex="-1">SABnzbd</h2>
   <dl class="connection-info">
     {#if sabConfigured}
       <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
