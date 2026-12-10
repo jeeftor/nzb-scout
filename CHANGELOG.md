@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.3
+
+- The User Script page names your browser in a prominent warning when the userscript is undetected. Safari gets its own setup guidance, and the page shows a green confirmation once the installed script reports its version.
+
 ## 0.23.2
 
 - The User Script page now shows a prominent warning when the abook.link userscript isn't installed — plain-language setup steps including a note that Safari can't run userscripts — which collapses to a compact installed-version line once the script (v1.0.10) reports in.

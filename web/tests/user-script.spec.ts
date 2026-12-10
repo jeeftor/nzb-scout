@@ -440,10 +440,29 @@ test('the User Script page reports the installed userscript version', async ({ p
     json: { version: 'dev', commit: 'abc123456789', buildDate: '2026-01-01T00:00:00Z' },
   }));
   await page.route(`${origin}/api/**`, (route) => route.fulfill({ json: {} }));
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', { value: 'Mozilla/5.0 Gecko/20100101 Firefox/130.0' });
+  });
   await page.goto('/user-script');
   const status = page.locator('[data-userscript-status]');
-  await expect(status).toContainText("don't have the nzb-scout userscript installed");
+  await expect(status.getByRole('heading', { name: 'Warning' })).toBeVisible();
+  await expect(status).toContainText('Userscript not detected in Firefox.');
 
   await installFixture(page, origin);
   await expect(status).toHaveText(`Installed — userscript v${await scriptVersion()}`);
+  await expect(status).toHaveAttribute('data-userscript-state', 'installed');
+});
+
+test('the User Script warning shows Safari setup guidance', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'userAgent', {
+      value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15',
+    });
+  });
+  await page.goto('/user-script');
+  const status = page.locator('[data-userscript-status]');
+  await expect(status.getByRole('heading', { name: 'Warning' })).toBeVisible();
+  await expect(status).toContainText('You’re using Safari.');
+  await expect(status.getByRole('link', { name: 'Tampermonkey for Safari' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Install abook.link script' })).toBeVisible();
 });

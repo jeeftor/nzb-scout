@@ -129,4 +129,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M86 | **Archive retry and UI review fixes** (header-archive-pilot.md, ui.md). Retry recorded failures from Headers, make restart discoverable, collapse the detailed coverage grid, and serve the embedded favicon. | Verify targeted retry and retained failure marks on cancellation, restart search and shortcut, phone grid navigation, and the SVG response from the embedded server. |
 
+| M87 | **Browser-specific userscript warning** (ui.md). Put a browser-specific setup warning above the install button and show a green confirmation when the script reports its version. | Verify Firefox and Safari warning states, successful detection, and keyboard access to the walkthrough. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

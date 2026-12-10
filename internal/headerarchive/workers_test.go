@@ -846,20 +846,6 @@ func TestArchiveRunSubdivideBoundMarksFailedAtCurrentSize(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Two splits turned 1-8 into {1,2}, {3,4}, and {5,8}; past the bound the
-	// exhausted batches marked failed without refining further.
-	want := []bounds{{1, 2}, {3, 4}, {5, 8}}
-	if len(failed) != len(want) {
-		t.Fatalf("expected %d failed marks, got %+v", len(want), failed)
-	}
-	for i, batch := range want {
-		if failed[i].First != batch.First || failed[i].Last != batch.Last {
-			t.Fatalf("failed mark %d = %d-%d, want %d-%d", i, failed[i].First, failed[i].Last, batch.First, batch.Last)
-		}
-		if failed[i].Last-failed[i].First+1 <= subdivisionFloor {
-			t.Fatalf("failed mark %d reached the subdivision floor despite the bound", i)
-		}
-	}
 	// The subdivided events roll off the bounded feed during the long retry
 	// cycles, so collect the distinct parents across every emitted snapshot.
 	subdivided := map[string]bool{}
@@ -870,9 +856,25 @@ func TestArchiveRunSubdivideBoundMarksFailedAtCurrentSize(t *testing.T) {
 			}
 		}
 	}
-	// Two splits: 1-8 into 1-4 and 5-8, then 1-4 into 1-2 and 3-4.
-	if len(subdivided) != 2 || !subdivided["1-8"] || !subdivided["1-4"] {
-		t.Fatalf("subdivided parents = %v, want splits of 1-8 and 1-4 only", subdivided)
+	// Either half can exhaust its deferred retry budget first and consume
+	// the remaining split. The final marks must cover the resulting leaves.
+	if len(subdivided) != 2 || !subdivided["1-8"] || (!subdivided["1-4"] && !subdivided["5-8"]) {
+		t.Fatalf("subdivided parents = %v, want splits of 1-8 and exactly one half", subdivided)
+	}
+	want := []bounds{{1, 2}, {3, 4}, {5, 8}}
+	if subdivided["5-8"] {
+		want = []bounds{{1, 4}, {5, 6}, {7, 8}}
+	}
+	if len(failed) != len(want) {
+		t.Fatalf("expected %d failed marks, got %+v", len(want), failed)
+	}
+	for i, batch := range want {
+		if failed[i].First != batch.First || failed[i].Last != batch.Last {
+			t.Fatalf("failed mark %d = %d-%d, want %d-%d", i, failed[i].First, failed[i].Last, batch.First, batch.Last)
+		}
+		if failed[i].Last-failed[i].First+1 <= subdivisionFloor {
+			t.Fatalf("failed mark %d reached the subdivision floor despite the bound", i)
+		}
 	}
 }
 
