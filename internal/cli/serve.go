@@ -119,11 +119,18 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	}
 	startAutomaticHeaderIndex(cfg, archive, index, logger)
 	startArchiveSchedule(cfg, archive, providers, logger)
+	restart := make(chan struct{}, 1)
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(), Abook: abook.New(cfg.Abook.APIKey),
 			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
 			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive, HeaderIndex: index,
+			Restart: func() {
+				select {
+				case restart <- struct{}{}:
+				default:
+				}
+			},
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -137,6 +144,8 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	select {
 	case err := <-serveError:
 		serverErr = fmt.Errorf("serve HTTP: %w", err)
+	case <-restart:
+		logger.Info("Restart requested through the API; shutting down")
 	case <-ctx.Done():
 	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

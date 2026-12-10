@@ -176,6 +176,26 @@ export interface paths {
         patch: operations["patchConfig"];
         trace?: never;
     };
+    "/api/v1/server/restart": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restart the server to apply saved settings
+         * @description Ask the process to shut down cleanly so a container restart policy (restart: unless-stopped or equivalent) brings it back with the saved configuration active. The response is sent before shutdown begins; poll a health endpoint until the service returns. While a header archive run is active the request returns 409 with the run state unless the JSON body carries {"confirm": true}, which cancels the run before shutdown proceeds. In-flight searches are cancelled during shutdown. Deployments without a restart policy leave the service stopped.
+         */
+        post: operations["restartServer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -1298,6 +1318,21 @@ export interface components {
         ErrorReply: {
             error: components["schemas"]["Problem"];
         };
+        RestartStatus: {
+            /** @example restarting */
+            status: string;
+        };
+        RestartRun: {
+            provider: string;
+            group: string;
+            state: string;
+            /** Format: int64 */
+            elapsedMs: number;
+        };
+        RestartConflict: {
+            error: components["schemas"]["Problem"];
+            run: components["schemas"]["RestartRun"];
+        };
         Readiness: {
             /** @enum {string} */
             status: "ready" | "not_ready";
@@ -1348,6 +1383,24 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description The server is shutting down and will return after the container restart policy restarts it. */
+        RestartAccepted: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RestartStatus"];
+            };
+        };
+        /** @description A header archive run is active; resubmit with {"confirm": true} to cancel it and restart. */
+        RestartConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["RestartConflict"];
             };
         };
         /** @description Invalid request body or parameters. */
@@ -1802,6 +1855,31 @@ export interface operations {
                 };
             };
             413: components["responses"]["BodyTooLarge"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    restartServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    /** @description Cancel the active header archive run and restart anyway. */
+                    confirm?: boolean;
+                };
+            };
+        };
+        responses: {
+            202: components["responses"]["RestartAccepted"];
+            400: components["responses"]["InvalidRequest"];
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["RestartConflict"];
+            413: components["responses"]["BodyTooLarge"];
+            503: components["responses"]["Unavailable"];
             default: components["responses"]["UnexpectedError"];
         };
     };

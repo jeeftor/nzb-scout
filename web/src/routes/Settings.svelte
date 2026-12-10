@@ -146,6 +146,11 @@
   let categoryError = $state('')
   let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
+  type RestartRun = { provider?: string; group?: string; state?: string }
+  let restartState = $state<'idle' | 'confirm' | 'restarting'>('idle')
+  let restartBusy = $state(false)
+  let restartRun = $state<RestartRun | null>(null)
+  let restartError = $state('')
   let origin = $state('')
   let now = $state(new Date())
   const browserTimezone = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -437,6 +442,60 @@
     } catch {
       shortcutStatus = 'Select the URL and copy it manually.'
     }
+  }
+
+  async function restartServer(confirm = false) {
+    if (restartBusy || restartState === 'restarting') return
+    restartBusy = true
+    restartError = ''
+    try {
+      const response = await fetch('/api/v1/server/restart', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(confirm ? { confirm: true } : {}),
+      })
+      const body = await response.json().catch(() => null) as {
+        error?: { message?: string }
+        run?: RestartRun
+      } | null
+      if (response.status === 409) {
+        restartRun = body?.run ?? null
+        restartState = 'confirm'
+        return
+      }
+      if (!response.ok) {
+        restartError = body?.error?.message ?? `The restart request failed (HTTP ${response.status}).`
+        restartState = 'idle'
+        return
+      }
+      restartState = 'restarting'
+      restartRun = null
+      await waitForRestart()
+      await loadConfig()
+      restartState = 'idle'
+    } catch {
+      restartError = 'Could not reach the server to request a restart.'
+      restartState = 'idle'
+    } finally {
+      restartBusy = false
+    }
+  }
+
+  async function waitForRestart() {
+    // The accepted response arrives before shutdown begins, so wait for the
+    // old listener to close, then poll the health endpoint until the
+    // restarted service answers again.
+    const deadline = Date.now() + 120_000
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    while (Date.now() < deadline) {
+      try {
+        if ((await fetch('/healthz', { cache: 'no-store' })).ok) return
+      } catch {
+        // The service is still down.
+      }
+      await new Promise((resolve) => setTimeout(resolve, 1000))
+    }
+    restartError = 'The server has not come back yet. It may still be restarting, or the deployment has no restart policy.'
   }
 </script>
 
@@ -745,6 +804,31 @@
     <p class="muted">Connect SABnzbd to send NZBs from nzb-scout.</p>
   {/if}
   <button type="button" class="button-ghost edit-connection" onclick={openConnections}>Edit connection in Connections</button>
+</section>
+{/if}
+
+{#if !filtering && section === 'advanced' && view}
+<section class="settings-panel" aria-labelledby="settings-server-restart">
+  <h2 id="settings-server-restart">Server</h2>
+  {#if view.restartRequired}
+    <p class="pending-note" role="status">Saved changes will take effect after a restart.</p>
+  {/if}
+  {#if restartState === 'restarting'}
+    <p role="status">Restarting nzb-scout… The settings reload when the service is back.</p>
+  {:else if restartState === 'confirm'}
+    <p class="failed" role="alert">
+      A header archive run{restartRun?.provider ? ` on ${restartRun.provider}` : ''}{restartRun?.group ? ` for ${restartRun.group}` : ''} is active.
+      Restarting cancels it along with any in-flight searches.
+    </p>
+    <div class="form-actions">
+      <button type="button" class="button-ghost" onclick={() => { restartState = 'idle'; restartRun = null }}>Keep running</button>
+      <button type="button" class="button-action" disabled={restartBusy} onclick={() => restartServer(true)}>{restartBusy ? 'Restarting…' : 'Cancel run and restart'}</button>
+    </div>
+  {:else}
+    <p class="muted">Restarting applies saved settings that take effect after restart. In-flight archive runs, searches and uploads are cancelled. The deployment must run under a restart policy such as <code>restart: unless-stopped</code> or the service stays stopped.</p>
+    <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => restartServer(false)}>{restartBusy ? 'Restarting…' : 'Restart server'}</button>
+  {/if}
+  {#if restartError}<p class="failed" role="alert"><EnvironmentText text={restartError} /></p>{/if}
 </section>
 {/if}
 

@@ -31,6 +31,9 @@ type Options struct {
 	BaseURL            string
 	TrustedUserHeaders []string
 	FirstHit           bool
+	// Restart asks the process to shut down cleanly after the restart
+	// endpoint responds. Nil disables POST /api/v1/server/restart.
+	Restart func()
 }
 
 // VersionInfo describes the currently running build.

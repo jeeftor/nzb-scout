@@ -2167,3 +2167,35 @@ test('Settings tells you which origin setting to change when a test is rejected'
   await page.getByRole('button', { name: 'Test NZBIndex' }).click();
   await expect(page.getByText(/NZBSCOUT_SERVER_BASE_URL \(YAML server\.base_url\)/)).toBeVisible();
 });
+
+test('Settings restarts the server and confirms an active archive run', async ({ page }) => {
+  await mockAPI(page);
+  const restartBodies: unknown[] = [];
+  let conflict = true;
+  await page.route('**/api/v1/server/restart', (route) => {
+    restartBodies.push(route.request().postDataJSON());
+    if (conflict) {
+      conflict = false;
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: { code: 'archive_running', message: 'A header archive run is active.' },
+          run: { provider: 'example', group: 'alt.binaries.fixture', state: 'running', elapsedMs: 1200 },
+        },
+      });
+    }
+    return route.fulfill({ status: 202, json: { status: 'restarting' } });
+  });
+  await page.route('**/healthz', (route) => route.fulfill({ contentType: 'text/plain', body: 'ok\n' }));
+  await page.goto('/settings');
+  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  const server = page.getByRole('region', { name: 'Server' });
+  await expect(server.getByText('Saved changes will take effect after a restart.')).toHaveCount(0);
+  await expect(server.getByText(/restart policy/)).toBeVisible();
+  await server.getByRole('button', { name: 'Restart server' }).click();
+  await expect(server.getByText(/header archive run on example for alt\.binaries\.fixture is active/)).toBeVisible();
+  await server.getByRole('button', { name: 'Cancel run and restart' }).click();
+  await expect(server.getByText(/Restarting nzb-scout/)).toBeVisible();
+  await expect(server.getByRole('button', { name: 'Restart server' })).toBeVisible({ timeout: 15000 });
+  expect(restartBodies).toEqual([{}, { confirm: true }]);
+});
