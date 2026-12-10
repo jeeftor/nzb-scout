@@ -49,6 +49,9 @@
   let setupInstructions = $state<HTMLDetailsElement>()
   let sabForm = $state<HTMLFormElement>()
   let sabHeading = $state<HTMLHeadingElement>()
+  let setupHeading = $state<HTMLHeadingElement>()
+  let abookDetails = $state<HTMLDetailsElement>()
+  let focusAfterUnlock: 'sabnzbd' | 'abook' | undefined
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
@@ -79,17 +82,39 @@
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   })
 
-  export function focusSABConnection() {
+  export function hasUnsavedChanges() {
+    return hasDrafts
+  }
+
+  export function focusSetup(destination?: 'sabnzbd' | 'abook') {
     if (setupInstructions) {
       setupInstructions.open = true
       setupInstructions.querySelector('summary')?.focus()
     } else if (keyField) {
+      focusAfterUnlock = destination
       keyField.focus()
-    } else {
-      const firstField = sabForm?.querySelector<HTMLInputElement>('.setup-fields input:enabled')
-      const target = firstField ?? sabHeading
+    } else if (destination === 'sabnzbd') {
+      const field = sabForm?.querySelector<HTMLInputElement>('.setup-fields input:enabled')
+      const target = field ?? sabHeading
       target?.focus()
+    } else if (destination === 'abook' && abookDetails) {
+      abookDetails.open = true
+      const field = abookDetails.querySelector<HTMLInputElement>('.setup-fields input:enabled')
+      const target = field ?? abookDetails.querySelector('summary')
+      target?.focus()
+    } else {
+      setupHeading?.focus()
     }
+  }
+
+  export async function refreshAfterRestart() {
+    if (!setupKey || !view) return
+    await run('unlock', async () => {
+      view = await setupRequest<View>('')
+      if (provider && !providers.includes(provider) && !hasDrafts) selectProvider(providers[0] ?? '')
+      discovered = null
+      selectedServer = ''
+    })
   }
 
   function setupRequest<T>(path: string, method = 'GET', body?: unknown) {
@@ -135,7 +160,13 @@
       }
     })
     await tick()
-    if (view) lockButton?.focus()
+    if (view && focusAfterUnlock) {
+      const destination = focusAfterUnlock
+      focusAfterUnlock = undefined
+      focusSetup(destination)
+    } else if (view) {
+      lockButton?.focus()
+    }
   }
 
   async function lock() {
@@ -313,8 +344,8 @@
 {/snippet}
 
 <section class="setup-panel" id="sabnzbd-setup" aria-labelledby="setup-heading">
-  <div class="setup-heading">
-    <h2 id="setup-heading">Connection setup</h2>
+  <div class="setup-heading" id="connection-setup">
+    <h2 id="setup-heading" bind:this={setupHeading} tabindex="-1">Connection setup</h2>
     {#if !enabled}<span class="setup-state">Setup key required</span>{/if}
   </div>
   {#if !enabled}
@@ -343,6 +374,7 @@
       <p class="muted">{view.readOnly ? 'The config file is read-only.' : 'Changes take effect after you restart nzb-scout.'}</p>
       <button type="button" class="button-ghost" bind:this={lockButton} onclick={lock} disabled={!!busy}>Lock setup</button>
     </div>
+    {@render outcome('unlock')}
     <form aria-labelledby="setup-sab-heading" bind:this={sabForm} onsubmit={(event) => saveSection(event, 'sabnzbd')}>
       <h3 id="setup-sab-heading" bind:this={sabHeading} tabindex="-1">Connect SABnzbd</h3>
       {#if editable('sabnzbd', 'url')}
@@ -367,7 +399,7 @@
       {@render outcome('sabnzbd')}
     </form>
 
-    <details>
+    <details id="abook-setup" bind:this={abookDetails}>
       <summary>abook.link catalogue</summary>
       <form aria-label="abook.link catalogue" onsubmit={(event) => saveSection(event, 'abook')}>
         <p class="muted">Enter a read-only developer key with catalogue access.</p>

@@ -136,10 +136,11 @@ test('userscript waits for manual thanks and starts one search on click', async 
   await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(scout.getByRole('link', { name: 'Forum · abook.link', exact: true })).toHaveAttribute('href', `${forum}/t/${sourceBoard}`);
   const row = scout.getByRole('row').filter({ has: original });
-  await row.getByRole('link', { name: 'Search again', exact: true }).click();
+  await row.getByRole('button', { name: 'Search again', exact: true }).click();
   await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
-  expect(writes).toHaveLength(2);
-  expect(writes[1].body).toMatchObject({ sourceUrl, sourceBoard });
+  expect(writes[1]).toEqual({ path: `/api/v1/jobs/${jobId}/repeat`, body: null });
+  await scout.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(scout).toHaveURL((url) => url.searchParams.get('source_url') === sourceUrl && url.searchParams.get('source_board') === sourceBoard);
 });
 
 test('userscript selects the current child board after navigating away from the initial discussion', async ({ page }) => {

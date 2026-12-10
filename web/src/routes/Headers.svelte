@@ -24,6 +24,7 @@
   let inventoryError = $state('')
   let groupsError = $state('')
   let pending: AbortController | undefined
+  let refreshAfterPending = false
   let lastInventoryRefresh = 0
 
   const groups = $derived.by(() => {
@@ -58,6 +59,11 @@
 
   async function refresh(mode: 'full' | 'progress' | 'finished' = 'full') {
     if (mode === 'progress' && (pending || Date.now() - lastInventoryRefresh < inventoryRefreshInterval)) return
+    if (mode === 'finished' && pending) {
+      refreshAfterPending = true
+      return
+    }
+    refreshAfterPending = false
     lastInventoryRefresh = Date.now()
     pending?.abort()
     const controller = new AbortController()
@@ -91,6 +97,7 @@
     if (!signal.aborted) {
       pending = undefined
       loading = false
+      if (refreshAfterPending) void refresh('finished')
     }
   }
 

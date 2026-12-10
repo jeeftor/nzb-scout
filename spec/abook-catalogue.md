@@ -21,7 +21,7 @@ The integration uses HTTPS at `https://abook.link/api/abook/v1`. The guide docum
 | Check a connection | `GET /capabilities` | Confirm the key is accepted and has `catalogue:read`. |
 | Search releases | `GET /books` | Pass the supported title, author, narrator, series, and board filters. Each filter accepts up to 120 characters. Use 20 results per page. Pass the returned `nextBefore` as `before` on the next request. A null cursor ends pagination. |
 
-Show the submitted filters above the results, including when a search finds no releases. If the form has edits, tell users to submit them to update the results. Keep the cursor and displayed filters tied to the submitted search. A new search resets the cursor. Display upstream results in their supplied newest-first order. The catalogue excludes restricted releases and omits post bodies, Usenet search strings, and archive passwords. Catalogue reads use the developer key.
+Show the submitted filters above the results, including when a search finds no releases. If the form has edits, tell users to submit them to update the results. Keep the cursor and displayed filters tied to the submitted search. A new search resets the cursor. Show next-page errors next to Load more and keep the results and cursor available for retry. Display upstream results in their supplied newest-first order. The catalogue excludes restricted releases and omits post bodies, Usenet search strings, and archive passwords. Catalogue reads use the developer key.
 
 ## Credentials and connection behavior
 

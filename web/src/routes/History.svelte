@@ -32,16 +32,22 @@
   let clearError = $state('')
   let filterTimer: ReturnType<typeof setTimeout> | undefined
   let pageRequest: AbortController | undefined
-  let statusRequest: AbortController | undefined
+  let searchStatusRequest: AbortController | undefined
+  let downloadStatusRequest: AbortController | undefined
+  let repeating = $state('')
+  let repeatErrors = $state<Record<string, string>>({})
+  const lifetime = new AbortController()
 
   onMount(() => {
     void loadPage()
-    const interval = setInterval(() => { void pollStatuses() }, 3000)
+    const interval = setInterval(pollStatuses, 3000)
     return () => {
       clearTimeout(filterTimer)
       clearInterval(interval)
       pageRequest?.abort()
-      statusRequest?.abort()
+      searchStatusRequest?.abort()
+      downloadStatusRequest?.abort()
+      lifetime.abort()
     }
   })
 
@@ -53,8 +59,10 @@
       appliedFilter = filter.trim()
       items = []
       next = ''
-      statusRequest?.abort()
-      statusRequest = undefined
+      searchStatusRequest?.abort()
+      searchStatusRequest = undefined
+      downloadStatusRequest?.abort()
+      downloadStatusRequest = undefined
       statuses = {}
     }
     loading = true
@@ -67,7 +75,7 @@
       if (pending.signal.aborted) return
       items = [...items, ...page.items]
       next = page.nextCursor ?? ''
-      void pollStatuses()
+      pollStatuses()
     } catch (error) {
       if (pending.signal.aborted) return
       failure = error instanceof Error ? error.message : 'Could not load search history.'
@@ -111,8 +119,27 @@
     }
   }
 
-  async function pollStatuses() {
-    if (statusRequest) return
+  function pollStatuses() {
+    void pollSearchStatuses()
+    void pollDownloadStatuses()
+  }
+
+  async function pollSearchStatuses() {
+    if (searchStatusRequest) return
+    const runningJobs = items.filter(({ job }) => job.status === 'running')
+    if (!runningJobs.length) return
+    const pending = new AbortController()
+    searchStatusRequest = pending
+    const { signal } = pending
+    await Promise.allSettled(runningJobs.map(async ({ job: { id } }) => {
+      const job = await request<HistoryItem['job']>(`/api/v1/jobs/${encodeURIComponent(id)}`, { signal })
+      if (!signal.aborted) items = items.map((item) => item.job.id === id ? { ...item, job } : item)
+    }))
+    if (!signal.aborted) searchStatusRequest = undefined
+  }
+
+  async function pollDownloadStatuses() {
+    if (downloadStatusRequest) return
     const ids = new Set<string>()
     for (const { sends } of items) {
       for (const send of sends) {
@@ -120,22 +147,15 @@
         if (status !== 'completed' && status !== 'failed') ids.add(send.nzoId)
       }
     }
-    const runningJobs = items.filter(({ job }) => job.status === 'running')
-    if (!ids.size && !runningJobs.length) return
+    if (!ids.size) return
     const pending = new AbortController()
-    statusRequest = pending
+    downloadStatusRequest = pending
     const { signal } = pending
-    await Promise.allSettled([
-      ...Array.from(ids, async (id) => {
-        const data = await request<Download>(`/api/v1/sab/status/${encodeURIComponent(id)}`, { signal })
-        if (!signal.aborted) statuses[id] = data
-      }),
-      ...runningJobs.map(async ({ job: { id } }) => {
-        const job = await request<HistoryItem['job']>(`/api/v1/jobs/${encodeURIComponent(id)}`, { signal })
-        if (!signal.aborted) items = items.map((item) => item.job.id === id ? { ...item, job } : item)
-      }),
-    ])
-    if (!signal.aborted) statusRequest = undefined
+    await Promise.allSettled(Array.from(ids, async (id) => {
+      const data = await request<Download>(`/api/v1/sab/status/${encodeURIComponent(id)}`, { signal })
+      if (!signal.aborted) statuses[id] = data
+    }))
+    if (!signal.aborted) downloadStatusRequest = undefined
   }
 
   function dateParts(value: string) {
@@ -154,16 +174,18 @@
     return [...found].sort()
   }
 
-  function repeatSearch(query: HistoryItem['job']['query']) {
-    const values = new URLSearchParams({ header: query.header, title: query.title, auto: '1' })
-    if (query.date) values.set('date', query.date)
-    if (query.sourceUrl) values.set('source_url', query.sourceUrl)
-    if (query.sourceBoard) values.set('source_board', query.sourceBoard)
-    if (query.limitGroups) values.set('limit_groups', '1')
-    if (query.engines?.length) values.set('engines', query.engines.join(','))
-    if (query.firstHit !== undefined) values.set('first_hit', String(query.firstHit))
-    for (const group of query.groups ?? []) values.append('group', group)
-    return `/search?${values}`
+  async function repeatSearch(id: string) {
+    if (repeating) return
+    repeating = id
+    delete repeatErrors[id]
+    const { signal } = lifetime
+    try {
+      const job = await request<HistoryItem['job']>(`/api/v1/jobs/${encodeURIComponent(id)}/repeat`, { method: 'POST', signal })
+      if (!signal.aborted) location.assign(`/jobs/${encodeURIComponent(job.id)}`)
+    } catch (cause) {
+      if (!signal.aborted) repeatErrors[id] = cause instanceof Error ? cause.message : 'Could not repeat this search.'
+      repeating = ''
+    }
   }
 
   function sendStatus(send: Send) {
@@ -269,8 +291,11 @@
             <td class="history-actions" role="cell">
               <div class="row-actions">
                 <a class="button-ghost" href={jobLink} aria-describedby={titleId}>Open</a>
-                <a class="button-ghost" href={repeatSearch(job.query)} aria-describedby={titleId}>Search again</a>
+                <button type="button" class="button-ghost" disabled={!!repeating} aria-describedby={titleId} onclick={() => { void repeatSearch(job.id) }}>
+                  {repeating === job.id ? 'Starting…' : 'Search again'}
+                </button>
               </div>
+              {#if repeatErrors[job.id]}<p class="repeat-error" role="alert"><EnvironmentText text={repeatErrors[job.id]} /></p>{/if}
             </td>
           </tr>
         {/each}
@@ -307,6 +332,7 @@
   .clear-history-trigger { margin-inline-start: auto; color: var(--signal-text); }
   .history-error { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-block-end: 16px; }
   .history-error p { margin: 0; color: var(--signal-text); }
+  .repeat-error { margin: .5rem 0 0; color: var(--signal-text); }
   .clear-history-dialog {
     inline-size: min(28rem, calc(100% - 2rem));
     padding: 1.25rem;

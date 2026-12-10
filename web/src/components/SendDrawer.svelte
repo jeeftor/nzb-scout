@@ -275,6 +275,18 @@
       border-radius: var(--panel-radius);
     }
   }
+  @media (max-height: 500px) {
+    .send-drawer[open] { overflow-y: auto; }
+    .drawer-subject {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      line-clamp: 2;
+      overflow: hidden;
+    }
+    form, .drawer-fields { flex: none; }
+    .drawer-fields { overflow: visible; }
+  }
   @media (max-width: 1023px) {
     .drawer-footer { padding-block-end: max(var(--drawer-gutter), env(safe-area-inset-bottom)); }
   }

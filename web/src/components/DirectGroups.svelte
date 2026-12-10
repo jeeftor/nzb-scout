@@ -75,9 +75,13 @@
   onDestroy(() => lifetime.abort())
 
   const savedGroupKey = $derived([...new Set(groups)].join(','))
-  const archiveRunning = $derived.by(() => {
+  const runningArchiveGroup = $derived.by(() => {
     const providerName = provider?.name
-    return !!providerName && groups.some((group) => archives[checkKey(providerName, group)]?.state === 'running')
+    return providerName ? groups.find((group) => archives[checkKey(providerName, group)]?.state === 'running') : undefined
+  })
+  const busyArchiveGroup = $derived.by(() => {
+    const providerName = provider?.name
+    return runningArchiveGroup ?? (providerName ? groups.find((group) => !!archiveActions[checkKey(providerName, group)]) : undefined)
   })
 
   $effect(() => {
@@ -96,7 +100,7 @@
   // Tick once a second while any run is active so worker retry countdowns
   // stay live between status polls.
   $effect(() => {
-    if (!archiveRunning) return
+    if (!runningArchiveGroup) return
     const timer = setInterval(() => { workerNow = Date.now() }, 1000)
     return () => clearInterval(timer)
   })
@@ -105,7 +109,7 @@
     if (!archiveAvailable || !provider?.name || providerProblem || !savedGroupKey) return
     const providerName = provider.name
     const names = savedGroupKey.split(',')
-    const interval = archiveRunning ? 1500 : 5000
+    const interval = runningArchiveGroup ? 1500 : 5000
     const controller = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     async function poll(initial = false) {
@@ -215,12 +219,12 @@
   }
 
   function applyArchiveStatus(key: string, result: ArchiveProgress) {
-    const previous = archives[key]?.state
+    const previous = archives[key]
     archives[key] = result
     archiveReceivedAt[key] = Date.now()
     if (result.state === 'running') {
       // Sample cumulative headers on each status poll for the throughput graph.
-      if (previous !== 'running') archiveSamples[key] = []
+      if (previous?.state !== 'running' || previous.startedAt !== result.startedAt) archiveSamples[key] = []
       const samples = (archiveSamples[key] ??= [])
       const headers = result.fetchedHeaders
       const at = Date.now()
@@ -233,7 +237,9 @@
         if (samples.length > 240) samples.splice(0, samples.length - 240)
       }
     }
-    if (previous === 'running' && result.state !== 'running') {
+    const finished = result.state !== 'idle' && result.state !== 'running'
+    const newResult = previous?.state !== result.state || previous.startedAt !== result.startedAt
+    if ((finished && newResult) || (previous?.state === 'running' && result.state === 'idle')) {
       timelineRefreshes[key] = (timelineRefreshes[key] ?? 0) + 1
       onArchiveInventoryChange?.(true)
     } else if (result.state === 'running' && result.scannedPositions > 0) {
@@ -264,7 +270,7 @@
     const providerName = provider.name
     const key = checkKey(providerName, group)
     if (archiveActions[key]) return
-    if (action !== 'cancel' && archives[key]?.state === 'running') return
+    if (action !== 'cancel' && busyArchiveGroup) return
 
     // A status response started before the action must not replace its result.
     archivePolls.delete(key)
@@ -595,6 +601,7 @@
         {@const archive = archives[providerGroup]}
         {@const archivePositions = archiveSizesByGroup[providerGroup] ?? archiveSizes[0]}
         {@const archiveAction = archiveActions[providerGroup]}
+        {@const archiveBusy = !!busyArchiveGroup && busyArchiveGroup !== name}
         {@const archiveDataset = archiveDatasets.find((dataset) => dataset.group === name)}
         {@const canContinueOlder = !!archiveDataset?.chunkCount}
         <li class:group-card={workspace}>
@@ -691,21 +698,21 @@
                     type="button"
                     class="button-action"
                     aria-label={`Archive recent for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
                     onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
                   >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
                   <button
                     type="button"
                     class="button-ghost"
                     aria-label={`Continue older for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder || archiveBusy}
                     onclick={() => { void changeArchive(name, 'older', archivePositions) }}
                   >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
                   <button
                     type="button"
                     class="button-ghost"
                     aria-label={`Archive all for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
                     onclick={() => confirmArchiveAll(name)}
                   >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
                 {/if}
@@ -777,26 +784,28 @@
                     type="button"
                     class="button-action"
                     aria-label={`Archive recent for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
                     onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
                   >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
                   <button
                     type="button"
                     class="button-ghost"
                     aria-label={`Continue older for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder || archiveBusy}
                     onclick={() => { void changeArchive(name, 'older', archivePositions) }}
                   >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
                   <button
                     type="button"
                     class="button-ghost"
                     aria-label={`Archive all for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive}
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
                     onclick={() => confirmArchiveAll(name)}
                   >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
                 </div>
               {/if}
-              {#if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
+              {#if archiveBusy}
+                <p class="muted">Wait for the archive run for <strong class="mono">{busyArchiveGroup}</strong> to finish before starting this group.</p>
+              {:else if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
                 <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
               {/if}
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
@@ -932,7 +941,7 @@
                       type="button"
                       class="button-ghost"
                       aria-label={`Retry failed ranges for ${name}`}
-                      disabled={!!archiveAction || archive.state === 'running'}
+                      disabled={!!archiveAction || archive.state === 'running' || archiveBusy}
                       onclick={() => { void changeArchive(name, 'retryFailed') }}
                     >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
                   </div>
@@ -951,7 +960,7 @@
                       type="button"
                       class="button-ghost"
                       aria-label={`Retry failed ranges for ${name}`}
-                      disabled={!!archiveAction || archive.state === 'running'}
+                      disabled={!!archiveAction || archive.state === 'running' || archiveBusy}
                       onclick={() => { void changeArchive(name, 'retryFailed') }}
                     >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
                   </div>
@@ -1045,7 +1054,7 @@
     <p id={`${id}-archive-all-description`}>Archive headers from the oldest available position to the newest for <strong>{archiveAllGroup}</strong>. This can take hours and use significant storage. You can cancel and rerun to reuse saved batches.</p>
     <form class="archive-all-actions" onsubmit={startArchiveAll}>
       <button type="button" class="button-ghost" onclick={() => archiveAllDialog?.close()}>Cancel</button>
-      <button type="submit">Start full archive</button>
+      <button type="submit" disabled={!!busyArchiveGroup}>Start full archive</button>
     </form>
   </dialog>
 {/if}

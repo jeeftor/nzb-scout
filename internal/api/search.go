@@ -36,6 +36,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	})
 	routes.HandleFunc("POST /api/v1/jobs", handlers.mutation(handlers.createJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}", handlers.getJob)
+	routes.HandleFunc("POST /api/v1/jobs/{id}/repeat", handlers.mutation(handlers.repeatJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}/events", handlers.events)
 	routes.HandleFunc("DELETE /api/v1/jobs/{id}", handlers.mutation(handlers.cancelJob))
 	routes.HandleFunc("GET /api/v1/results/{id}", handlers.getResult)
@@ -167,6 +168,21 @@ func (h searchHandlers) createJob(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
+	h.startJob(w, r, query)
+}
+
+func (h searchHandlers) repeatJob(w http.ResponseWriter, r *http.Request) {
+	release := h.service.HoldHistory()
+	defer release()
+	job, err := h.database.GetJob(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	h.startJob(w, r, job.Query)
+}
+
+func (h searchHandlers) startJob(w http.ResponseWriter, r *http.Request, query domain.Query) {
 	job, _, err := h.service.Start(r.Context(), query, nil)
 	if err != nil {
 		h.failure(w, err)

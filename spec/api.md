@@ -57,6 +57,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 |---|---|---|---|
 | POST | `/jobs` | `Query`, or a standalone `{ "nzblnk": "…" }` (M3) | `201 Job` |
 | GET | `/jobs/{id}` | | `Job` |
+| POST | `/jobs/{id}/repeat` | | `201 Job`. Start a new search with the stored query, including archive metadata. Return a new job location. This action never repeats an upload. |
 | DELETE | `/jobs/{id}` | | Request cancellation, `204`. Return `409` if the SABnzbd upload already started. |
 | GET | `/jobs/{id}/events` | | SSE (below) |
 | GET | `/results/{id}` | | `Result` |

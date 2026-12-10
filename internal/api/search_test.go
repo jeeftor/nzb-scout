@@ -144,6 +144,43 @@ func TestNZBLNKJobFallsBackToEasynews(t *testing.T) {
 	}
 }
 
+func TestRepeatJobPreservesStoredArchivePassword(t *testing.T) {
+	const password = "fixture-repeat-password"
+	index := &fixtureIndex{results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
+	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, _ *http.Request) {
+		t.Error("repeating a search unexpectedly contacted SABnzbd")
+		w.WriteHeader(http.StatusBadRequest)
+	})
+	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs",
+		`{"header":"ABC","title":"Fixture title","password":"`+password+`","firstHit":false,"groups":["alt.binaries.test"]}`)
+	if created.Code != http.StatusCreated {
+		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
+	}
+	original := pollJob(t, handler, created.Header().Get("Location"))
+
+	repeated := requestAPI(handler, http.MethodPost, "/api/v1/jobs/"+original.ID+"/repeat", "")
+	if repeated.Code != http.StatusCreated {
+		t.Fatalf("repeat returned %d: %s", repeated.Code, repeated.Body)
+	}
+	if strings.Contains(repeated.Body.String(), password) {
+		t.Fatal("repeat response exposed the archive password")
+	}
+	job := pollJob(t, handler, repeated.Header().Get("Location"))
+	if job.ID == original.ID || job.Query.Title != original.Query.Title || job.Query.FirstHit ||
+		len(job.Query.Groups) != 1 || job.Query.Groups[0] != "alt.binaries.test" || job.Hit == nil || job.Send != nil {
+		t.Fatalf("unexpected repeated job: %+v", job)
+	}
+
+	export := requestAPI(handler, http.MethodGet, "/api/v1/results/"+job.Hit.ResultID+"/nzb", "")
+	if export.Code != http.StatusOK || !strings.Contains(export.Body.String(), `type="password">`+password+`</meta>`) {
+		t.Fatalf("repeated job's NZB did not contain its stored password (HTTP %d)", export.Code)
+	}
+	missing := requestAPI(handler, http.MethodPost, "/api/v1/jobs/missing/repeat", "")
+	if missing.Code != http.StatusNotFound {
+		t.Fatalf("repeat missing job returned %d: %s", missing.Code, missing.Body)
+	}
+}
+
 func TestStrictGroupSearchFiltersResultsBeforeHandoff(t *testing.T) {
 	const group = "alt.binaries.test"
 	index := &fixtureIndex{results: []domain.Result{

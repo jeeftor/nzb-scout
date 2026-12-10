@@ -10,12 +10,12 @@ The default deployment already creates its configuration at startup. The existin
 
 ## First visit
 
-Show a compact **Get started** panel on the plain Search page. M57 links **Add a connection** to the existing Connections settings. The checklist below will replace that link target in a follow-up. Keep the search form usable on that page from the start. Use a non-modal panel so existing deployments and shared browsers can still start a search immediately.
+Show a compact **Get started** panel on the plain Search page. **Add a connection** opens Settings at Connection setup and focuses the setup key field, key instructions or the unlocked setup panel. The checklist below will replace that link target in a follow-up. Keep the search form usable on that page from the start. Use a non-modal panel so existing deployments and shared browsers can still start a search immediately.
 
 | Action | What happens |
 |---|---|
 | **Start searching** | Close the panel for this browser and focus the search field. The panel explains that the field accepts a Usenet header or NZBLNK. |
-| **Add a connection** | Open the optional setup checklist. The user can return to Search at any point. |
+| **Add a connection** | Open Connection setup in Settings. The optional setup checklist will replace this entry point when it is available. |
 
 Use a browser-local dismissal flag. A browser with no flag can show the panel regardless of install age. Keep **Getting started** available from Settings, including after dismissal. That link opens `/getting-started`, which reopens the guide on Search in any browser. The existing `/search?getting-started=1` link continues to work. If browser storage is unavailable, dismissal still works for the current page. Opening a search link, NZBLNK, job, or history entry takes the user straight to its destination with its existing behavior.
 

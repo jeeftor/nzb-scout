@@ -72,7 +72,7 @@ test('searches abook.link and retries a page without losing results or submitted
   await expect(results.getByText('Submit your changes to update these results.')).toBeVisible();
   const more = page.getByRole('button', { name: 'Load more' });
   await more.click();
-  await expect(page.getByRole('alert')).toHaveText('Try again in 15 seconds.');
+  await expect(results.getByRole('alert')).toHaveText('Try again in 15 seconds.');
   await expect(discussion).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('abook-catalogue-pagination-retry.png'), fullPage: true, animations: 'disabled' });
 
@@ -206,9 +206,9 @@ test('saves the abook.link API key through authenticated setup without displayin
   await expect(setup.getByLabel('abook.link API key')).toHaveCount(0);
   await setup.getByLabel('Setup key').fill(setupKey);
   await setup.getByRole('button', { name: 'Unlock setup', exact: true }).click();
-  await setup.getByText('abook.link catalogue', { exact: true }).click();
   const form = setup.getByRole('form', { name: 'abook.link catalogue' });
   const keyField = form.getByLabel('abook.link API key');
+  await expect(keyField).toBeFocused();
   await expect(keyField).toHaveAttribute('type', 'password');
   await keyField.fill(developerKey);
   await form.getByRole('button', { name: 'Save abook.link API key' }).click();

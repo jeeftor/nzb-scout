@@ -69,6 +69,7 @@
   const checkReads = new Set<string>()
   let notice = $state('')
   let error = $state('')
+  let downloadErrors = $state<Record<string, string>>({})
   let mounted = false
   let source: EventSource | undefined
   let noticeTimer: ReturnType<typeof setTimeout>
@@ -302,12 +303,23 @@
         : 'Select a search engine.'
       return
     }
+    await runSearch(() => automaticSend
+      ? startAutomaticSend(query)
+      : post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard ? { nzblnk: link } : query))
+  }
+
+  async function repeatSearch() {
+    if (!job || busy) return
+    const path = `/api/v1/jobs/${encodeURIComponent(job.id)}/repeat`
+    confirmSend = false
+    await runSearch(() => post<Job>(path))
+  }
+
+  async function runSearch(submit: () => Promise<Job>) {
     error = ''
     busy = true
     try {
-      const next = automaticSend
-        ? await startAutomaticSend(query)
-        : await post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard ? { nzblnk: link } : query)
+      const next = await submit()
       if (!mounted) return
       sent = {}
       status = {}
@@ -349,6 +361,7 @@
     activeChecks = {}
     startingChecks = {}
     checkErrors = {}
+    downloadErrors = {}
     receive(next)
     editing = false
     const path = `/api/v1/jobs/${encodeURIComponent(next.id)}`
@@ -447,9 +460,13 @@
     return !activeChecks[id] || report?.id === activeChecks[id] ? report : undefined
   }
 
+  function checkedCompleteness(report: CheckReport | undefined) {
+    const scores = report?.providers.flatMap((provider) => provider.percent === undefined ? [] : [provider.percent])
+    return scores?.length ? Math.max(...scores) : undefined
+  }
+
   function completeness(result: Result) {
-    const scores = currentCheck(result.id)?.providers.flatMap((provider) => provider.percent === undefined ? [] : [provider.percent])
-    return scores?.length ? Math.max(...scores) : result.complete
+    return checkedCompleteness(currentCheck(result.id)) ?? result.complete
   }
 
   function checkProgress(rows: ProviderCheck[]) {
@@ -576,11 +593,12 @@
   }
 
   async function saveResult(id: string, includePassword = false) {
-    error = ''
+    const jobId = job?.id
+    delete downloadErrors[id]
     try {
       await download(id, includePassword)
     } catch (failure) {
-      error = message(failure, 'The NZB could not be downloaded.')
+      if (mounted && job?.id === jobId) downloadErrors[id] = message(failure, 'The NZB could not be downloaded.')
     }
   }
 
@@ -653,7 +671,7 @@
 {#snippet checkBadge(result: Result)}
   {@const report = currentCheck(result.id)}
   {@const running = !!(startingChecks[result.id] || activeChecks[result.id])}
-  {@const percent = completeness(result)}
+  {@const percent = checkedCompleteness(report)}
   {@const tone = report && !running ? report.status === 'failed' ? 'incomplete' : availabilityTone(percent) : undefined}
   {#if checksAvailable || running || report}
     <button
@@ -679,6 +697,12 @@
     </button>
   {:else if capabilities?.checksAvailable === false}
     <span class="muted">NNTP required</span>
+  {/if}
+{/snippet}
+
+{#snippet indexerEstimate(result: Result)}
+  {#if result.complete !== undefined && !currentCheck(result.id)}
+    <span class="indexer-complete muted">{result.complete}% from indexer</span>
   {/if}
 {/snippet}
 
@@ -726,7 +750,7 @@
         </div>
         <div class="guide-actions">
           <button type="button" onclick={dismissGuide}>Start searching</button>
-          <a class="button-ghost" href="/settings">Add a connection</a>
+          <a class="button-ghost" href="/settings?section=connections#connection-setup">Add a connection</a>
         </div>
       </section>
     {/if}
@@ -863,7 +887,7 @@
       </div>
       <div class="form-actions">
         <button type="button" class="button-ghost" onclick={() => edit()}>Edit</button>
-        <button type="button" onclick={() => { confirmSend = false; void start() }} disabled={busy}>Search again</button>
+        <button type="button" onclick={repeatSearch} disabled={busy}>Search again</button>
       </div>
     </div>
     {#if !noMatches}{@render engineDetails(job)}{/if}
@@ -935,14 +959,14 @@
                         {#if result.engines.length > 1}<p class="merged-result muted">Combined using matching message IDs</p>{/if}
                       </div>
                     {/if}
-                    <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}{result.complete === undefined ? '' : `, ${result.complete}% complete`}</p>
+                    <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}</p>
                   </td>
                   <td class="desktop-result-meta">{size(result.size)}</td>
                   <td class="desktop-result-meta">{result.files}</td>
                   <td class="desktop-result-meta">{age(result.postedAt)}</td>
                   <td class="desktop-result-meta">
                     {@render checkBadge(result)}
-                    {#if result.complete !== undefined && !currentCheck(result.id)}<span class="indexer-complete muted">{result.complete}% from indexer</span>{/if}
+                    {@render indexerEstimate(result)}
                   </td>
                   <td class="result-actions">
                     {#if sabConfigured}
@@ -951,7 +975,16 @@
                     {:else}
                       <button type="button" class="button-primary" onclick={() => saveResult(result.id)}>Download NZB</button>
                     {/if}
-                    <div class="mobile-check">{@render checkBadge(result)}</div>
+                    <div class="mobile-check">
+                      {@render checkBadge(result)}
+                      {@render indexerEstimate(result)}
+                    </div>
+                    {#if downloadErrors[result.id]}
+                      <div class="download-error" role="alert">
+                        <EnvironmentText text={downloadErrors[result.id]} />
+                        <button type="button" class="button-ghost" onclick={() => { delete downloadErrors[result.id] }}>Dismiss</button>
+                      </div>
+                    {/if}
                     {#if record}
                       <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{statusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
                     {/if}
@@ -1142,6 +1175,7 @@
   .mobile-check { display: none; }
   .result-table td.result-actions { display: table-cell; }
   .result-actions button { margin-block: .125rem; }
+  .download-error { grid-column: 1 / -1; margin-block-start: .375rem; color: var(--signal-text); overflow-wrap: anywhere; }
   .result-actions span { margin-block-start: .375rem; }
   .status-pill { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 2rem; white-space: nowrap; }
   .status-pill[data-status="failed"] { border-color: var(--signal); }
