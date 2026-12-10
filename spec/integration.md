@@ -6,12 +6,12 @@ The integration job starts real NZB Scout and SABnzbd alongside a deterministic 
 
 1. Open Getting started on a fresh browser and follow the Send to SABnzbd task in the optional setup checklist.
 2. Unlock setup, verify the real SABnzbd API key, and save the connection. Discover the fixture NNTP server through SABnzbd, supply its write-only password, and save it.
-3. Restart Scout with the saved settings. Verify the active SABnzbd and NNTP connections. Archive fixture headers, wait for the automatic SQLite import, and search for the public-domain book fixture from Search.
-4. Check article availability, then queue the result through the Send drawer. Verify SABnzbd reports completion, its output matches the expected fixture bytes, and the search appears in History.
+3. Restart Scout with the saved settings and verify the active SABnzbd and NNTP connection. Start a two-batch archive. Hold the second batch on the fixture server until the first batch is saved, cancel the run, and restart Scout. Run the full archive again, verify the first batch was reused and the second was fetched, and wait for automatic SQLite import. Find the fixture book from Search.
+4. Check article availability, then queue the result paused in the fixture category through the Send drawer. Verify the job name, category, and paused state in the real SABnzbd queue. Resume that job using the SABnzbd API. Verify completion, compare the downloaded bytes, and confirm the search appears in History.
 
 The fixture serves a small yEnc article with the opening of Lewis Carroll’s [Alice’s Adventures in Wonderland](https://www.gutenberg.org/ebooks/11) from a local synthetic newsgroup. It only needs commands exercised by these clients. No local provider or personal credentials are required. This scenario covers HTTP setup, NNTP, indexing, and a real download with known bytes. Deployed acceptance separately verifies actual providers and deployment configuration.
 
-The GitHub Actions workflow **Integration screenshots** runs independently of the release workflow. Download its numbered screenshots from the run page to follow setup, archiving, search, availability, sending, completion, and History. Capture only fixture data, including when a test fails.
+The GitHub Actions workflow **Integration screenshots** runs independently of the release workflow. Download its numbered screenshots from the run page to follow setup, archiving, search, availability, sending, completion, and History. The artifact also includes the browser trace when a test fails. Capture only fixture data.
 
 ## Run locally
 

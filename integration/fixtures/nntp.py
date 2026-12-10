@@ -13,6 +13,7 @@ from xml.etree import ElementTree as ET
 GROUP = "alt.binaries.fixture"
 USERNAME = "fixture-user"
 PASSWORD = "fixture-password"
+ARTICLE_POSITION = 10_001
 ARTICLE_ID = "alice-wonderland-1865@example.test"
 MESSAGE_ID = f"<{ARTICLE_ID}>"
 FILENAME = "alice-wonderland-1865.txt"
@@ -62,7 +63,7 @@ OVERVIEW_FIELDS = {
     "bytes": str(len(BODY)),
     "lines": str(len(BODY.split(b"\r\n"))),
 }
-OVERVIEW = "\t".join(("1", *OVERVIEW_FIELDS.values())).encode("ascii")
+OVERVIEW = "\t".join((str(ARTICLE_POSITION), *OVERVIEW_FIELDS.values())).encode("ascii")
 
 
 def seed(destination: Path) -> None:
@@ -81,16 +82,18 @@ def seed(destination: Path) -> None:
 
 
 def includes_article(argument: str) -> bool:
-    """Check whether the requested range contains article position 1."""
+    """Check whether the requested range contains the synthetic article."""
     match = re.fullmatch(r"([0-9]+)(?:-([0-9]*))?", argument)
     if match is None:
         return False
     first, last = match.groups()
-    return int(first) <= 1 <= int(last or ("1" if last == "" else first))
+    return int(first) <= ARTICLE_POSITION <= int(last or (str(ARTICLE_POSITION) if last == "" else first))
 
 
 class NewsHandler(socketserver.StreamRequestHandler):
     """Answer the NNTP commands used by nzb-scout and SABnzbd."""
+
+    server: "NewsServer"
 
     def setup(self) -> None:
         """Limit wait time when a client stops sending commands."""
@@ -139,30 +142,34 @@ class NewsHandler(socketserver.StreamRequestHandler):
             self.write_line("412 No newsgroup selected")
         elif not includes_article(argument):
             self.write_line("423 No articles in range")
+        elif argument == f"{ARTICLE_POSITION}-{ARTICLE_POSITION}" and not self.server.resume_marker.exists():
+            # Coverage probes a wider window. Hold only the last archive batch
+            # until Scout cancels its session and the test allows it to resume.
+            self.rfile.read(1)
         elif field:
             value = OVERVIEW_FIELDS[field]
-            self.write_multiline("221 Header follows", f"1 {value}".encode("ascii"))
+            self.write_multiline("221 Header follows", f"{ARTICLE_POSITION} {value}".encode("ascii"))
         else:
             self.write_multiline("224 Overview follows", OVERVIEW)
 
     def article(self, command: str, argument: str) -> None:
         """Return article status, headers, or the yEnc body."""
-        if argument != MESSAGE_ID and not (argument == "1" and self.selected_group):
+        if argument != MESSAGE_ID and not (argument == str(ARTICLE_POSITION) and self.selected_group):
             self.write_line("430 No such article")
             return
         if command == "STAT":
-            self.write_line(f"223 1 {MESSAGE_ID}")
+            self.write_line(f"223 {ARTICLE_POSITION} {MESSAGE_ID}")
         elif command == "BODY":
-            self.write_multiline(f"222 1 {MESSAGE_ID}", BODY)
+            self.write_multiline(f"222 {ARTICLE_POSITION} {MESSAGE_ID}", BODY)
         else:
             fields = {**OVERVIEW_FIELDS, "newsgroups": GROUP}
             headers = "\r\n".join(
                 f"{name.title()}: {value}" for name, value in fields.items() if value
             ).encode("ascii")
             if command == "HEAD":
-                self.write_multiline(f"221 1 {MESSAGE_ID}", headers)
+                self.write_multiline(f"221 {ARTICLE_POSITION} {MESSAGE_ID}", headers)
             else:
-                self.write_multiline(f"220 1 {MESSAGE_ID}", headers + b"\r\n\r\n" + BODY)
+                self.write_multiline(f"220 {ARTICLE_POSITION} {MESSAGE_ID}", headers + b"\r\n\r\n" + BODY)
 
     def handle(self) -> None:
         """Serve commands until the client leaves, times out, or disconnects."""
@@ -185,7 +192,7 @@ class NewsHandler(socketserver.StreamRequestHandler):
                 elif command == "GROUP":
                     if argument == GROUP:
                         self.selected_group = True
-                        self.write_line(f"211 1 1 1 {GROUP}")
+                        self.write_line(f"211 1 1 {ARTICLE_POSITION} {GROUP}")
                     else:
                         self.write_line("411 No such newsgroup")
                 elif command in ("OVER", "XOVER", "XHDR"):
@@ -203,6 +210,7 @@ class NewsServer(socketserver.ThreadingTCPServer):
 
     allow_reuse_address = True
     daemon_threads = True
+    resume_marker: Path
 
 
 def main() -> None:
@@ -212,6 +220,7 @@ def main() -> None:
     serve = commands.add_parser("serve", help="run the synthetic NNTP server")
     serve.add_argument("--host", default="127.0.0.1")
     serve.add_argument("--port", type=int, default=1119)
+    serve.add_argument("--resume-marker", type=Path, required=True)
     seeder = commands.add_parser("seed", help="write the matching NZB and expected payload")
     seeder.add_argument("directory", type=Path)
     args = parser.parse_args()
@@ -219,6 +228,7 @@ def main() -> None:
         seed(args.directory)
         return
     with NewsServer((args.host, args.port), NewsHandler) as server:
+        server.resume_marker = args.resume_marker
         server.serve_forever()
 
 

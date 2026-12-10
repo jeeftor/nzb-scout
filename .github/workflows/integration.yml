@@ -39,13 +39,14 @@ jobs:
           fi
       - name: Run setup, discovery, and download
         run: sh integration/run.sh
-      - name: Upload integration screenshots and Scout logs
+      - name: Upload integration screenshots, failure traces, and Scout logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: integration-screenshots
           path: |
             web/integration-results/**/*.png
+            web/integration-results/**/trace.zip
             web/integration-results/**/scout.log
           if-no-files-found: ignore
           retention-days: 14
