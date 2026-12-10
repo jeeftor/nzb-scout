@@ -188,14 +188,14 @@
   .install-status li { margin-block: .25rem; }
   .install-status li::marker { color: var(--sodium-text); font-weight: 700; }
   .install-status a { color: var(--action); font-weight: 650; }
-  .install-status[data-userscript-state='installed'] {
+  .install-status:global([data-userscript-state='installed']) {
     padding: .625rem .875rem;
     border-color: var(--line);
     border-radius: 8px;
     background: transparent;
     font-size: var(--t-small);
   }
-  .install-status[data-userscript-state='installed'] strong { color: var(--lichen); }
+  .install-status:global([data-userscript-state='installed']) strong { color: var(--lichen); }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }
