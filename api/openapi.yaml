@@ -1508,7 +1508,7 @@ components:
       required: [at, kind, first, last]
       properties:
         at: {type: string, format: date-time, description: When the transition was recorded.}
-        kind: {type: string, enum: [started, completed, deferred, failed], description: Chunk lifecycle transition.}
+        kind: {type: string, enum: [started, completed, deferred, failed, subdivided], description: Chunk lifecycle transition.}
         first: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the chunk.}
         last: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the chunk.}
         attempt: {type: integer, minimum: 1, description: Upcoming attempt number on deferred events.}
@@ -1518,6 +1518,16 @@ components:
         headers: {type: integer, format: int64, minimum: 0, description: Usable headers saved on completed events.}
         bytes: {type: integer, format: int64, minimum: 0, description: Compressed bytes written on completed events.}
         durationMs: {type: integer, format: int64, minimum: 0, description: Fetch time of the chunk on completed events.}
+        halves:
+          type: array
+          description: The two child batches a subdivided event split into, in claim order. Present only on subdivided events.
+          items:
+            type: object
+            additionalProperties: false
+            required: [first, last]
+            properties:
+              first: {type: string, pattern: '^[1-9][0-9]*$', description: First article position of the child batch.}
+              last: {type: string, pattern: '^[1-9][0-9]*$', description: Last article position of the child batch.}
     ArchiveFailedRange:
       type: object
       additionalProperties: false

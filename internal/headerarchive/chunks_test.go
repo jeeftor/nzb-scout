@@ -443,6 +443,7 @@ func TestArchiveRunRetriesTransientNNTPFailure(t *testing.T) {
 
 func TestArchiveRunFailsAfterRetryBudget(t *testing.T) {
 	shrinkChunkRetry(t)
+	disableSubdivide(t)
 	const group = "alt.binaries.fixture"
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, ".nzb-scout-header-archive"), []byte("nzb-scout-header-archive-v1"), 0o600); err != nil {
@@ -500,6 +501,7 @@ func TestArchiveRunDoesNotRetryPermanentNNTPFailure(t *testing.T) {
 }
 
 func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
+	disableSubdivide(t)
 	// A longer first backoff keeps the session order deterministic: the dead
 	// batch parks for 30ms, so the worker certainly fetches the healthy batch
 	// on the next session before the deferred retry loop starts.

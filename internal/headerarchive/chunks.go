@@ -91,10 +91,11 @@ const archiveEventLimit = 100
 
 // Archive event kinds reported in Progress.Events.
 const (
-	eventStarted   = "started"
-	eventCompleted = "completed"
-	eventDeferred  = "deferred"
-	eventFailed    = "failed"
+	eventStarted    = "started"
+	eventCompleted  = "completed"
+	eventDeferred   = "deferred"
+	eventFailed     = "failed"
+	eventSubdivided = "subdivided"
 )
 
 // ArchiveEvent is one chunk lifecycle transition during an archive run.
@@ -116,6 +117,16 @@ type ArchiveEvent struct {
 	Headers    int64 `json:"headers,omitempty"`
 	Bytes      int64 `json:"bytes,omitempty"`
 	DurationMs int64 `json:"durationMs,omitempty"`
+	// Halves lists the two child batches on subdivided events, in claim
+	// order. Empty on every other kind.
+	Halves []ArchiveSpan `json:"halves,omitempty"`
+}
+
+// ArchiveSpan is one inclusive article range whose positions serialize as
+// strings, matching ArchiveEvent.First and ArchiveEvent.Last.
+type ArchiveSpan struct {
+	First string `json:"first"`
+	Last  string `json:"last"`
 }
 
 // recordEvent appends a lifecycle event, keeping only the newest
@@ -227,7 +238,21 @@ const (
 	// that a corrupt stretch of the archive cannot trip it alone. Only a
 	// saved batch resets the count; deferrals leave it alone.
 	deferredAbortConsecutive = 4
+	// subdivisionFloor is the smallest batch size that still splits after
+	// exhausting its retry budget. Single-article batches sit at the floor:
+	// they cannot split, so an exhausted one marks its one position failed,
+	// giving position-precise failure marks.
+	subdivisionFloor = 1
 )
+
+// subdivisionSplitLimit caps how many times one run may split an exhausted
+// batch into halves. Each split adds one extra fetch task, so the bound
+// keeps a large dead region from generating unbounded single-article
+// requests; past it, exhausted batches mark failed at their current size.
+// 512 splits cover several fully-dead ten-thousand-article batches down to
+// single articles while staying far below what the consecutive-exhaustion
+// outage guard would ever need to see through. Tests shrink it.
+var subdivisionSplitLimit = 512
 
 // RunOptions selects a recent or older window, or the full range reported by the provider.
 type RunOptions struct {
@@ -550,6 +575,9 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		// ranges are marked failed during the abort.
 		consecutiveExhausted int
 		deferredPoisoned     bool
+		// subdivisions counts batch splits performed this run against
+		// subdivisionSplitLimit.
+		subdivisions int
 		// workerStates tracks each worker's reported stage for status,
 		// keyed like workers. Entries are created in spawn and removed when
 		// the worker exits, so the list never outlives the pool.
@@ -765,6 +793,30 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 		emit()
 	}
 
+	// subdivide splits an exhausted batch into two halves that re-enter the
+	// fetch queue through pending with fresh retry budgets. Batches at the
+	// subdivisionFloor cannot split, and once the run's subdivision split
+	// budget is spent exhausted batches mark failed at their current size.
+	// Halves are ordinary tasks, so active ranges, worker states, deferred
+	// retries, and progress accounting treat them like any other batch. The
+	// first half is claimed before the second.
+	subdivide := func(batch bounds) ([]bounds, bool) {
+		if batch.Last-batch.First+1 <= subdivisionFloor {
+			return nil, false
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if subdivisions >= subdivisionSplitLimit {
+			return nil, false
+		}
+		subdivisions++
+		mid := batch.First + (batch.Last-batch.First)/2
+		halves := []bounds{{First: batch.First, Last: mid}, {First: mid + 1, Last: batch.Last}}
+		// pending pops from the end, so append the second half first.
+		pending = append(pending, halves[1], halves[0])
+		return halves, true
+	}
+
 	// noteTransient backs Auto mode off after a chunk reports a transient
 	// NNTP failure. The caller's own worker is kept when another can retire.
 	noteTransient := func(self int) {
@@ -952,6 +1004,37 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 					return
 				}
 				exhausted := errors.Is(err, errChunkRetriesExhausted)
+				if exhausted {
+					// Adaptive subdivision: a batch above the floor splits
+					// into halves that re-enter the fetch queue with fresh
+					// retry budgets, so dead articles poison only their own
+					// small range while neighboring live positions still
+					// save. Only a batch at the floor — or past the run's
+					// split budget — falls through to be marked failed at
+					// its current size.
+					if halves, ok := subdivide(batch); ok {
+						spans := make([]ArchiveSpan, 0, len(halves))
+						for _, half := range halves {
+							spans = append(spans, ArchiveSpan{
+								First: strconv.FormatInt(half.First, 10),
+								Last:  strconv.FormatInt(half.Last, 10),
+							})
+						}
+						record(ArchiveEvent{
+							Kind:  eventSubdivided,
+							First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),
+							Error: err.Error(), Halves: spans,
+						})
+						logger.Info("Header archive chunk subdivided",
+							"provider", providerName, "group", group,
+							"first", batch.First, "last", batch.Last,
+							"attempts", attempts, "error", err,
+							"leftFirst", halves[0].First, "leftLast", halves[0].Last,
+							"rightFirst", halves[1].First, "rightLast", halves[1].Last)
+						release(batch, false)
+						continue
+					}
+				}
 				record(ArchiveEvent{
 					Kind:  eventFailed,
 					First: strconv.FormatInt(batch.First, 10), Last: strconv.FormatInt(batch.Last, 10),

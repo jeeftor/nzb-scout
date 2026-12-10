@@ -1128,7 +1128,7 @@ export interface components {
              * @description Chunk lifecycle transition.
              * @enum {string}
              */
-            kind: "started" | "completed" | "deferred" | "failed";
+            kind: "started" | "completed" | "deferred" | "failed" | "subdivided";
             /** @description First article position of the chunk. */
             first: string;
             /** @description Last article position of the chunk. */
@@ -1159,6 +1159,13 @@ export interface components {
              * @description Fetch time of the chunk on completed events.
              */
             durationMs?: number;
+            /** @description The two child batches a subdivided event split into, in claim order. Present only on subdivided events. */
+            halves?: {
+                /** @description First article position of the child batch. */
+                first: string;
+                /** @description Last article position of the child batch. */
+                last: string;
+            }[];
         };
         ArchiveFailedRange: {
             /**

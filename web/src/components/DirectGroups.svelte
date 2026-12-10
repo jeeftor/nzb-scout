@@ -408,6 +408,10 @@
         return `${time} deferred ${range} · retry ${event.attempt ?? '?'} in ${formatArchiveElapsed(event.backoffMs ?? 0)} · ${event.error ?? 'transient error'}`
       case 'failed':
         return `${time} failed ${range} · ${event.error ?? 'fetch failed'}`
+      case 'subdivided': {
+        const halves = (event.halves ?? []).map(half => `${half.first}–${half.last}`).join(', ')
+        return `${time} subdivided ${range}${halves ? ` → ${halves}` : ''}`
+      }
       default:
         return `${time} ${event.kind} ${range}`
     }
