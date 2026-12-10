@@ -137,4 +137,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M90 | **Theme color roles** (ui.md). Give light mode neutral surfaces and use shared colors for actions, warnings, activity, success, and errors in both themes. | Verify the Safari warning, primary actions, search outcomes, and archive progress in both themes at desktop and phone widths. |
 
+| M91 | **Userscript install flow** (ui.md). Keep the browser warning concise and give installation one primary action. Make reinstall secondary when the userscript is detected. | Verify the missing, Safari, and installed states, along with the install and reinstall link destination. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

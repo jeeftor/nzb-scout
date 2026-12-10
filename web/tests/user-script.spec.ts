@@ -447,10 +447,20 @@ test('the User Script page reports the installed userscript version', async ({ p
   const status = page.locator('[data-userscript-status]');
   await expect(status.getByRole('heading', { name: 'Warning' })).toBeVisible();
   await expect(status).toContainText('Userscript not detected in Firefox.');
+  await expect(status).toContainText('Need a userscript manager?');
+  await expect(status).not.toContainText('Install abook.link script');
+  const install = page.getByRole('link', { name: 'Install abook.link script', exact: true });
+  await expect(install).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+  await expect(page.getByRole('link', { name: 'Reinstall script', exact: true })).toHaveCount(0);
 
   await installFixture(page, origin);
   await expect(status).toHaveText(`Installed — userscript v${await scriptVersion()}`);
   await expect(status).toHaveAttribute('data-userscript-state', 'installed');
+  await expect(install).toHaveCount(0);
+  const reinstall = page.getByRole('link', { name: 'Reinstall script', exact: true });
+  await expect(reinstall).toBeVisible();
+  await expect(reinstall).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
+  await expect(reinstall).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 });
 
 test('the User Script warning shows Safari setup guidance', async ({ page }) => {
