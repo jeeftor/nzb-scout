@@ -125,4 +125,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M84 | **Adaptive batch subdivision** (header-archive-pilot.md). When a batch exhausts its NNTP retry budget, split it into halves that re-enter the fetch queue instead of marking the whole chunk failed; recurse on repeated exhaustion down to single-article batches so dead articles mark failed precisely while neighboring live positions still save. | Verify a batch with scattered dead articles salvages the live positions, dead ranges mark at fine granularity, subdivision stays bounded per run, and provider-outage aborts still work. |
 
+| M85 | **Restart from the UI** (config.md, ui.md). Add a server restart action so settings that require a restart can be applied without SSH; the process exits cleanly and the container restart policy brings it back. | Verify the endpoint refuses or confirms during an active archive run, the UI shows pending-restart state and a restart action, the service comes back with saved settings active, and deployments without a restart policy are documented as unsupported. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
