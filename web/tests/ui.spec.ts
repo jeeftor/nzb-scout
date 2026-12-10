@@ -2416,6 +2416,63 @@ test('sample and full checks show saved per-provider completeness', async ({ pag
   expect(requests).toEqual([{ full: false }, { full: true }]);
 });
 
+test('Settings saves stages independently, keeps disabled engines off, and shows pending priority', async ({ page }, testInfo) => {
+  await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'nzbindex', enabled: true, order: 1 },
+    { name: 'binsearch', enabled: true, order: 2 },
+    { name: 'easynews', enabled: false, order: 3, disabledReason: 'Disabled in configuration.' },
+    { name: 'directsearch', enabled: true, order: 4 },
+  ] }));
+  const fields = {
+    'engines.nzbindex.stage': { value: 'first', source: 'env', editable: false, reason: 'Set by the deployment environment.' },
+    'engines.binsearch.stage': { value: 'first', source: 'default', editable: true, pending: undefined as string | undefined },
+    'engines.easynews.stage': { value: 'next', source: 'default', editable: true, pending: undefined as string | undefined },
+    'engines.directsearch.stage': { value: 'last', source: 'default', editable: true },
+    'engines.easynews.enabled': { value: false, source: 'file', editable: true },
+  };
+  const patches: unknown[] = [];
+  await page.route('**/api/v1/config', (route) => {
+    if (route.request().method() === 'PATCH') {
+      const patch = route.request().postDataJSON();
+      patches.push(patch);
+      for (const engine of patch.engines) {
+        if (engine.name === 'binsearch') fields['engines.binsearch.stage'].pending = engine.stage;
+        if (engine.name === 'easynews') fields['engines.easynews.stage'].pending = engine.stage;
+      }
+    }
+    return route.fulfill({ json: { fields, restartRequired: patches.length > 0 } });
+  });
+
+  await page.goto('/settings?section=search');
+  const panel = page.getByRole('region', { name: 'Search engines', exact: true });
+  const stage = (name: string) => panel.getByRole('combobox', { name: `Search stage for ${name}` });
+  const select = stage('BinSearch');
+  await expect(stage('NZBIndex')).toBeDisabled();
+  await expect(panel.getByText('Set by the deployment environment.')).toBeVisible();
+  await expect(panel.getByText('Disabled in configuration.')).toBeVisible();
+  await expect(select).toHaveValue('first');
+  await expect(stage('Direct search')).toHaveValue('last');
+  await select.focus();
+  await expect(select).toBeFocused();
+  await select.selectOption('last');
+  await stage('Easynews').selectOption('last');
+  await page.getByLabel('Find a setting').fill('binsearch search stage');
+  await expect(page.getByRole('combobox', { name: 'BinSearch search stage' })).toHaveValue('last');
+  await page.getByLabel('Find a setting').clear();
+  await expect(select).toHaveValue('last');
+  await page.getByRole('button', { name: 'Save changes' }).click();
+  await expect(page.getByRole('group', { name: 'Settings changes' })).toContainText('Restart nzb-scout to apply them.');
+  expect(patches).toEqual([{ engines: [{ name: 'binsearch', stage: 'last' }, { name: 'easynews', stage: 'last' }] }]);
+  await page.reload();
+  await expect(select).toHaveValue('last');
+  await expect(panel.getByText('Active Search first. After restart Search last.')).toBeVisible();
+  await expect(panel.getByText('Off', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.screenshot({ path: testInfo.outputPath('settings-engine-priority-mobile.png'), fullPage: true, animations: 'disabled' });
+});
+
 test('Settings tests an enabled provider and shows why another is disabled', async ({ page }) => {
   await mockAPI(page);
   let tested = false;

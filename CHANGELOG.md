@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.27.0
+
+- Assign each search engine to Search first, Search next, or Search last in Settings. Engines in the same stage can run together.
+
 ## 0.26.0
 
 - Headers shows saved and indexed counts, estimated batches awaiting import, SQLite size, and archive throughput together.

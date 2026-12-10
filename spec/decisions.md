@@ -89,3 +89,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 83 | 2026-12-10 | Report forum sign-in locally through the userscript | Share only the observed state and timestamp with the configured catalogue and expire the display after ten minutes. |
 | 84 | 2026-12-10 | Explain optional setup through service-specific signals | The checklist uses existing configuration and capability reads and keeps credentials in the connection editor. |
 | 85 | 2026-12-10 | Report archive and index status together from existing reads | Use batch counts to estimate import work and keep saved positions separate from indexed headers. |
+| 86 | 2026-12-10 | Assign search engines to configurable stages | Preserve default public indexers, Easynews and Direct search ordering. Keep configured concurrency and first-hit behavior within stages. |

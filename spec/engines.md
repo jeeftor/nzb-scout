@@ -50,7 +50,7 @@ An explicit header size sample reads a recent range of up to 10,000 article posi
 ## Orchestration
 1. A job is created from `POST /api/v1/jobs` or from a query-string entry point.
 2. Engines that fail `Validate` are marked `skipped`, with the reason.
-3. Run eligible engines in three stages: public indexers (`nzbindex`, `binsearch`, and `nzbking` when enabled), Easynews, then Direct search. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages.
+3. Run eligible engines in the configured `first`, `next`, and `last` stages. Public indexers (`nzbindex`, `binsearch`, and `nzbking`) default to `first`, Easynews to `next`, and Direct search to `last`. Multiple engines may share a stage. Within a stage, start engines in config order with up to `search.concurrency` running at once. An engine subset uses the same stage order. Skip empty stages and keep strict group eligibility unchanged.
 4. **With `FirstHit`:** advance only when a stage finishes without results. The first engine to return one or more results wins. Cancel any remaining work in its stage and mark later eligible engines `skipped` with the reason that the winning engine found a result. Direct search requires at least one explicit or configured group with indexed headers, or a date for live search.
 5. **Without `FirstHit`:** complete every eligible engine in each stage, then advance even when results were found.
 6. Every state change publishes an event to the job's in-process bus (api.md §SSE). Late subscribers first get a `snapshot`.

@@ -10,11 +10,56 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/store"
 )
+
+func TestConfiguredSearchStagesKeepQueryEligibility(t *testing.T) {
+	configured := []config.Engine{
+		{Name: "nzbindex", Stage: "last"},
+		{Name: "binsearch", Stage: "next"},
+		{Name: "easynews", Stage: "first"},
+		{Name: "directsearch", Stage: "first"},
+		{Name: "nzbking", Stage: "next"},
+	}
+	const group = "alt.binaries.fixture"
+	for _, test := range []struct {
+		name  string
+		query domain.Query
+		calls []string
+	}{
+		{name: "exhaustive", calls: []string{"easynews", "directsearch", "binsearch", "nzbking", "nzbindex"}},
+		{name: "first hit", query: domain.Query{FirstHit: true}, calls: []string{"easynews"}},
+		{name: "engine subset", query: domain.Query{Engines: []string{"nzbindex", "directsearch"}}, calls: []string{"directsearch", "nzbindex"}},
+		{name: "strict groups", query: domain.Query{LimitGroups: true, Groups: []string{group}}, calls: []string{"directsearch", "binsearch", "nzbindex"}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			calls := make(chan string, len(configured))
+			var plan []Registration
+			for _, engine := range configured {
+				adapter := stagedEngine{name: engine.Name, search: func(context.Context) ([]domain.Result, error) {
+					calls <- engine.Name
+					return []domain.Result{{Ref: engine.Name, Groups: []string{group}}}, nil
+				}}
+				plan = append(plan, Registration{Engine: adapter, Stage: engine.StageOrder(), Timeout: time.Second})
+			}
+			database, service := stageFixtureService(t, plan, nil, 1)
+			test.query.Header = "fixture"
+			job := finishFixtureJob(t, service, database, test.query, nil)
+			close(calls)
+			var got []string
+			for name := range calls {
+				got = append(got, name)
+			}
+			if job.Status != "done" || !slices.Equal(got, test.calls) {
+				t.Fatalf("search ended %s after %v, want done after %v", job.Status, got, test.calls)
+			}
+		})
+	}
+}
 
 func TestConcurrentStageHonorsLimitAndWaitsBeforeAdvancing(t *testing.T) {
 	started := make(chan string, 4)

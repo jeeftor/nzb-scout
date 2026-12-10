@@ -74,11 +74,11 @@ providers:                      # NNTP: directsearch + completeness check
     connections: 20
 
 engines:                        # list order within each search stage
-  - { name: nzbindex,     enabled: true,  timeout: 30s }
-  - { name: binsearch,    enabled: true,  timeout: 30s }
-  - { name: nzbking,      enabled: false, timeout: 30s }
-  - { name: easynews,     enabled: true,  timeout: 30s }
-  - { name: directsearch, enabled: true,  timeout: 10m,
+  - { name: nzbindex,     enabled: true,  stage: first, timeout: 30s }
+  - { name: binsearch,    enabled: true,  stage: first, timeout: 30s }
+  - { name: nzbking,      enabled: false, stage: first, timeout: 30s }
+  - { name: easynews,     enabled: true,  stage: next, timeout: 30s }
+  - { name: directsearch, enabled: true,  stage: last, timeout: 10m,
       provider: primary, groups: [alt.binaries.mp3.abooks], hours_back: 12, hours_forward: 12,
       step: 20000, connections: 20, first_group_only: false }
 
@@ -94,6 +94,12 @@ check:
 history:
   retention: 2160h              # 90 days
 ```
+
+## Search engine priority
+
+In **Settings → Search & engines**, choose **Search first**, **Search next**, or **Search last** for each engine. Any number of engines may share a stage. Disabled engines retain their stage and are skipped. Save and restart to apply the new order.
+
+The YAML field is `engines[].stage` and accepts `first`, `next`, or `last`. For example, use `NZBSCOUT_ENGINES_EASYNEWS_STAGE=first` to set Easynews through the deployment environment. Configurations that omit the field keep the defaults shown above.
 
 ## Environment overrides
 - **Scalars:** `NZBSCOUT_` + the YAML path, with `.` → `_` and upper-cased. Examples: `NZBSCOUT_SABNZBD_URL`, `NZBSCOUT_SABNZBD_API_KEY`, `NZBSCOUT_LOG_LEVEL`.

@@ -120,6 +120,7 @@ type Provider struct {
 type Engine struct {
 	Name           string        `yaml:"name"`
 	Enabled        bool          `yaml:"enabled"`
+	Stage          string        `yaml:"stage"`
 	Timeout        time.Duration `yaml:"timeout"`
 	Provider       string        `yaml:"provider,omitempty"`
 	Groups         []string      `yaml:"groups"`
@@ -130,6 +131,26 @@ type Engine struct {
 	FirstGroupOnly bool          `yaml:"first_group_only"`
 
 	DisabledReason string `yaml:"-"`
+}
+
+// StageOrder returns the engine's execution stage, with the original order for a zero-value Stage.
+func (engine Engine) StageOrder() int {
+	switch engine.Stage {
+	case "first":
+		return 0
+	case "next":
+		return 1
+	case "last":
+		return 2
+	}
+	switch engine.Name {
+	case "easynews":
+		return 1
+	case "directsearch":
+		return 2
+	default:
+		return 0
+	}
 }
 
 // Search defines the concurrency and first-hit defaults.

@@ -34,6 +34,7 @@
   const engineLabels: Record<string, string> = {
     easynews: 'Easynews', nzbindex: 'NZBIndex', binsearch: 'BinSearch', nzbking: 'NZBKing', directsearch: 'Direct search',
   }
+  const engineStageLabels: Record<string, string> = { first: 'Search first', next: 'Search next', last: 'Search last' }
   const sections: { key: Section; label: string }[] = [
     { key: 'connections', label: 'Connections' },
     { key: 'downloads', label: 'Downloads' },
@@ -89,6 +90,7 @@
     'search.concurrency': 'Maximum number of engines that can run at once in the same search stage.',
     'search.first_hit': 'Stop when an engine finds a result. Turn this off to let every selected engine finish.',
     'engines.enabled': 'Make this engine available for new searches.',
+    'engines.stage': 'Choose when this engine searches. Engines in the same stage can run together.',
     'engines.timeout': 'Time allowed for this engine to finish a search. Use a duration such as 30s or 10m.',
     [archiveSchedulePath]: 'Save new article positions after the latest saved batch in each group. Archive a batch manually before enabling this schedule.',
     [directGroupsPath]: 'Default newsgroups for Direct search. You can override them on the Search page.',
@@ -174,7 +176,7 @@
       if (name === 'engines' && item !== 'directsearch' && directFields.has(key)) continue
       let group = name === 'header_archive_dir' ? 'data_dir' : name
       if (path === archiveSchedulePath || calendarScheduleFields.includes(path)) group = 'directsearch'
-      if (name === 'engines' && item === 'directsearch') {
+      if (name === 'engines' && item === 'directsearch' && key !== 'stage') {
         group = directPrimary.includes(path) ? 'directsearch' : 'direct-tuning'
       }
       const fields = grouped.get(group) ?? []
@@ -232,6 +234,7 @@
       }).map(([path]) => path)) : null
       const scheduleMatches = matches && [archiveSchedulePath, ...calendarScheduleFields].some((path) => matches.has(path))
       const fields = group.fields.filter(([path]) => {
+        if (!filtering && path.startsWith('engines.') && path.endsWith('.stage')) return false
         if (path === archiveSchedulePath && scheduleMatches) return true
         if (path === archiveWeekdayPath && archiveSchedule !== 'weekly') return false
         if (calendarScheduleFields.includes(path)) {
@@ -366,6 +369,7 @@
     const parts = path.split('.')
     const name = parts[parts.length - 1]
     const label = name.replaceAll('_', ' ')
+    if (parts[0] === 'engines' && name === 'stage') return `${engineLabels[parts[1]] ?? parts[1]} search stage`
     if (parts[0] === 'engines' && parts[1] === 'directsearch') return directLabels[name] ?? `Direct search ${label}`
     if (parts.length === 3) return `${engineLabels[parts[1]] ?? parts[1]} ${label}`
     return label.charAt(0).toUpperCase() + label.slice(1)
@@ -667,6 +671,15 @@
   </div>
 {/snippet}
 
+{#snippet engineStageSelect(path: string, field: Field, id: string, description: string, label?: string)}
+  <select {id} value={String(editValue(path, field))} disabled={!field.editable || saving} aria-label={label} aria-describedby={description}
+    onchange={(event) => edit(path, field, event.currentTarget.value)}>
+    {#each Object.entries(engineStageLabels) as [stage, name] (stage)}
+      <option value={stage}>{name}</option>
+    {/each}
+  </select>
+{/snippet}
+
 {#snippet configurationField(path: string, field: Field)}
   {@const fieldId = `config-${path}`}
   {@const value = editValue(path, field)}
@@ -761,6 +774,8 @@
           {/if}
         {:else if typeof field.value === 'boolean'}
           <input id={fieldId} type="checkbox" checked={value === true} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.checked)} />
+        {:else if path.startsWith('engines.') && path.endsWith('.stage')}
+          {@render engineStageSelect(path, field, fieldId, `${fieldId}-source`)}
         {:else if path === archiveSchedulePath}
           <select id={fieldId} value={String(value ?? 'off')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
             {#each Object.entries(archiveScheduleLabels) as [option, label] (option)}
@@ -867,8 +882,15 @@
 <section class="settings-panel engine-panel" aria-labelledby="settings-engines">
   <h2 id="settings-engines">Search engines</h2>
   {#if engines?.length}
+    {#if engines.some((engine) => view?.fields[`engines.${engine.name}.stage`])}
+      <p id="engine-stage-help" class="field-note">Engines in the same stage can search together. Later stages wait for earlier ones to finish. Stop at first hit skips later stages when a result is found. Save and restart to apply changes.</p>
+    {/if}
     <ul class="summary-list">
       {#each engines as engine (engine.name)}
+        {@const engineLabel = engineLabels[engine.name] ?? engine.name}
+        {@const stagePath = `engines.${engine.name}.stage`}
+        {@const stage = view?.fields[stagePath]}
+        {@const stageId = `search-stage-${engine.name}`}
         <li id={`settings-engine-${engine.name}`} tabindex="-1" class="engine-row">
           <div>
             <strong>{engineLabels[engine.name] ?? engine.name}</strong>
@@ -884,6 +906,17 @@
             {/if}
           </div>
           <div class="engine-actions">
+            {#if stage}
+              <div class="engine-stage">
+                {@render engineStageSelect(stagePath, stage, stageId, `engine-stage-help ${stageId}-details`, `Search stage for ${engineLabel}`)}
+                <div id={`${stageId}-details`} class="field-note">
+                  {#if !stage.editable && stage.reason}{stage.reason}{/if}
+                  {#if Object.hasOwn(stage, 'pending')}
+                    Active {engineStageLabels[String(stage.value)]}. After restart {engineStageLabels[String(stage.pending)]}.
+                  {/if}
+                </div>
+              </div>
+            {/if}
             {#if view?.fields[engineConfigPath(engine)]}
               <a class="button-ghost" href={`/settings?section=${engineConfigSection(engine)}#setting-${engineConfigPath(engine)}`} onclick={(event) => openEngineConfig(event, engine)} aria-label={`Configure ${engineLabels[engine.name] ?? engine.name}`}>Configure</a>
             {/if}
@@ -1107,7 +1140,10 @@
   .summary-list { list-style: none; margin: 0; padding: 0; }
   .engine-row, .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; border-block-start: 1px solid var(--line); padding-block: 12px; align-items: start; overflow-wrap: anywhere; }
   .engine-row:last-child, .provider-row:last-child { padding-block-end: 0; }
-  .engine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
+  .engine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: start; gap: 4px; }
+  .engine-stage { min-inline-size: 0; max-inline-size: 13rem; }
+  .engine-stage select { max-inline-size: 100%; }
+  .engine-stage .field-note:empty { display: none; }
   .summary-list .status-pill { margin-inline-start: 4px; }
   .summary-list p { margin: 4px 0 0; }
   .provider-host { font-size: var(--t-small); }
@@ -1194,7 +1230,8 @@
   @media (max-width: 639px) {
     .settings-sections { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .375rem; }
     .settings-sections button { font-size: var(--t-small); padding-inline: .25rem; }
-    .provider-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .engine-row:has(.engine-stage), .provider-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+    .engine-row:has(.engine-stage) .engine-actions { justify-content: flex-start; }
     .provider-row button { justify-self: start; }
     .connection-info .mono { font-size: var(--t-small); }
     .config-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }

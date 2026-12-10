@@ -149,4 +149,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M96 | **Archive and SQLite stats.** Show archive coverage and SQLite index progress together (header-index-pilot.md). | Verify saved positions and indexed headers stay distinct and pending counts and speed refresh during a run. |
 
+| M97 | **Configurable engine priority.** Assign engines to search stages in Settings (engines.md, config.md). | Verify defaults for old configurations, stage scheduling, selected engines, and Stop at first hit. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
