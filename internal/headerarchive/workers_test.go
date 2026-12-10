@@ -628,6 +628,7 @@ func TestArchiveRunParksTransientFailureInDeferredQueue(t *testing.T) {
 
 func TestArchiveRunDefersWithoutBlockingOtherWorkers(t *testing.T) {
 	shrinkChunkRetry(t)
+	disableSubdivide(t)
 	const group = "alt.binaries.fixture"
 	root := archiveFixtureRoot(t)
 	// Four chunks on two workers; the newest batch's OVER always fails so it
@@ -669,6 +670,186 @@ func TestArchiveRunDefersWithoutBlockingOtherWorkers(t *testing.T) {
 	final := recorder.updates[len(recorder.updates)-1]
 	if final.ScannedPositions != 30000 || final.DeferredCount != 0 {
 		t.Fatalf("run did not continue past the dead batch: %+v", final)
+	}
+}
+
+// disableSubdivide turns off adaptive subdivision for tests that exercise
+// whole-batch failure marks.
+func disableSubdivide(t *testing.T) {
+	t.Helper()
+	limit := subdivisionSplitLimit
+	subdivisionSplitLimit = 0
+	t.Cleanup(func() { subdivisionSplitLimit = limit })
+}
+
+func TestArchiveRunSubdividesExhaustedBatchAndSavesNeighbors(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Article 150 answers 503 inside any overview range covering it, so every
+	// ancestor batch exhausts its retry budget until subdivision isolates the
+	// single dead position while the live neighbors save.
+	provider, _ := startPoolProviderFail(t, 2, group, 1, 300, time.Millisecond,
+		func(_ int64, first, last int64) bool { return first <= 150 && last >= 150 })
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	recorder := &progressRecorder{}
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 300, Workers: 1, index: index}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The dead article marks failed at single-position precision; every
+	// other position saved through some subdivided half.
+	if len(failed) != 1 || failed[0].First != 150 || failed[0].Last != 150 {
+		t.Fatalf("expected one failed mark at position 150, got %+v", failed)
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if final.ScannedPositions != 299 {
+		t.Fatalf("subdivision did not salvage the live neighbors: %+v", final)
+	}
+	// The run split the exhausted batch and the halves flowed through the
+	// ordinary started/completed lifecycle.
+	var sawSubdivided bool
+	for _, progress := range recorder.updates {
+		for _, event := range progress.Events {
+			if event.Kind != eventSubdivided {
+				continue
+			}
+			sawSubdivided = true
+			if len(event.Halves) != 2 || event.First == "" || event.Last == "" {
+				t.Fatalf("subdivided event missing parent bounds or halves: %+v", event)
+			}
+			firstHalf, secondHalf := event.Halves[0], event.Halves[1]
+			if firstHalf.First != event.First {
+				t.Fatalf("subdivided halves do not start at the parent: %+v", event)
+			}
+			if secondHalf.Last != event.Last {
+				t.Fatalf("subdivided halves do not end at the parent: %+v", event)
+			}
+		}
+	}
+	if !sawSubdivided {
+		t.Fatal("no subdivided event was recorded")
+	}
+	if got := chunkFileCount(t, root, group); got < 2 {
+		t.Fatalf("expected subdivided halves to publish separate chunks, got %d", got)
+	}
+}
+
+func TestArchiveRunSubdividesDeadRangeToFineMarks(t *testing.T) {
+	shrinkChunkRetry(t)
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Positions 100-102 are dead: any overview range intersecting them fails,
+	// so subdivision marks each dead article separately. Three consecutive
+	// leaf exhaustions stay under the outage guard.
+	provider, _ := startPoolProviderFail(t, 2, group, 1, 300, time.Millisecond,
+		func(_ int64, first, last int64) bool { return first <= 102 && last >= 100 })
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	recorder := &progressRecorder{}
+	err = Run(t.Context(), root, "fixture", group,
+		RunOptions{Positions: 300, Workers: 1, index: index}, provider, recorder.update)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []bounds{{100, 100}, {101, 101}, {102, 102}}
+	if len(failed) != len(want) {
+		t.Fatalf("expected %d fine-grained failed marks, got %+v", len(want), failed)
+	}
+	for i, batch := range want {
+		if failed[i].First != batch.First || failed[i].Last != batch.Last {
+			t.Fatalf("failed mark %d = %d-%d, want %d-%d", i, failed[i].First, failed[i].Last, batch.First, batch.Last)
+		}
+	}
+	final := recorder.updates[len(recorder.updates)-1]
+	if final.ScannedPositions != 297 {
+		t.Fatalf("dead range did not mark at article precision: %+v", final)
+	}
+}
+
+func TestArchiveRunSubdivideBoundMarksFailedAtCurrentSize(t *testing.T) {
+	shrinkChunkRetry(t)
+	limit := subdivisionSplitLimit
+	subdivisionSplitLimit = 2
+	t.Cleanup(func() { subdivisionSplitLimit = limit })
+	const group = "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	// Every overview fails, but the split budget stops subdivision after two
+	// splits; exhausted batches then mark failed at their current size.
+	provider, _ := startPoolProviderFail(t, 2, group, 1, 8, time.Millisecond,
+		func(_ int64, _, _ int64) bool { return true })
+	index, err := OpenRangeIndex(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer index.Close()
+	archive, err := os.OpenRoot(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	if err := archive.MkdirAll(archiveDatasetPath("fixture", group), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dataset, err := archive.OpenRoot(archiveDatasetPath("fixture", group))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dataset.Close()
+	recorder := &progressRecorder{}
+	err = runFetchPool(t.Context(), dataset, provider, "fixture", group,
+		[]bounds{{First: 1, Last: 8}}, RunOptions{Workers: 1, index: index},
+		&Progress{}, recorder.update, nil, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	failed, err := index.ListFailed(t.Context(), "fixture", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Two splits turned 1-8 into {1,2}, {3,4}, and {5,8}; past the bound the
+	// exhausted batches marked failed without refining further.
+	want := []bounds{{1, 2}, {3, 4}, {5, 8}}
+	if len(failed) != len(want) {
+		t.Fatalf("expected %d failed marks, got %+v", len(want), failed)
+	}
+	for i, batch := range want {
+		if failed[i].First != batch.First || failed[i].Last != batch.Last {
+			t.Fatalf("failed mark %d = %d-%d, want %d-%d", i, failed[i].First, failed[i].Last, batch.First, batch.Last)
+		}
+		if failed[i].Last-failed[i].First+1 <= subdivisionFloor {
+			t.Fatalf("failed mark %d reached the subdivision floor despite the bound", i)
+		}
+	}
+	// The subdivided events roll off the bounded feed during the long retry
+	// cycles, so collect the distinct parents across every emitted snapshot.
+	subdivided := map[string]bool{}
+	for _, snapshot := range recorder.updates {
+		for _, event := range snapshot.Events {
+			if event.Kind == eventSubdivided {
+				subdivided[event.First+"-"+event.Last] = true
+			}
+		}
+	}
+	// Two splits: 1-8 into 1-4 and 5-8, then 1-4 into 1-2 and 3-4.
+	if len(subdivided) != 2 || !subdivided["1-8"] || !subdivided["1-4"] {
+		t.Fatalf("subdivided parents = %v, want splits of 1-8 and 1-4 only", subdivided)
 	}
 }
 
