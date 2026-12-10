@@ -1574,20 +1574,26 @@ test('Headers refreshes missed archive completions and blocks competing group st
     } });
   });
   await page.goto('/headers');
-  const recent = page.getByRole('button', { name: `Archive recent for ${other}` });
+  const card = page.locator('.group-card').filter({ hasText: other });
+  const fetchMissing = card.getByRole('button', { name: 'Fetch 75 missing positions' });
+  await expect(fetchMissing).toBeEnabled();
+  await card.getByLabel(`Archive tools for ${other}`, { exact: true }).click();
+  const recent = card.getByRole('button', { name: `Archive recent for ${other}` });
   await expect(recent).toBeEnabled();
   await expect(page.getByText('0 of 100 positions saved', { exact: true })).toBeVisible();
-  for (const [positions, startedAt] of [[40, '2026-12-10T10:00:00Z'], [70, '2026-12-10T10:01:00Z']] as const) {
+  for (const [positions, startedAt] of [[40, '2026-12-10T10:00:00Z'], [70, '2026-12-10T10:01:00Z'], [100, '2026-12-10T10:01:30Z']] as const) {
     saved = positions;
     archive = { ...archive, state: 'complete', startedAt };
     await page.clock.runFor(5000);
     await expect(page.getByText(`${positions} of 100 positions saved`, { exact: true })).toBeVisible();
   }
-  expect(inventoryReads).toBe(3);
+  await expect(page.getByText('Archive up to date', { exact: true })).toBeVisible();
+  expect(inventoryReads).toBe(4);
   archive = { ...archive, state: 'running', startedAt: '2026-12-10T10:02:00Z' };
   await page.clock.runFor(5000);
   await expect(page.getByRole('button', { name: `Cancel archive for ${first}` })).toBeEnabled();
   await expect(page.getByText(`Wait for the archive run for ${first} to finish before starting this group.`)).toBeVisible();
+  await expect(fetchMissing).toBeDisabled();
   const actions = ['Archive recent', 'Continue older', 'Archive all', 'Retry failed ranges'];
   for (const action of actions) await expect(page.getByRole('button', { name: `${action} for ${other}` })).toBeDisabled();
   archive = { ...archive, state: 'cancelled' };
@@ -1595,7 +1601,7 @@ test('Headers refreshes missed archive completions and blocks competing group st
   for (const action of actions) await expect(page.getByRole('button', { name: `${action} for ${other}` })).toBeEnabled();
 });
 
-test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
+test('Headers leads with missing positions and keeps manual range controls under tools', async ({ page }, testInfo) => {
   // The dense coverage grid renders ~10k cells; give the flow room.
   test.setTimeout(90000);
   await mockAPI(page);
@@ -1722,10 +1728,16 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const tools = page.getByText('Archive tools', { exact: true });
   await expect(tools).toBeVisible();
   await expect(page.getByRole('region', { name: 'SQLite header index' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: `Archive recent for ${group}`, exact: true })).toBeInViewport();
+  const recent = page.getByRole('button', { name: `Archive recent for ${group}`, exact: true });
+  await expect(recent).toBeHidden();
+  const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
+  await page.getByRole('button', { name: 'Fetch 20,000 missing positions', exact: true }).click();
+  await expect(confirmation).toContainText('20,000 positions are missing.');
+  await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
+  expect(starts).toEqual([]);
+  await tools.click();
   const continueOlder = page.getByRole('button', { name: `Continue older for ${group}`, exact: true });
   await expect(continueOlder).toBeDisabled();
-  await expect(page.getByText('Save a batch with Archive recent or Archive all before continuing older.')).toBeVisible();
   const positions = page.getByRole('combobox', { name: 'Article positions per run' });
   await expect(positions).toHaveValue('10000');
   await positions.selectOption('1000000');
@@ -1778,9 +1790,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
   await expect(rate).toHaveText('Average headers/min5,000');
   await expect(estimate).toHaveText('Estimated time left20 min');
-  await expect(estimate).toBeInViewport();
-  // Hovering a fetching cell scrolls the grid into view, so check the
-  // deferred range's attempt and last error after the viewport assertion.
+  await expect(estimate).toBeVisible();
   await gridSummary.click();
   await expect(fetchingCells).not.toHaveCount(0);
   expect(await fetchingCells.count()).toBeLessThan(2000);
@@ -1846,7 +1856,6 @@ test('Headers exposes archive actions and progress without expanding the tools',
     return [0.1, 0.35, 0.75, 0.9].map((position) => context.getImageData(Math.floor(canvas.width * position), 1, 1, 1).data[3]);
   })).toEqual([255, 255, 0, 255]);
   expect(timelineRequests).toBe(0);
-  await tools.click();
   await expect(page.getByRole('button', { name: `Run sample for ${group}`, exact: true })).toBeVisible();
   expect(timelineRequests).toBe(0);
   await tools.click();
@@ -1870,13 +1879,13 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await dates.getByRole('button', { name: 'Hide monthly counts', exact: true }).click();
   await expect(month).toBeHidden();
   await page.setViewportSize({ width: 320, height: 844 });
+  await tools.click();
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
   await expect.poll(() => starts.slice(3)).toEqual([{ positions: 100000, workers: 4, older: true }]);
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
-  const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });
-  const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
+  const archiveAll = page.getByRole('button', { name: 'Fetch 6,000 missing positions', exact: true });
   await archiveAll.click();
   await expect(confirmation).toContainText('oldest available position to the newest');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
@@ -1901,7 +1910,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   })).toBeGreaterThan(200);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   reportDates = false;
-  await page.getByRole('button', { name: `Check coverage for ${group}`, exact: true }).click();
+  await page.getByRole('button', { name: `Refresh coverage for ${group}`, exact: true }).click();
   await expect(retention.getByText('2026-04-12')).toHaveCount(0);
   await expect(retention.getByText('14,001 of 20,000 positions saved')).toBeVisible();
 });
@@ -1910,7 +1919,10 @@ test('Headers applies fetch speed changes during an archive run', async ({ page 
   await mockAPI(page);
   const group = 'alt.binaries.mp3.abooks';
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
-    state: 'ready', totalBytes: 0, availableBytes: 0, datasets: [],
+    state: 'ready', totalBytes: 100, availableBytes: 0, datasets: [{
+      provider: 'primary', group, sizeBytes: 100, chunkCount: 1, positions: 19891,
+      savedRanges: [{ first: '100', last: '19990' }],
+    }],
   } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 8 },
@@ -1927,6 +1939,7 @@ test('Headers applies fetch speed changes during an archive run', async ({ page 
     if (url.pathname !== '/api/v1/providers/primary/groups/archive') return route.fallback();
     if (route.request().method() === 'POST') {
       const payload = route.request().postDataJSON() as Record<string, unknown>;
+      expect(payload).toEqual({ catchUp: true, auto: true });
       status = { ...base, state: 'running', speed: payload.auto ? 'auto' : String(payload.workers), workers: payload.auto ? 3 : Number(payload.workers), activeRanges: [{ first: '15000', last: '15999' }] };
       return route.fulfill({ status: 202, json: status });
     }
@@ -1942,8 +1955,8 @@ test('Headers applies fetch speed changes during an archive run', async ({ page 
   await page.goto('/');
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'Headers' }).click();
   const speed = page.getByRole('combobox', { name: 'Fetch speed' });
-  await expect(speed).toHaveValue('auto');
-  await page.getByRole('button', { name: `Archive recent for ${group}`, exact: true }).click();
+  await expect(speed).toBeHidden();
+  await page.getByRole('button', { name: 'Fetch 10 missing positions', exact: true }).click();
   // The selector stays enabled while the run is active.
   await expect(speed).toBeEnabled();
   await expect(speed).toHaveValue('auto');

@@ -785,6 +785,20 @@ paths:
                       description: Let the run adapt its session count between 1 and 8. This is the default when workers is omitted.
                 - type: object
                   additionalProperties: false
+                  required: [catchUp]
+                  properties:
+                    catchUp:
+                      type: boolean
+                      enum: [true]
+                      description: Fetch positions after the newest saved batch, up to one million positions.
+                    workers:
+                      type: integer
+                      minimum: 1
+                      maximum: 8
+                    auto:
+                      type: boolean
+                - type: object
+                  additionalProperties: false
                   required: [retryFailed]
                   properties:
                     retryFailed:

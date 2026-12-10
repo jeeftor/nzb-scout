@@ -21,7 +21,7 @@
   type ArchiveSample = { at: number; headers: number }
   type ArchiveEvent = NonNullable<ArchiveProgress['events']>[number]
   type ArchiveWorker = NonNullable<ArchiveProgress['workerStates']>[number]
-  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'retryFailed' | 'speed'
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'catchUp' | 'cancel' | 'retryFailed' | 'speed'
 
   let {
     id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
@@ -74,6 +74,7 @@
   let inputError = $state('')
   let archiveAllDialog = $state<HTMLDialogElement>()
   let archiveAllGroup = $state('')
+  let archiveAllMissing = $state<bigint>()
 
   onDestroy(() => lifetime.abort())
 
@@ -283,6 +284,7 @@
       const speed = archiveSpeedsByGroup[key] ?? 'auto'
       const speedBody = speed === 'auto' ? { auto: true } : { workers: Number(speed) }
       const target = action === 'all' ? { all: true }
+        : action === 'catchUp' ? { catchUp: true }
         : action === 'retryFailed' ? { retryFailed: true }
         : { positions, ...(action === 'older' ? { older: true } : {}) }
       const result = await request<ArchiveProgress>(archivePath(providerName, group), {
@@ -343,8 +345,9 @@
     }
   }
 
-  function confirmArchiveAll(group: string) {
+  function confirmArchiveAll(group: string, missing?: bigint) {
     archiveAllGroup = group
+    archiveAllMissing = missing
     archiveAllDialog?.showModal()
   }
 
@@ -428,15 +431,14 @@
     return `${articleCount.format(Math.floor(hours / 24))}d ${hours % 24}h`
   }
 
-  // Share of the provider's retained article positions covered by saved ranges,
-  // mirroring the span math in ArchiveCoverage so the chip matches the bar.
-  function retentionShare(coverage: Coverage | undefined, savedRanges: SavedRange[]): number | undefined {
-    if (!coverage?.firstArticle || !coverage.lastArticle || !savedRanges.length) return
+  function retentionStatus(coverage: Coverage | undefined, savedRanges: SavedRange[]) {
+    if (!coverage?.firstArticle || !coverage.lastArticle) return
     const first = BigInt(coverage.firstArticle)
     const last = BigInt(coverage.lastArticle)
     if (last < first) return
     const total = last - first + 1n
     let saved = 0n
+    let lastSaved = first - 1n
     for (const range of savedRanges) {
       const start = BigInt(range.first)
       const end = BigInt(range.last)
@@ -445,10 +447,14 @@
       const clippedStart = start < first ? first : start
       const clippedEnd = end > last ? last : end
       saved += clippedEnd - clippedStart + 1n
+      lastSaved = clippedEnd
     }
-    if (saved > total) saved = total
-    if (saved <= 0n) return 0
-    return Number(saved * 10000n / total) / 10000
+    const missing = total - saved
+    return {
+      missing,
+      share: Number(saved * 10000n / total) / 10000,
+      quickCatchUp: saved > 0n && missing === last - lastSaved && missing <= 100000n,
+    }
   }
 
   const compactRate = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
@@ -612,6 +618,7 @@
         {@const archiveBusy = !!busyArchiveGroup && busyArchiveGroup !== name}
         {@const archiveDataset = archiveDatasets.find((dataset) => dataset.group === name)}
         {@const canContinueOlder = !!archiveDataset?.chunkCount}
+        {@const retention = workspace && retentionStatus(check?.state === 'ready' ? check.coverage : undefined, archiveDataset?.savedRanges ?? noSavedRanges)}
         <li class:group-card={workspace}>
           <div class="group-row">
             <div class="group-name">
@@ -619,11 +626,10 @@
               <strong class="mono">{name}</strong>
             </div>
             {#if workspace}
-              {@const retention = retentionShare(check?.state === 'ready' ? check.coverage : undefined, archiveDataset?.savedRanges ?? [])}
               {@const failedCount = archive?.failedRanges?.length ?? 0}
               <div class="group-chips" role="group" aria-label={`Archive status for ${name}`}>
-                {#if retention !== undefined}
-                  <span class="chip">{runPercentage.format(retention)} of retention</span>
+                {#if retention && canContinueOlder}
+                  <span class="chip">{runPercentage.format(retention.share)} of retention</span>
                 {/if}
                 {#if failedCount}
                   <span class="chip chip-warn">{articleCount.format(failedCount)} failed {failedCount === 1 ? 'range' : 'ranges'}</span>
@@ -674,61 +680,27 @@
                     disabled={!!archiveAction}
                     onclick={() => { void changeArchive(name, 'cancel') }}
                   >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
-                {:else}
-                  <label class="run-size">
-                    Article positions per run
-                    <select
-                      value={archivePositions}
-                      disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
-                    >
-                      {#each archiveSizes as size (size)}
-                        <option value={size}>{articleCount.format(size)}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <label class="run-size">
-                    Fetch speed
-                    <select
-                      value={archiveSpeedValue(providerGroup, archive)}
-                      disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
-                    >
-                      {#each archiveSpeeds as speed (speed)}
-                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
-                      {/each}
-                    </select>
-                  </label>
+                {:else if retention && retention.missing === 0n}
+                  <strong class="archive-up-to-date">Archive up to date</strong>
+                {:else if retention}
                   <button
                     type="button"
                     class="button-action"
-                    aria-label={`Archive recent for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
-                    onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
-                  >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
-                  <button
-                    type="button"
-                    class="button-ghost"
-                    aria-label={`Continue older for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder || archiveBusy}
-                    onclick={() => { void changeArchive(name, 'older', archivePositions) }}
-                  >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
-                  <button
-                    type="button"
-                    class="button-ghost"
-                    aria-label={`Archive all for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
-                    onclick={() => confirmArchiveAll(name)}
-                  >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
+                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !!busyArchiveGroup}
+                    onclick={() => {
+                      if (retention.quickCatchUp) void changeArchive(name, 'catchUp')
+                      else confirmArchiveAll(name, retention.missing)
+                    }}
+                  >{archiveAction ? 'Starting…' : `Fetch ${articleCount.format(retention.missing)} missing positions`}</button>
                 {/if}
               {/if}
               <button
                 type="button"
                 class="button-ghost"
-                aria-label={`Check coverage for ${name}`}
+                aria-label={`Refresh coverage for ${name}`}
                 disabled={!!providerProblem || check?.state === 'checking'}
                 onclick={() => { void checkCoverage(name) }}
-              >{check?.state === 'checking' ? 'Checking…' : 'Check coverage'}</button>
+              >{check?.state === 'checking' ? 'Checking…' : 'Refresh coverage'}</button>
             </div>
           {/if}
           {#if archiveAvailable}
@@ -810,7 +782,7 @@
               {/if}
               {#if archiveBusy}
                 <p class="muted">Wait for the archive run for <strong class="mono">{busyArchiveGroup}</strong> to finish before starting this group.</p>
-              {:else if archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
+              {:else if !workspace && archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
                 <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
               {/if}
               <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
@@ -1044,6 +1016,58 @@
           {#if workspace}
             <details class="header-sample archive-tools">
               <summary aria-label={`Archive tools for ${name}`}>Archive tools</summary>
+              {#if archiveAvailable && archive?.state !== 'running'}
+                <div class="sample-section">
+                  <strong>Manual archive</strong>
+                  <div class="archive-actions">
+                        <label class="run-size">
+                          Article positions per run
+                          <select
+                            value={archivePositions}
+                            disabled={!provider || !!providerProblem || !!archiveAction}
+                            onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
+                          >
+                            {#each archiveSizes as size (size)}
+                              <option value={size}>{articleCount.format(size)}</option>
+                            {/each}
+                          </select>
+                        </label>
+                        <label class="run-size">
+                          Fetch speed
+                          <select
+                            value={archiveSpeedValue(providerGroup, archive)}
+                            disabled={!provider || !!providerProblem || !!archiveAction}
+                            onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
+                          >
+                            {#each archiveSpeeds as speed (speed)}
+                              <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
+                            {/each}
+                          </select>
+                        </label>
+                        <button
+                          type="button"
+                          class="button-ghost"
+                          aria-label={`Archive recent for ${name}`}
+                          disabled={!provider || !!providerProblem || !!archiveAction || !archive || !!busyArchiveGroup}
+                          onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
+                        >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
+                        <button
+                          type="button"
+                          class="button-ghost"
+                          aria-label={`Continue older for ${name}`}
+                          disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder || !!busyArchiveGroup}
+                          onclick={() => { void changeArchive(name, 'older', archivePositions) }}
+                        >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
+                        <button
+                          type="button"
+                          class="button-ghost"
+                          aria-label={`Archive all for ${name}`}
+                          disabled={!provider || !!providerProblem || !!archiveAction || !archive || !!busyArchiveGroup}
+                          onclick={() => confirmArchiveAll(name)}
+                        >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
+                  </div>
+                </div>
+              {/if}
               <div class="sample-section">
                 <strong>Sample headers</strong>
                 {@render sampleControls(name, providerGroup, sample, positions)}
@@ -1075,7 +1099,9 @@
     aria-describedby={`${id}-archive-all-description`}
   >
     <h2 id={`${id}-archive-all-heading`}>Archive all retained headers</h2>
-    <p id={`${id}-archive-all-description`}>Archive headers from the oldest available position to the newest for <strong>{archiveAllGroup}</strong>. This can take hours and use significant storage. You can cancel and rerun to reuse saved batches.</p>
+    <p id={`${id}-archive-all-description`}>
+      {#if archiveAllMissing !== undefined}<strong>{articleCount.format(archiveAllMissing)} positions are missing.</strong>{' '}{/if}
+      Archive headers from the oldest available position to the newest for <strong>{archiveAllGroup}</strong>. This can take hours and use significant storage. You can cancel and rerun to reuse saved batches.</p>
     <form class="archive-all-actions" onsubmit={startArchiveAll}>
       <button type="button" class="button-ghost" onclick={() => archiveAllDialog?.close()}>Cancel</button>
       <button type="submit" disabled={!!busyArchiveGroup}>Start full archive</button>
@@ -1225,6 +1251,7 @@
     gap: .25rem;
     font-size: var(--t-small);
   }
+  .archive-up-to-date { align-self: center; color: var(--verdigris); }
   .archive-actions button { font-size: var(--t-small); }
   .archive-run-plain {
     margin-block-start: .25rem;

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0
+
+- Headers leads with the missing-position count and one fetch action. Small newest-only gaps use catch-up, and historical backfills ask for confirmation.
+- Manual archive ranges and idle fetch speed are under Archive tools. Active runs keep their speed and cancel controls in view.
+- User Script shows when this server offers a newer script and links directly to the update.
+
 ## 0.27.1
 
 - Search activity distinguishes engines stopped by a first hit from engines that never started.

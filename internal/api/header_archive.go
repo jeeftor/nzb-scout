@@ -117,6 +117,7 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			Older       bool `json:"older"`
 			All         bool `json:"all"`
 			RetryFailed bool `json:"retryFailed"`
+			CatchUp     bool `json:"catchUp"`
 			Workers     *int `json:"workers"`
 			Auto        bool `json:"auto"`
 		}
@@ -132,6 +133,10 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			h.failure(w, invalidQuery("Choose Retry failed ranges without another archive run mode."))
 			return
 		}
+		if input.CatchUp && input.Positions != nil {
+			h.failure(w, invalidQuery("Choose catch-up without another archive run mode."))
+			return
+		}
 		if input.Auto && input.Workers != nil {
 			h.failure(w, invalidQuery("Choose either a fixed fetch speed or Auto."))
 			return
@@ -140,7 +145,7 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			h.failure(w, invalidQuery("Choose a fixed fetch speed from 1 to 8 workers."))
 			return
 		}
-		options := headerarchive.RunOptions{Older: input.Older, All: input.All, RetryFailed: input.RetryFailed}
+		options := headerarchive.RunOptions{Older: input.Older, All: input.All, RetryFailed: input.RetryFailed, CatchUp: input.CatchUp}
 		if input.Positions != nil {
 			options.Positions = *input.Positions
 		}

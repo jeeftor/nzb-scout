@@ -91,9 +91,11 @@ test('set up connections, discover a provider, and download an archived post', a
     await capture('04-active-provider');
 
     await page.goto('/headers');
-    await expect(page.getByRole('button', { name: 'Archive recent for ' + group })).toBeVisible();
+    const fetchHeaders = page.getByRole('button', { name: /Fetch [\d,]+ missing positions/ });
+    await expect(fetchHeaders).toBeVisible();
     await capture('05-headers-ready');
-    await page.getByRole('button', { name: 'Archive recent for ' + group }).click();
+    await fetchHeaders.click();
+    await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();
     await expect(page.getByText('Archive run complete.')).toBeVisible({ timeout: 15_000 });
     await expect.poll(async () => {
       const response = await request.get('/api/v1/providers/primary/groups/index', { params: { group } });

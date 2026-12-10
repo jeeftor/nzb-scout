@@ -119,7 +119,7 @@ func (p *Pilot) start(name, group string, options RunOptions, provider *nntp.Pro
 		ctx, cancel = context.WithTimeout(p.ctx, time.Hour)
 	}
 	p.provider, p.group = name, group
-	p.status = Status{State: "running", Scheduled: options.catchup, StartedAt: time.Now()}
+	p.status = Status{State: "running", Scheduled: options.scheduled, StartedAt: time.Now()}
 	options.speed = newFetchSpeed(options.Workers)
 	p.speed = options.speed
 	p.cancel = cancel
@@ -162,9 +162,12 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 	case errors.Is(err, errNoFailedPositions):
 		p.status.State = "complete"
 		p.status.Note = "No failed positions are within the provider’s current retention."
-	case options.catchup && errors.Is(err, errNoSavedRange):
+	case options.scheduled && errors.Is(err, errNoSavedRange):
 		p.status.State = "complete"
 		p.status.Note = "Save a batch with Archive recent to start scheduled catch-up."
+	case options.CatchUp && errors.Is(err, errNoSavedRange):
+		p.status.State = "failed"
+		p.status.Error = "No saved batch is available for catch-up. Refresh coverage before starting another run."
 	case errors.Is(err, errNoSavedRange):
 		p.status.State = "failed"
 		p.status.Error = "Use Archive recent to start a saved range within the provider’s current retention."
@@ -179,7 +182,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 		p.status.Error = fmt.Sprintf("The header archive stopped: %v. Completed ranges are kept; run again to resume.", err)
 	}
 	if err != nil && p.status.State == "failed" {
-		p.logger.Warn("Header archive run stopped", "provider", name, "group", group, "scheduled", options.catchup, "error", err)
+		p.logger.Warn("Header archive run stopped", "provider", name, "group", group, "scheduled", options.scheduled, "error", err)
 	}
 }
 

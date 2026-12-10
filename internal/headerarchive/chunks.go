@@ -273,7 +273,8 @@ type RunOptions struct {
 	// Zero selects Auto mode, which ramps concurrency between one worker and
 	// the ceiling as batches succeed and transient failures appear.
 	Workers      int
-	catchup      bool
+	CatchUp      bool
+	scheduled    bool
 	onChunkSaved func(bounds)
 	index        *RangeIndex
 	// speed carries live fetch-speed changes into the fetch pool. Nil keeps
@@ -334,7 +335,10 @@ func (o RunOptions) Validate() error {
 	if o.Workers < 0 || o.Workers > MaxFetchWorkers {
 		return fmt.Errorf("Choose Auto or a fixed fetch speed from 1 to %d workers.", MaxFetchWorkers)
 	}
-	if o.catchup {
+	if o.CatchUp {
+		if o.All || o.Older || o.RetryFailed || o.Positions != 0 {
+			return errors.New("Choose catch-up without another archive run mode.")
+		}
 		return nil
 	}
 	if o.RetryFailed {
@@ -421,7 +425,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		update(Progress{})
 		return nil
 	}
-	needsSaved := options.Older || options.catchup
+	needsSaved := options.Older || options.CatchUp
 	if !needsSaved {
 		if err := archive.MkdirAll(datasetPath, 0o700); err != nil {
 			return fmt.Errorf("prepare header archive group: %w", err)
@@ -474,7 +478,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	target := bounds{First: first, Last: last}
 	var retentionGap bool
 	switch {
-	case options.catchup:
+	case options.CatchUp:
 		target, retentionGap, err = catchupTarget(ctx, dataset, header, target)
 	case options.Older:
 		target, err = olderTarget(ctx, dataset, header, target, int64(options.Positions))
@@ -511,7 +515,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		update(progress)
 	}
 	var gaps []bounds
-	if !options.catchup {
+	if !options.CatchUp {
 		progress.CheckingSaved = true
 		progress.Phase = "checkingSaved"
 		emitProgress()
@@ -522,7 +526,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	}
 	for _, target := range targets {
 		var covered []bounds
-		if !options.catchup {
+		if !options.CatchUp {
 			if options.index != nil {
 				covered, err = coveredRangesIndexed(ctx, dataset, options.index, providerName, group, header, target, verified)
 			} else {
@@ -545,7 +549,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	progress.CheckingSaved = false
 	progress.Phase = "reconciling"
 
-	ascending := options.All || options.catchup || options.RetryFailed
+	ascending := options.All || options.CatchUp || options.RetryFailed
 	if !options.RetryFailed && len(failed) > 0 {
 		gaps, progress.SkippedFailedPositions = subtractFailed(gaps, failed)
 	}
