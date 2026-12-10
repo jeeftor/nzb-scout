@@ -73,9 +73,8 @@
           <a href="https://www.tampermonkey.net/index.php?browser=safari&amp;locale=en" target="_blank" rel="noopener noreferrer">Tampermonkey for Safari</a>.</p>
       {:else}
         <p><strong>Userscript not detected in {browser ?? 'this browser'}.</strong></p>
-        <p>Install <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
-          or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>,
-          then select <strong>Install abook.link script</strong>.</p>
+        <p>Need a userscript manager? Try <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
+          or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.</p>
       {/if}
     </div>
     <div class="install-target">
@@ -83,7 +82,10 @@
         <dt>Search destination</dt>
         <dd><code>{destination}</code></dd>
       </dl>
-      <a class="button-primary" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
+      <a class="button-primary install-link" href="/user-script/nzb-scout.user.js">
+        <span class="install-label">Install abook.link script</span>
+        <span class="reinstall-label">Reinstall script</span>
+      </a>
     </div>
     <details>
       <summary>How updates work</summary>
@@ -223,6 +225,16 @@
     color: var(--verdigris);
     font-weight: 700;
   }
+
+  .reinstall-label { display: none; }
+  .install-status:global([data-userscript-state='installed']) + .install-target .install-link {
+    border-color: transparent;
+    background: transparent;
+    color: var(--action);
+    text-decoration: underline;
+  }
+  .install-status:global([data-userscript-state='installed']) + .install-target .install-label { display: none; }
+  .install-status:global([data-userscript-state='installed']) + .install-target .reinstall-label { display: inline; }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }

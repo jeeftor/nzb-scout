@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.6
+
+- The User Script page shows one prominent install action and keeps links to userscript managers visible. Once the script is detected, Reinstall script becomes a secondary link.
+
 ## 0.23.5
 
 - Light mode uses slate and white surfaces. Primary actions use violet, warnings get a pale yellow fill in light mode, and progress, success, and errors have consistent accents in both themes.
