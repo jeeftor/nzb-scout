@@ -504,7 +504,7 @@ export interface paths {
         /** Read the archive pilot status */
         get: operations["groupArchiveStatus"];
         put?: never;
-        /** Archive a selected window or the entire retained range */
+        /** Archive a selected window, the entire retained range, or failed positions */
         post: operations["startGroupArchive"];
         /** Request cancellation of the active archive pilot */
         delete: operations["cancelGroupArchive"];
@@ -2447,6 +2447,16 @@ export interface operations {
                     all: true;
                     /** @enum {boolean} */
                     older?: false;
+                    /** @description Fixed concurrent NNTP sessions for the run. */
+                    workers?: number;
+                    /** @description Let the run adapt its session count between 1 and 8. This is the default when workers is omitted. */
+                    auto?: boolean;
+                } | {
+                    /**
+                     * @description Retry only marked failed positions still within the provider retention bounds.
+                     * @enum {boolean}
+                     */
+                    retryFailed: true;
                     /** @description Fixed concurrent NNTP sessions for the run. */
                     workers?: number;
                     /** @description Let the run adapt its session count between 1 and 8. This is the default when workers is omitted. */

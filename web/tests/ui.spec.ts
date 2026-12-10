@@ -919,6 +919,9 @@ test('settings lock environment fields and save file edits for restart', async (
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
+  await page.getByRole('button', { name: 'Review restart' }).click();
+  await expect(page.getByRole('region', { name: 'Server' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Server', exact: true })).toBeFocused();
 });
 
 test('Settings keeps automatic index import out of the archive controls', async ({ page }) => {
@@ -1200,7 +1203,6 @@ test('Headers exposes archive actions and progress without expanding the tools',
   let status: components['schemas']['GroupArchiveStatus'] = { ...base, state: 'idle' };
   const starts: unknown[] = [];
   let statusReads = 0;
-  let failedCleared = false;
   // Failed ranges are int64 JSON numbers, so keep spans wide: doubles lose
   // precision above 2^53 and the fixture bounds sit near that limit.
   const failedRanges = [
@@ -1210,12 +1212,15 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
     const request = route.request();
     const url = new URL(request.url());
-    // This glob also matches /archive/failed; leave that to its own route.
     if (url.pathname !== '/api/v1/providers/primary/groups/archive') return route.fallback();
     expect(url.searchParams.get('group')).toBe(group);
     if (request.method() === 'POST') {
       const payload = request.postDataJSON();
       starts.push(payload);
+      if (payload.retryFailed) {
+        status = { ...base, state: 'running', phase: 'fetching', targetPositions: 6000, failedRanges };
+        return route.fulfill({ status: 202, json: status });
+      }
       status = payload.all
         ? { ...base, state: 'running', targetPositions: 150000000, reusedPositions: 10000, checkingSaved: true }
         : { ...base, state: 'running', targetPositions: 1000000, scannedPositions: 10000, fetchedHeaders: 1000, reusedPositions: 10000, elapsedMs: 22500, fetchElapsedMs: 12000,
@@ -1245,15 +1250,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
     }
     if (request.method() === 'GET') {
       statusReads++;
-      return route.fulfill({ json: failedCleared ? { ...status, failedRanges: undefined } : status });
+      return route.fulfill({ json: status });
     }
     return route.fulfill({ json: status });
-  });
-  // Registered last so it wins over the broader archive?* glob above.
-  await page.route('**/api/v1/providers/primary/groups/archive/failed?*', (route) => {
-    expect(route.request().method()).toBe('DELETE');
-    failedCleared = true;
-    return route.fulfill({ json: {} });
   });
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto('/');
@@ -1299,9 +1298,12 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.getByText('20,000 of 1,000,000 positions processed (2%)', { exact: true })).toBeVisible();
   // The grid highlights every in-flight chunk while the run is active, and
   // the totals show the effective worker count.
-  const fetchingCells = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.cell-fetching');
-  await expect(fetchingCells).not.toHaveCount(0);
-  expect(await fetchingCells.count()).toBeLessThan(2000);
+  const coverageGrid = page.getByRole('region', { name: 'Article position coverage grid' });
+  const gridSummary = coverageGrid.getByText('Coverage grid', { exact: true });
+  const grid = coverageGrid.locator('.coverage-grid');
+  const fetchingCells = grid.locator('.cell-fetching');
+  await expect(gridSummary).toBeVisible();
+  await expect(grid).toHaveCount(0);
   // The live activity feed shows the most recent chunk events, and a
   // deferred-then-retried range reports its upcoming attempt and backoff.
   const activity = page.getByRole('list', { name: `Archive activity for ${group}` });
@@ -1333,6 +1335,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(estimate).toBeInViewport();
   // Hovering a fetching cell scrolls the grid into view, so check the
   // deferred range's attempt and last error after the viewport assertion.
+  await gridSummary.click();
+  await expect(fetchingCells).not.toHaveCount(0);
+  expect(await fetchingCells.count()).toBeLessThan(2000);
   await fetchingCells.first().hover();
   const gridDetail = page.getByRole('region', { name: 'Article position coverage grid' }).locator('.grid-detail');
   await expect(gridDetail).toContainText('attempt 3');
@@ -1349,10 +1354,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(chips.getByText('70% of retention', { exact: true })).toBeVisible();
   await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();
   const failedStrip = page.locator('.failed-strip');
-  await expect(failedStrip.getByText('2 ranges failed to archive and will be skipped.', { exact: true })).toBeVisible();
+  await expect(failedStrip.getByText('2 ranges failed to archive and will be skipped by regular runs.', { exact: true })).toBeVisible();
   await expect(failedStrip.getByText(/Positions [\d,]+–[\d,]+/)).toBeVisible();
   await expect(failedStrip.getByText(/last error: Connection reset/)).toBeVisible();
-  const coverageGrid = page.getByRole('region', { name: 'Article position coverage grid' });
   const gridCells = coverageGrid.locator('.cell');
   expect(await gridCells.count()).toBeGreaterThan(5000);
   expect(await coverageGrid.locator('.cell-saved').count()).toBeGreaterThan(1000);
@@ -1361,12 +1365,26 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await failedCell.hover();
   await expect(coverageGrid.locator('.grid-detail')).toContainText('Failed');
   await expect(coverageGrid.locator('.grid-detail')).toContainText('last error:');
-  await coverageGrid.locator('.coverage-grid').focus();
-  await page.keyboard.press('ArrowRight');
+  await grid.focus();
+  const firstCell = Number(await grid.locator('.cell-active').getAttribute('data-cell'));
+  const columns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
+  await page.keyboard.press('ArrowDown');
+  await expect(grid.locator('.cell-active')).toHaveAttribute('data-cell', String(firstCell + columns));
   await expect(coverageGrid.locator('.grid-detail')).toContainText('Positions');
   const retryFailed = page.getByRole('button', { name: `Retry failed ranges for ${group}`, exact: true });
   await expect(retryFailed).toBeEnabled();
   await retryFailed.click();
+  await expect.poll(() => starts.at(-1)).toEqual({ retryFailed: true, workers: 4 });
+  await expect(chips.getByText('Running', { exact: true })).toBeVisible();
+  await expect(retryFailed).toBeDisabled();
+  await expect(failedStrip).toBeVisible();
+  await expect(coverageGrid.locator('.cell-failed').first()).toBeVisible();
+  await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
+  await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();
+  await expect(retryFailed).toBeEnabled();
+  await retryFailed.click();
+  await expect.poll(() => starts).toHaveLength(3);
+  status = { ...base, state: 'complete', scannedPositions: 6000, targetPositions: 6000, fetchedHeaders: 6000 };
   await expect(failedStrip).toHaveCount(0);
   await expect(chips.getByText('2 failed ranges', { exact: true })).toHaveCount(0);
   await expect(coverageGrid.locator('.cell-failed')).toHaveCount(0);
@@ -1407,7 +1425,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await positions.selectOption('100000');
   await expect(continueOlder).toBeEnabled();
   await continueOlder.click();
-  await expect.poll(() => starts).toEqual([{ positions: 1000000, workers: 4 }, { positions: 100000, workers: 4, older: true }]);
+  await expect.poll(() => starts.slice(3)).toEqual([{ positions: 100000, workers: 4, older: true }]);
   await page.getByRole('button', { name: `Cancel archive for ${group}`, exact: true }).click();
   const archiveAll = page.getByRole('button', { name: `Archive all for ${group}`, exact: true });
   const confirmation = page.getByRole('dialog', { name: 'Archive all retained headers' });
@@ -1415,14 +1433,14 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(confirmation).toContainText('oldest available position to the newest');
   await confirmation.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(confirmation).not.toBeVisible();
-  expect(starts).toHaveLength(2);
+  expect(starts).toHaveLength(4);
   await archiveAll.click();
   await confirmation.getByRole('button', { name: 'Start full archive' }).click();
   await expect(page.getByText('Checking saved batches…')).toBeVisible();
   await expect(rate).toHaveCount(0);
   await expect(estimate).toHaveCount(0);
   await expect(page.getByRole('progressbar', { name: `Archive progress for ${group}` })).toHaveAttribute('max', '150000000');
-  expect(starts).toEqual([{ positions: 1000000, workers: 4 }, { positions: 100000, workers: 4, older: true }, { all: true, workers: 4 }]);
+  expect(starts.slice(3)).toEqual([{ positions: 100000, workers: 4, older: true }, { all: true, workers: 4 }]);
   await expect(positions).toHaveCount(0);
   backfillSaved = true;
   status = { ...status, scannedPositions: 1, checkingSaved: false };
@@ -2188,8 +2206,10 @@ test('Settings restarts the server and confirms an active archive run', async ({
   });
   await page.route('**/healthz', (route) => route.fulfill({ contentType: 'text/plain', body: 'ok\n' }));
   await page.goto('/settings');
-  await page.getByRole('button', { name: 'Advanced', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('restart server');
   const server = page.getByRole('region', { name: 'Server' });
+  await expect(server.getByRole('button', { name: 'Restart server' })).toBeVisible();
+  await expect(page.getByText('No settings match your search.')).toHaveCount(0);
   await expect(server.getByText('Saved changes will take effect after a restart.')).toHaveCount(0);
   await expect(server.getByText(/restart policy/)).toBeVisible();
   await server.getByRole('button', { name: 'Restart server' }).click();

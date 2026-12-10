@@ -722,7 +722,7 @@ paths:
         '503': {$ref: '#/components/responses/Unavailable'}
     post:
       operationId: startGroupArchive
-      summary: Archive a selected window or the entire retained range
+      summary: Archive a selected window, the entire retained range, or failed positions
       requestBody:
         required: true
         content:
@@ -755,6 +755,22 @@ paths:
                       enum: [true]
                       description: Archive the full retained range from the oldest position to the newest at start.
                     older: {type: boolean, enum: [false]}
+                    workers:
+                      type: integer
+                      minimum: 1
+                      maximum: 8
+                      description: Fixed concurrent NNTP sessions for the run.
+                    auto:
+                      type: boolean
+                      description: Let the run adapt its session count between 1 and 8. This is the default when workers is omitted.
+                - type: object
+                  additionalProperties: false
+                  required: [retryFailed]
+                  properties:
+                    retryFailed:
+                      type: boolean
+                      enum: [true]
+                      description: Retry only marked failed positions still within the provider retention bounds.
                     workers:
                       type: integer
                       minimum: 1

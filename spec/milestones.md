@@ -127,4 +127,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M85 | **Restart from the UI** (config.md, ui.md). Add a server restart action so settings that require a restart can be applied without SSH; the process exits cleanly and the container restart policy brings it back. | Verify the endpoint refuses or confirms during an active archive run, the UI shows pending-restart state and a restart action, the service comes back with saved settings active, and deployments without a restart policy are documented as unsupported. |
 
+| M86 | **Archive retry and UI review fixes** (header-archive-pilot.md, ui.md). Retry recorded failures from Headers, make restart discoverable, collapse the detailed coverage grid, and serve the embedded favicon. | Verify targeted retry and retained failure marks on cancellation, restart search and shortcut, phone grid navigation, and the SVG response from the embedded server. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

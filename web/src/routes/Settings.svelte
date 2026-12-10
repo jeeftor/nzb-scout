@@ -180,6 +180,9 @@
   })
   const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
   const filtering = $derived(searchWords.length > 0)
+  const restartMatches = $derived(filtering && searchWords.every((word) => 'restart server'.includes(word)))
+  const showRestartPanel = $derived(filtering ? restartMatches : section === 'advanced')
+  const showRestartShortcut = $derived(view?.restartRequired === true && !showRestartPanel)
   const abookConnectionMatches = $derived(filtering && searchWords.every((word) => (
     'abook link catalogue developer key api key nzbscout abook api key file'.includes(word)
   )))
@@ -331,6 +334,15 @@
     document.getElementById('settings-nav-connections')?.focus()
   }
 
+  async function openRestartPanel() {
+    section = 'advanced'
+    settingSearch = ''
+    await tick()
+    const heading = document.getElementById('settings-server-restart')
+    heading?.scrollIntoView({ block: 'center' })
+    heading?.focus({ preventScroll: true })
+  }
+
   function splitList(value: string) {
     return value.split(',').map((item) => item.trim()).filter(Boolean)
   }
@@ -472,6 +484,7 @@
       restartRun = null
       await waitForRestart()
       await loadConfig()
+      if (saveStatus && view && !view.restartRequired) saveStatus = 'Changes saved.'
       restartState = 'idle'
     } catch {
       restartError = 'Could not reach the server to request a restart.'
@@ -679,19 +692,26 @@
   {/each}
 </nav>
 <div class="settings-content">
-{#if view && (dirty || saveStatus || configError)}
+{#if view && (dirty || saveStatus || configError || showRestartShortcut)}
   <div class="settings-save" role="group" aria-label="Settings changes">
     {#if configError}
       <p class="failed" role="alert"><EnvironmentText text={configError} /></p>
     {:else if saveStatus}
       <p role="status">{saveStatus}</p>
-    {:else}
+    {:else if dirty}
       <p class="muted">Unsaved changes</p>
+    {:else if showRestartShortcut}
+      <p role="status">Saved changes will take effect after restart.</p>
     {/if}
-    {#if dirty}
+    {#if dirty || showRestartShortcut}
       <div class="form-actions">
-        <button type="button" class="button-ghost" disabled={saving} onclick={discard}>Discard edits</button>
-        <button type="submit" form="settings-configuration-form" class="button-action" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+        {#if showRestartShortcut}
+          <button type="button" class="button-ghost" onclick={openRestartPanel}>Review restart</button>
+        {/if}
+        {#if dirty}
+          <button type="button" class="button-ghost" disabled={saving} onclick={discard}>Discard edits</button>
+          <button type="submit" form="settings-configuration-form" class="button-action" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+        {/if}
       </div>
     {/if}
   </div>
@@ -807,9 +827,9 @@
 </section>
 {/if}
 
-{#if !filtering && section === 'advanced' && view}
+{#if showRestartPanel && view}
 <section class="settings-panel" aria-labelledby="settings-server-restart">
-  <h2 id="settings-server-restart">Server</h2>
+  <h2 id="settings-server-restart" tabindex="-1">Server</h2>
   {#if view.restartRequired}
     <p class="pending-note" role="status">Saved changes will take effect after a restart.</p>
   {/if}
@@ -833,18 +853,15 @@
 {/if}
 
 {#if section !== 'shortcuts' || filtering || dirty || saveStatus || configError}
-<section class="settings-panel" aria-labelledby="settings-configuration" hidden={abookConnectionMatches && !visibleGroups.length}>
+<section class="settings-panel" aria-labelledby="settings-configuration" hidden={(abookConnectionMatches || restartMatches) && !visibleGroups.length}>
   <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
   {#if configError && !view}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
-    {#if view.restartRequired}
-      <p class="pending-note">Saved changes will take effect after restart.</p>
-    {/if}
     <form id="settings-configuration-form" onsubmit={save}>
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
-        {#if filtering && !visibleGroups.length}
+        {#if filtering && !visibleGroups.length && !abookConnectionMatches && !restartMatches}
           <p class="muted" role="status">No settings match your search.</p>
-        {:else if section === 'directsearch' && !visibleGroups.length}
+        {:else if !filtering && section === 'directsearch' && !visibleGroups.length}
           <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
         {/if}
         {#each visibleGroups as group (group.key)}
@@ -912,7 +929,7 @@
   .settings-sections button[aria-pressed='true'] { border-color: var(--action); background: var(--surface-subtle); color: var(--action); }
   .settings-content { min-inline-size: 0; }
   .settings-panel { min-inline-size: 0; padding: clamp(14px, 2.4vw, 24px); border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); box-shadow: var(--shadow-panel); }
-  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='abook-link'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
+  .engine-panel, .settings-panel[aria-labelledby='settings-providers'], .settings-panel[aria-labelledby='abook-link'], .settings-panel[aria-labelledby='settings-sabnzbd'], .settings-panel[aria-labelledby='settings-server-restart'], .settings-panel[aria-labelledby='settings-configuration'], .settings-panel[aria-labelledby='settings-shortcuts'] { margin-block-end: 16px; }
   .settings-panel > h2 { margin-block-end: 14px; }
   .settings-panel > p:last-child { margin-block-end: 0; }
   .summary-list { list-style: none; margin: 0; padding: 0; }

@@ -20,6 +20,7 @@
   type CellState = 'empty' | 'saved' | 'failed'
   type Cell = { first: bigint; last: bigint; saved: number; failed: number; state: CellState; fetching: boolean; error?: string }
 
+  let open = $state(false)
   let grid = $state<HTMLElement>()
   let active = $state(-1)
 
@@ -63,11 +64,16 @@
     return { cover, errors }
   }
 
-  const cells = $derived.by((): Cell[] | undefined => {
+  const retention = $derived.by(() => {
     if (!coverage?.firstArticle || !coverage.lastArticle) return
     const first = BigInt(coverage.firstArticle)
     const last = BigInt(coverage.lastArticle)
-    if (last < first) return
+    if (last >= first) return { first, last }
+  })
+
+  const cells = $derived.by((): Cell[] | undefined => {
+    if (!open || !retention) return
+    const { first, last } = retention
     const total = last - first + 1n
     const bucket = (total + BigInt(cellTarget) - 1n) / BigInt(cellTarget)
     const count = Math.min(cellTarget, Number((total + bucket - 1n) / bucket))
@@ -112,8 +118,8 @@
   })
 
   function columnCount() {
-    const width = grid?.clientWidth ?? 320
-    return Math.max(1, Math.round(width / 5))
+    if (!grid) return 1
+    return getComputedStyle(grid).gridTemplateColumns.trim().split(/\s+/).length
   }
 
   function onOver(event: MouseEvent) {
@@ -128,12 +134,11 @@
   function onKeydown(event: KeyboardEvent) {
     if (!cells?.length) return
     const last = cells.length - 1
-    const step = columnCount()
     let next = active
     if (event.key === 'ArrowRight') next = active < 0 ? 0 : Math.min(last, active + 1)
     else if (event.key === 'ArrowLeft') next = active < 0 ? last : Math.max(0, active - 1)
-    else if (event.key === 'ArrowDown') next = active < 0 ? 0 : Math.min(last, active + step)
-    else if (event.key === 'ArrowUp') next = active < 0 ? last : Math.max(0, active - step)
+    else if (event.key === 'ArrowDown') next = active < 0 ? 0 : Math.min(last, active + columnCount())
+    else if (event.key === 'ArrowUp') next = active < 0 ? last : Math.max(0, active - columnCount())
     else return
     event.preventDefault()
     active = next
@@ -165,46 +170,46 @@
   })
 </script>
 
-{#if cells?.length}
+{#if retention}
   <section class="coverage-grid-section" aria-label="Article position coverage grid">
-    <div class="grid-heading">
-      <strong>Coverage grid</strong>
-      <span class="muted">One cell per uniform bucket across the provider's retained range. Failed cells use the warning accent; a pulsing outline marks the ranges an archive run is fetching.</span>
-    </div>
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need arrow keys to inspect cells.) -->
-    <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The group is keyboard-navigable via arrow keys.) -->
-    <div
-      class="coverage-grid"
-      bind:this={grid}
-      tabindex="0"
-      role="group"
-      aria-label="Article position coverage by bucket. Use arrow keys to inspect cells."
-      onmouseover={onOver}
-      onclick={onOver}
-      onfocus={onFocus}
-      onkeydown={onKeydown}
-    >
-      {#each cells as cell, index (index)}
-        <span
-          class="cell"
-          class:cell-saved={cell.state === 'saved'}
-          class:cell-failed={cell.state === 'failed'}
-          class:cell-active={index === active}
-          class:cell-fetching={cell.fetching}
-          data-cell={index}
-          style:--share={cell.state === 'failed' ? cell.failed : cell.saved}
-          aria-hidden="true"
-        ></span>
-      {/each}
-    </div>
-    <p class="grid-detail muted" aria-live="polite">{detail}</p>
+    <details bind:open>
+      <summary>Coverage grid</summary>
+      {#if cells?.length}
+        <p class="grid-copy muted">One cell per uniform bucket across the provider’s retained range. Failed cells use the warning accent. A pulsing outline marks the ranges an archive run is fetching.</p>
+        <!-- svelte-ignore a11y_no_noninteractive_tabindex (Keyboard users need arrow keys to inspect cells.) -->
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions (The group is keyboard-navigable via arrow keys.) -->
+        <div
+          class="coverage-grid"
+          bind:this={grid}
+          tabindex="0"
+          role="group"
+          aria-label="Article position coverage by bucket. Use arrow keys to inspect cells."
+          onmouseover={onOver}
+          onclick={onOver}
+          onfocus={onFocus}
+          onkeydown={onKeydown}
+        >
+          {#each cells as cell, index (index)}
+            <span
+              class="cell"
+              class:cell-saved={cell.state === 'saved'}
+              class:cell-failed={cell.state === 'failed'}
+              class:cell-active={index === active}
+              class:cell-fetching={cell.fetching}
+              data-cell={index}
+              style:--share={cell.state === 'failed' ? cell.failed : cell.saved}
+              aria-hidden="true"
+            ></span>
+          {/each}
+        </div>
+        <p class="grid-detail muted" aria-live="polite">{detail}</p>
+      {/if}
+    </details>
   </section>
 {/if}
 
 <style>
   .coverage-grid-section {
-    display: grid;
-    gap: .375rem;
     min-inline-size: 0;
     margin-block-start: .75rem;
     padding-block-start: .75rem;
@@ -212,14 +217,14 @@
     font-size: var(--t-small);
   }
 
-  .grid-heading {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: baseline;
-    gap: .25rem .75rem;
+  summary {
+    min-block-size: 2rem;
+    align-content: center;
+    cursor: pointer;
+    font-weight: 650;
   }
 
-  .grid-heading .muted { font-size: var(--t-small); }
+  .grid-copy { margin: .375rem 0; }
 
   .coverage-grid {
     display: grid;
@@ -268,5 +273,5 @@
     .cell-fetching { animation: none; }
   }
 
-  .grid-detail { margin: 0; overflow-wrap: anywhere; }
+  .grid-detail { margin: .375rem 0 0; overflow-wrap: anywhere; }
 </style>

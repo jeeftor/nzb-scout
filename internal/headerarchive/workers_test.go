@@ -228,6 +228,29 @@ func TestArchiveRunFetchesChunksConcurrentlyWithFixedWorkers(t *testing.T) {
 	}
 }
 
+func TestArchiveRetryFetchesFailedChunksInParallel(t *testing.T) {
+	const providerName, group = "fixture", "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	index, _ := openTestRangeIndex(t)
+	if err := index.MarkFailed(t.Context(), providerName, group, bounds{First: 1, Last: 40000}, errors.New("NNTP unavailable")); err != nil {
+		t.Fatal(err)
+	}
+
+	provider, stats := startPoolProvider(t, 4, group, 1, 40000, 40*time.Millisecond, 0, 0)
+	options := RunOptions{RetryFailed: true, Workers: 4, index: index}
+	var progress Progress
+	if err := Run(t.Context(), root, providerName, group, options, provider, func(p Progress) { progress = p }); err != nil {
+		t.Fatal(err)
+	}
+	if stats.maxSeen.Load() < 2 || progress.ScannedPositions != 40000 || chunkFileCount(t, root, group) != 4 {
+		t.Fatalf("retry did not save all chunks in parallel, peak OVER = %d, progress = %+v", stats.maxSeen.Load(), progress)
+	}
+	failed, err := index.ListFailed(t.Context(), providerName, group)
+	if err != nil || len(failed) != 0 {
+		t.Fatalf("successful retry left failed marks: %+v (%v)", failed, err)
+	}
+}
+
 func TestArchiveRunAutoRampsAndBacksOff(t *testing.T) {
 	shrinkChunkRetry(t)
 	const group = "alt.binaries.fixture"
