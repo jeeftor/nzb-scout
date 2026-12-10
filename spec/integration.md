@@ -4,7 +4,7 @@ The integration job starts real NZB Scout and SABnzbd alongside a deterministic 
 
 ## First-visit and download flow
 
-1. Open Getting started on a fresh browser and follow its connection setup link.
+1. Open Getting started on a fresh browser and follow the Send to SABnzbd task in the optional setup checklist.
 2. Unlock setup, verify the real SABnzbd API key, and save the connection. Discover the fixture NNTP server through SABnzbd, supply its write-only password, and save it.
 3. Restart Scout with the saved settings. Verify the active SABnzbd and NNTP connections. Archive fixture headers, wait for the automatic SQLite import, and search for the public-domain book fixture from Search.
 4. Check article availability, then queue the result through the Send drawer. Verify SABnzbd reports completion, its output matches the expected fixture bytes, and the search appears in History.
