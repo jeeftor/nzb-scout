@@ -31,7 +31,7 @@ func (h searchHandlers) headerActivity(w http.ResponseWriter, _ *http.Request) {
 		response.Running = running
 		if running && progress.TargetPositions > 0 {
 			response.Progress = &archiveActivityProgress{
-				ProcessedPositions: progress.ScannedPositions + progress.ReusedPositions,
+				ProcessedPositions: progress.ProcessedPositions(),
 				TargetPositions:    progress.TargetPositions,
 				ActiveRanges:       progress.ActiveRanges,
 				Workers:            progress.Workers,

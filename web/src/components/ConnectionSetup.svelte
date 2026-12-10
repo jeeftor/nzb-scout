@@ -46,11 +46,14 @@
   let setupKey = ''
   let keyField = $state<HTMLInputElement>()
   let lockButton = $state<HTMLButtonElement>()
+  let setupInstructions = $state<HTMLDetailsElement>()
+  let sabForm = $state<HTMLFormElement>()
+  let sabHeading = $state<HTMLHeadingElement>()
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
   let easynewsDraft = $state<Draft>({})
-  let providerDraft = $state<Draft>({})
+  let providerDrafts = $state<Record<string, Draft>>({})
   let provider = $state('')
   let newName = $state('')
   let discovered = $state<Server[] | null>(null)
@@ -60,11 +63,34 @@
 
   const providers = $derived(Object.keys(view?.fields ?? {}).filter((path) => /^providers\.[^.]+\.name$/.test(path)).map((path) => path.split('.')[1]))
   const providerPrefix = $derived(`providers.${provider}`)
+  const providerDraft = $derived(providerDrafts[providerPrefix] ?? {})
   const sabAddress = $derived(String(sabDraft.url ?? savedValue('sabnzbd', sabURLInput)).trim())
   const sabChanged = $derived(Object.keys(sabDraft).length > 0)
+  const hasDrafts = $derived(sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 ||
+    newName.trim() !== '' || Object.values(providerDrafts).some((draft) => Object.keys(draft).length > 0))
   const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
   onDestroy(() => controller.abort())
+
+  $effect(() => {
+    if (!hasDrafts) return
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
+  })
+
+  export function focusSABConnection() {
+    if (setupInstructions) {
+      setupInstructions.open = true
+      setupInstructions.querySelector('summary')?.focus()
+    } else if (keyField) {
+      keyField.focus()
+    } else {
+      const firstField = sabForm?.querySelector<HTMLInputElement>('.setup-fields input:enabled')
+      const target = firstField ?? sabHeading
+      target?.focus()
+    }
+  }
 
   function setupRequest<T>(path: string, method = 'GET', body?: unknown) {
     const headers: Record<string, string> = { 'X-NZB-Scout-Setup-Key': setupKey }
@@ -113,12 +139,16 @@
   }
 
   async function lock() {
+    if (hasDrafts && !window.confirm('Discard unsaved connection changes and lock setup?')) return
     setupKey = ''
     view = null
     sabDraft = {}
     abookDraft = {}
     easynewsDraft = {}
-    selectProvider('')
+    providerDrafts = {}
+    provider = ''
+    newName = ''
+    selectedServer = ''
     discovered = null
     notice = null
     await tick()
@@ -126,10 +156,10 @@
   }
 
   function selectProvider(name: string) {
+    providerDrafts[`providers.${name}`] ??= {}
     provider = name
-    newName = ''
-    providerDraft = {}
     selectedServer = ''
+    if (notice?.section === 'providers') notice = null
   }
 
   function editable(prefix: string, key: string) {
@@ -177,7 +207,11 @@
         selectedServer = ''
       } else if (section === 'abook') abookDraft = {}
       else if (section === 'easynews') easynewsDraft = {}
-      else selectProvider(providerName)
+      else {
+        delete providerDrafts[providerPrefix]
+        if (!provider) newName = ''
+        selectProvider(providerName)
+      }
       notice = { text: view.restartRequired ? 'Connection settings saved. Restart nzb-scout to apply them.' : 'Connection settings saved.', error: false, section }
       onSaved(view.restartRequired)
     })
@@ -212,14 +246,22 @@
     })
   }
 
-  function useDiscovered(index: string) {
+  function useDiscovered(select: HTMLSelectElement) {
+    const index = select.value
     const server = index === '' ? undefined : discovered?.[Number(index)]
     if (!server) { selectedServer = ''; return }
     const name = server.name.trim().replace(/[^a-zA-Z0-9_-]+/g, '-')
     const match = providers.find((item) => item.toLowerCase() === name.toLowerCase())
+    const prefix = `providers.${match ?? ''}`
+    const hasTargetDraft = Object.keys(providerDrafts[prefix] ?? {}).length > 0 || (!match && newName.trim() !== '')
+    if (hasTargetDraft && !window.confirm('Replace the unsaved draft with details from this SABnzbd server?')) {
+      select.value = selectedServer
+      return
+    }
+    providerDrafts[prefix] = {}
     selectProvider(match ?? '')
     selectedServer = index
-    newName = match ? '' : name
+    if (!match) newName = name
     const values = { host: server.host, port: server.port, tls: server.tls, connections: server.connections }
     for (const input of providerInputs) {
       const key = input.key as keyof typeof values
@@ -270,14 +312,14 @@
   </div>
 {/snippet}
 
-<section class="setup-panel" aria-labelledby="setup-heading">
+<section class="setup-panel" id="sabnzbd-setup" aria-labelledby="setup-heading">
   <div class="setup-heading">
     <h2 id="setup-heading">Connection setup</h2>
     {#if !enabled}<span class="setup-state">Setup key required</span>{/if}
   </div>
   {#if !enabled}
     <p class="muted">Existing connections use your deployment settings. To edit connections here, configure an administrator setup key.</p>
-    <details class="setup-instructions">
+    <details class="setup-instructions" bind:this={setupInstructions}>
       <summary>Configure a setup key</summary>
       <p>Set a setup key in your deployment, then restart nzb-scout.</p>
       <ul>
@@ -301,8 +343,8 @@
       <p class="muted">{view.readOnly ? 'The config file is read-only.' : 'Changes take effect after you restart nzb-scout.'}</p>
       <button type="button" class="button-ghost" bind:this={lockButton} onclick={lock} disabled={!!busy}>Lock setup</button>
     </div>
-    <form aria-labelledby="setup-sab-heading" onsubmit={(event) => saveSection(event, 'sabnzbd')}>
-      <h3 id="setup-sab-heading">Connect SABnzbd</h3>
+    <form aria-labelledby="setup-sab-heading" bind:this={sabForm} onsubmit={(event) => saveSection(event, 'sabnzbd')}>
+      <h3 id="setup-sab-heading" bind:this={sabHeading} tabindex="-1">Connect SABnzbd</h3>
       {#if editable('sabnzbd', 'url')}
         <div class="setup-field suggested-address">
           <label for="setup-sab-address">Common SABnzbd addresses</label>
@@ -358,7 +400,7 @@
       {#if discovered?.length}
         <div class="setup-field discovery">
           <label for="setup-discovered">SABnzbd server</label>
-          <select id="setup-discovered" value={selectedServer} onchange={(event) => useDiscovered(event.currentTarget.value)} disabled={!!busy || !!view.readOnly}>
+          <select id="setup-discovered" value={selectedServer} onchange={(event) => useDiscovered(event.currentTarget)} disabled={!!busy || !!view.readOnly}>
             <option value="">Choose a server</option>
             {#each discovered as server, index}<option value={String(index)}>{server.name} ({server.host})</option>{/each}
           </select>

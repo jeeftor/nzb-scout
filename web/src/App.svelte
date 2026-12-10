@@ -179,7 +179,7 @@
     background: conic-gradient(var(--timeline) var(--header-archive-progress), var(--line) 0);
     mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black 0);
   }
-  @media (max-width: 47rem) {
+  @media (max-width: 799px) {
     .app-nav a.archiving { flex-direction: column; gap: .0625rem; padding-block: .125rem; }
   }
 

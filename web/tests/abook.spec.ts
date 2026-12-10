@@ -46,10 +46,16 @@ test('searches abook.link and retries a page without losing results or submitted
   await expect(page.getByText(/page-not-found error/)).toBeVisible();
   await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
   await page.getByLabel('Title', { exact: true }).fill('Glass Meridian');
+  await expect(page).toHaveURL(/\/abook$/);
   await page.getByText('More filters', { exact: true }).click();
   await page.getByLabel('Narrator', { exact: true }).fill('Test Reader');
   await page.getByRole('button', { name: 'Search catalogue' }).click();
   await expect(page.getByRole('heading', { name: 'Glass Meridian' })).toBeVisible();
+  const submittedURL = page.url();
+  const results = page.getByRole('region', { name: 'Catalogue results' });
+  await expect(results.getByText(/^Applied filters · /)).toContainText('Title Glass Meridian');
+  await expect(results.getByText(/^Applied filters · /)).toContainText('Narrator Test Reader');
+  await expect(results.getByText('Submit your changes to update these results.')).toBeHidden();
   const discussion = page.getByRole('link', { name: 'Open discussion for Glass Meridian' });
   await expect(discussion).toHaveAttribute('href', 'https://abook.link/d/42-glass-meridian');
   await expect(discussion).toHaveAttribute('target', '_blank');
@@ -62,6 +68,8 @@ test('searches abook.link and retries a page without losing results or submitted
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(640);
 
   await page.getByLabel('Title', { exact: true }).fill('Another Book');
+  await expect(page).toHaveURL(submittedURL);
+  await expect(results.getByText('Submit your changes to update these results.')).toBeVisible();
   const more = page.getByRole('button', { name: 'Load more' });
   await more.click();
   await expect(page.getByRole('alert')).toHaveText('Try again in 15 seconds.');
@@ -71,6 +79,8 @@ test('searches abook.link and retries a page without losing results or submitted
   await more.click();
   await expect(page.getByRole('heading', { name: 'Older Release' })).toBeVisible();
   await expect(more).toHaveCount(0);
+  await expect(page).toHaveURL(submittedURL);
+  await expect(results.getByText(/^Applied filters · /)).toContainText('Title Glass Meridian');
   expect(queries.map((query) => Object.fromEntries(query))).toEqual([
     { title: 'Glass Meridian', narrator: 'Test Reader' },
     { title: 'Glass Meridian', narrator: 'Test Reader', before: 'opaque&cursor' },
@@ -80,6 +90,8 @@ test('searches abook.link and retries a page without losing results or submitted
   await page.getByRole('button', { name: 'Search catalogue' }).click();
   await expect(page.getByText('No releases found.')).toBeVisible();
   await expect(discussion).toHaveCount(0);
+  await expect(results.getByText(/^Applied filters · /)).toContainText('Title Another Book');
+  await expect(results.getByText('Submit your changes to update these results.')).toBeHidden();
   expect(Object.fromEntries(queries[3])).toEqual({ title: 'Another Book', narrator: 'Test Reader' });
 });
 
@@ -207,7 +219,7 @@ test('saves the abook.link API key through authenticated setup without displayin
   expect(patches).toEqual([{ abook: { api_key: developerKey } }]);
 });
 
-test('runs a shared search from URL params with auto=1 and syncs the URL on edits', async ({ page }) => {
+test('runs a shared search from URL params with auto=1 and updates the URL on submission', async ({ page }) => {
   await mockShell(page, true);
   const queries: URLSearchParams[] = [];
   await page.route('**/api/v1/abook/books?*', (route) => {
@@ -224,6 +236,8 @@ test('runs a shared search from URL params with auto=1 and syncs the URL on edit
   await page.goto('/abook?title=Glass%20Meridian&author=Example%20Author&narrator=Test%20Reader&series=Star%20Saga&board=kids-children-12&bogus=ignored&auto=1');
   await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Glass Meridian');
   await expect(page.getByLabel('Author', { exact: true })).toHaveValue('Example Author');
+  const applied = page.getByRole('region', { name: 'Catalogue results' }).getByText(/^Applied filters · /);
+  await expect(applied).toContainText('Board kids-children-12');
   await page.getByText('More filters', { exact: true }).click();
   await expect(page.getByLabel('Narrator', { exact: true })).toHaveValue('Test Reader');
   await expect(page.getByLabel('Series', { exact: true })).toHaveValue('Star Saga');
@@ -237,14 +251,16 @@ test('runs a shared search from URL params with auto=1 and syncs the URL on edit
     series: 'Star Saga',
     board: 'kids-children-12',
   });
-  const synced = new URL(page.url());
+  const submittedURL = page.url();
+  const synced = new URL(submittedURL);
   expect(synced.pathname).toBe('/abook');
   expect(synced.searchParams.get('title')).toBe('Glass Meridian');
   expect(synced.searchParams.get('board')).toBe('kids-children-12');
   expect(synced.searchParams.get('bogus')).toBeNull();
 
   await page.getByLabel('Title', { exact: true }).fill('Another Book');
-  await expect.poll(() => new URL(page.url()).searchParams.get('title')).toBe('Another Book');
+  await expect(page).toHaveURL(submittedURL);
+  await expect(applied).toContainText('Title Glass Meridian');
   await page.getByRole('button', { name: 'Search catalogue' }).click();
   await expect.poll(() => queries.length).toBe(2);
   expect(queries[1].get('title')).toBe('Another Book');

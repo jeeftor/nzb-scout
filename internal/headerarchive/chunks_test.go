@@ -570,7 +570,7 @@ func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if progress.SkippedFailedPositions != 10000 || progress.ScannedPositions != 0 || progress.ReusedPositions != 5000 {
+	if progress.SkippedFailedPositions != 10000 || progress.FailedPositions != 0 || progress.ScannedPositions != 0 || progress.ReusedPositions != 5000 || progress.ProcessedPositions() != progress.TargetPositions {
 		t.Fatalf("run did not skip the failed range: %+v", progress)
 	}
 	failed, err = index.ListFailed(t.Context(), "fixture", group)

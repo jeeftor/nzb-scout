@@ -7,7 +7,8 @@
   type Status = components['schemas']['AbookStatus']
 
   let draft = $state({ title: '', author: '', narrator: '', series: '', board: '' })
-  const filterNames = ['title', 'author', 'narrator', 'series', 'board'] as const
+  const filterLabels = { title: 'Title', author: 'Author', narrator: 'Narrator', series: 'Series', board: 'Board' }
+  const filterNames = Object.keys(filterLabels) as (keyof typeof filterLabels)[]
   let configured = $state<boolean>()
   let connectionError = $state('')
   let submitted = $state<string>()
@@ -36,7 +37,7 @@
     return () => lifetime.abort()
   })
 
-  const activeFilters = $derived.by(() => {
+  const draftFilters = $derived.by(() => {
     const filters = new URLSearchParams()
     for (const name of filterNames) {
       const value = draft[name].trim()
@@ -45,23 +46,25 @@
     return filters
   })
 
-  function syncURL() {
-    queueMicrotask(() => {
-      const address = activeFilters.size ? `/abook?${activeFilters}` : '/abook'
-      if (location.pathname + location.search !== address) history.replaceState(null, '', address)
-    })
-  }
+  const appliedFilters = $derived.by(() => {
+    const filters = new URLSearchParams(submitted)
+    return filterNames.flatMap((name) => {
+      const value = filters.get(name)
+      return value ? [`${filterLabels[name]} ${value}`] : []
+    }).join(' · ')
+  })
 
   function search(event?: SubmitEvent) {
     event?.preventDefault()
-    if (loading || !activeFilters.size) return
+    if (loading || !draftFilters.size) return
 
-    history.replaceState(null, '', `/abook?${activeFilters}`)
-    submitted = activeFilters.toString()
+    const filters = draftFilters
+    submitted = filters.toString()
+    history.replaceState(null, '', `/abook?${submitted}`)
     items = []
     nextBefore = null
     searched = false
-    void load(activeFilters)
+    void load(filters)
   }
 
   function loadMore() {
@@ -111,52 +114,58 @@
     </p>
     <form class="catalogue-panel" aria-label="Search abook.link" onsubmit={search}>
       <div class="filters">
-        <label>Title<input bind:value={draft.title} oninput={syncURL} maxlength="120" type="search" /></label>
-        <label>Author<input bind:value={draft.author} oninput={syncURL} maxlength="120" type="search" /></label>
+        <label>Title<input bind:value={draft.title} maxlength="120" type="search" /></label>
+        <label>Author<input bind:value={draft.author} maxlength="120" type="search" /></label>
       </div>
       <details>
         <summary>More filters</summary>
         <div class="filters optional">
-          <label>Narrator<input bind:value={draft.narrator} oninput={syncURL} maxlength="120" aria-describedby="abook-narrator-note" /></label>
-          <label>Series<input bind:value={draft.series} oninput={syncURL} maxlength="120" /></label>
-          <label>Board slug<input bind:value={draft.board} oninput={syncURL} maxlength="120" aria-describedby="abook-board-note" /></label>
+          <label>Narrator<input bind:value={draft.narrator} maxlength="120" aria-describedby="abook-narrator-note" /></label>
+          <label>Series<input bind:value={draft.series} maxlength="120" /></label>
+          <label>Board slug<input bind:value={draft.board} maxlength="120" aria-describedby="abook-board-note" /></label>
           <p class="muted" id="abook-board-note">Use the slug from the board's forum URL, such as kids-children-12.</p>
         </div>
         <p class="muted" id="abook-narrator-note">Narrator matches releases that include narrator metadata.</p>
       </details>
-      <button class="button-action" type="submit" disabled={loading || !activeFilters.size}>Search catalogue</button>
+      <button class="button-action" type="submit" disabled={loading || !draftFilters.size}>Search catalogue</button>
     </form>
 
     {#if error}<p role="alert">{error}</p>{/if}
     {#if loading}<p class="muted" role="status">Searching the catalogue…</p>{/if}
 
-    {#if searched && !items.length}
-      <p class="muted" role="status">No releases found.</p>
-    {:else if items.length}
+    {#if submitted}
       <section class="catalogue-panel" aria-labelledby="abook-results">
         <h2 id="abook-results">Catalogue results</h2>
-        <ul>
-          {#each items as item}
-            <li>
-              <h3>{item.book?.title || item.subject}</h3>
-              {#if item.book?.author || item.book?.narrator || item.book?.series || item.book?.year}
-                <p class="muted metadata">
-                  {[
-                    item.book?.author,
-                    item.book?.narrator ? 'Narrated by ' + item.book.narrator : undefined,
-                    item.book?.series,
-                    item.book?.year,
-                  ].filter(Boolean).join(' · ')}
-                </p>
-              {/if}
-              {#if item.board?.child?.name || item.board?.name || item.board?.child?.slug || item.board?.slug}
-                <p class="muted metadata">{item.board.child?.name || item.board.child?.slug || item.board.name || item.board.slug}</p>
-              {/if}
-              <a class="discussion" href={item.url} target="_blank" rel="noopener noreferrer">Open discussion<span class="sr-only"> for {item.book?.title || item.subject}</span></a>
-            </li>
-          {/each}
-        </ul>
-        {#if nextBefore}<button type="button" class="button-ghost" disabled={loading} onclick={loadMore}>Load more</button>{/if}
+        <p class="muted metadata"><strong>Applied filters</strong> · {appliedFilters}</p>
+        {#if draftFilters.toString() !== submitted}
+          <p class="muted metadata">Submit your changes to update these results.</p>
+        {/if}
+        {#if searched && !items.length}
+          <p class="muted" role="status">No releases found.</p>
+        {:else if items.length}
+          <ul>
+            {#each items as item}
+              <li>
+                <h3>{item.book?.title || item.subject}</h3>
+                {#if item.book?.author || item.book?.narrator || item.book?.series || item.book?.year}
+                  <p class="muted metadata">
+                    {[
+                      item.book?.author,
+                      item.book?.narrator ? 'Narrated by ' + item.book.narrator : undefined,
+                      item.book?.series,
+                      item.book?.year,
+                    ].filter(Boolean).join(' · ')}
+                  </p>
+                {/if}
+                {#if item.board?.child?.name || item.board?.name || item.board?.child?.slug || item.board?.slug}
+                  <p class="muted metadata">{item.board.child?.name || item.board.child?.slug || item.board.name || item.board.slug}</p>
+                {/if}
+                <a class="discussion" href={item.url} target="_blank" rel="noopener noreferrer">Open discussion<span class="sr-only"> for {item.book?.title || item.subject}</span></a>
+              </li>
+            {/each}
+          </ul>
+          {#if nextBefore}<button type="button" class="button-ghost" disabled={loading} onclick={loadMore}>Load more</button>{/if}
+        {/if}
       </section>
     {/if}
   {/if}

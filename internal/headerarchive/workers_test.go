@@ -735,7 +735,7 @@ func TestArchiveRunSubdividesExhaustedBatchAndSavesNeighbors(t *testing.T) {
 		t.Fatalf("expected one failed mark at position 150, got %+v", failed)
 	}
 	final := recorder.updates[len(recorder.updates)-1]
-	if final.ScannedPositions != 299 {
+	if final.ScannedPositions != 299 || final.FailedPositions != 1 || final.SkippedFailedPositions != 0 || final.ProcessedPositions() != final.TargetPositions {
 		t.Fatalf("subdivision did not salvage the live neighbors: %+v", final)
 	}
 	// The run split the exhausted batch and the halves flowed through the

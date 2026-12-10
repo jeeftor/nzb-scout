@@ -143,7 +143,7 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
 
   await page.goto('/search?getting-started=1');
   await expect(guide).toBeVisible();
-  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await guide.getByRole('button', { name: 'Start searching', exact: true }).click();
   await expect(page).toHaveURL(/\/search$/);
   await page.goto('/settings');
   await page.getByRole('link', { name: 'Getting started', exact: true }).click();
@@ -152,7 +152,7 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await page.getByRole('button', { name: 'Light theme', exact: true }).click();
   await expect(guide).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  await guide.getByRole('button', { name: 'Dismiss', exact: true }).press('Enter');
+  await guide.getByRole('button', { name: 'Start searching', exact: true }).press('Enter');
   await expect(guide).toHaveCount(0);
   await expect(page).toHaveURL(/\/search$/);
   await header.fill('EXAMPLE123');
@@ -180,7 +180,7 @@ test('the first-visit guide can be dismissed for the current page without browse
   });
   await page.goto('/');
   const guide = page.getByRole('region', { name: 'Get started' });
-  await guide.getByRole('button', { name: 'Dismiss', exact: true }).click();
+  await guide.getByRole('button', { name: 'Start searching', exact: true }).click();
   await expect(guide).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeFocused();
 });
@@ -384,6 +384,9 @@ for (const colorScheme of ['dark', 'light'] as const) {
     const activity = page.getByRole('region', { name: 'Search engine activity' });
     const found = activity.getByRole('button', { name: /NZBIndex.*found/i });
     await expect(found).toBeVisible();
+    const name = await found.locator('.lane-name').boundingBox();
+    const track = await found.locator('.lane-track').boundingBox();
+    expect(track!.y).toBeGreaterThanOrEqual(name!.y + name!.height);
     await expect(found.locator('.lane-fill')).toHaveCSS('background-color', await themeColor(page, '--verdigris'));
     await expect(activity.locator('img')).toHaveCount(2);
     await expect.poll(() => activity.locator('img').evaluateAll((images) => images.every((node) =>
@@ -458,6 +461,33 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await checkAccessibility(page);
   });
 }
+
+test('History refreshes running searches in place after a status error', async ({ page }) => {
+  await mockAPI(page);
+  await page.clock.install();
+  const running: Job = { ...job, status: 'running', engines: {}, results: [], hit: undefined, finishedAt: undefined };
+  let historyReads = 0;
+  let statusReads = 0;
+  await page.route(/\/api\/v1\/history(?:\?|$)/, (route) => {
+    historyReads++;
+    return route.fulfill({ json: { items: [{ job: running, sends: [send] }] } });
+  });
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
+    statusReads++;
+    if (statusReads === 1) return route.fulfill({ status: 503, json: { error: { message: 'Temporary failure' } } });
+    return route.fulfill({ json: job });
+  });
+  await page.goto('/history');
+  const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: job.query.title, exact: true }) });
+  await expect(row.getByText('Searching', { exact: true })).toBeVisible();
+  await expect.poll(() => statusReads).toBe(1);
+  await page.clock.runFor(3000);
+  await expect(row.getByRole('list', { name: 'Engines that found results' })).toContainText('NZBIndex');
+  await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  await page.clock.runFor(3000);
+  expect(statusReads).toBe(2);
+  expect(historyReads).toBe(1);
+});
 
 test('clear history confirms permanent deletion across filters and can retry while work is active', async ({ page }) => {
   await mockAPI(page);
@@ -768,8 +798,81 @@ test('Downloads settings save only selected live SABnzbd categories', async ({ p
   await save.click();
   expect(changes).toEqual([{ sabnzbd: { visible_categories: ['test'], abook_category_mappings: ['kids-children-12=test'] } }]);
   await page.getByRole('button', { name: 'Edit connection in Connections' }).click();
+  await expect(page).toHaveURL(/section=connections#sabnzbd-setup$/);
   await expect(page.getByRole('region', { name: 'Connection setup', exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Connections', exact: true })).toBeFocused();
+  await expect(page.getByText('Configure a setup key', { exact: true })).toBeFocused();
+});
+
+test('Settings retries an unavailable SABnzbd category lookup in Downloads', async ({ page }) => {
+  await mockAPI(page);
+  let attempts = 0;
+  await page.route('**/api/v1/sab/categories', (route) => {
+    attempts++;
+    if (attempts > 1) return route.fallback();
+    return route.fulfill({ status: 503, json: { error: { message: 'SABnzbd is temporarily unavailable.' } } });
+  });
+  await page.goto('/settings?section=downloads');
+  await expect(page.getByText('SABnzbd is temporarily unavailable.')).toBeVisible();
+  await page.getByRole('button', { name: 'Retry SABnzbd connection' }).click();
+  await expect(page.getByText('API key verified')).toBeVisible();
+  await expect(page.getByRole('group', { name: 'Visible categories' }).getByRole('checkbox')).toHaveCount(2);
+  expect(attempts).toBe(2);
+});
+
+test('Settings keeps direct URLs and preserves drafts through browser section history', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/settings?section=search');
+  const firstHit = page.getByLabel('Stop at first hit', { exact: true });
+  await firstHit.uncheck();
+  await page.getByRole('button', { name: 'Direct search', exact: true }).click();
+  await expect(page).toHaveURL(/section=directsearch$/);
+  await page.goBack();
+  await expect(firstHit).not.toBeChecked();
+  const navigating = page.waitForEvent('dialog').then(async (dialog) => {
+    expect(dialog.type()).toBe('beforeunload');
+    await dialog.dismiss();
+  });
+  await page.getByRole('link', { name: 'History', exact: true }).click({ noWaitAfter: true });
+  await navigating;
+  await expect(page).toHaveURL(/section=search$/);
+  await page.getByRole('button', { name: 'Discard edits' }).click();
+  await expect(firstHit).toBeChecked();
+  await page.goto('/settings#sabnzbd-setup');
+  await expect(page.getByText('Configure a setup key', { exact: true })).toBeFocused();
+  await page.goto('/settings#abook-link');
+  await expect(page.getByRole('heading', { name: 'abook.link', exact: true })).toBeVisible();
+});
+
+test('Settings finder includes Shortcuts and the archive schedule context', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/settings');
+  const finder = page.getByRole('searchbox', { name: 'Find a setting' });
+  await finder.fill('bookmarklet');
+  await expect(page.getByRole('link', { name: 'nzb-scout bookmarklet' })).toBeVisible();
+  await expect(page.getByText('No settings match your search.')).toHaveCount(0);
+  await finder.fill('run time');
+  const schedule = page.getByLabel('Header archive schedule', { exact: true });
+  const time = page.getByLabel('Run time', { exact: true });
+  await expect(schedule).toHaveValue('off');
+  await expect(time).toBeHidden();
+  await schedule.selectOption('nightly');
+  await expect(time).toBeVisible();
+  await page.getByRole('button', { name: 'Discard edits' }).click();
+});
+
+test('Settings diagnostics open the matching engine configuration', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
+    { name: 'binsearch', enabled: true, order: 1 },
+  ] }));
+  await page.goto('/settings?section=search');
+  await page.getByRole('link', { name: 'Configure BinSearch' }).click();
+  await expect(page).toHaveURL(/section=search#setting-engines\.binsearch\.enabled$/);
+  const enabled = page.getByLabel('BinSearch enabled', { exact: true });
+  await expect(enabled).toBeVisible();
+  await expect(page.locator('[id="setting-engines.binsearch.enabled"]')).toBeFocused();
+  await page.reload();
+  await expect(enabled).toBeVisible();
 });
 
 test('reduced motion keeps the sweep and send drawer static', async ({ page }) => {
@@ -935,7 +1038,7 @@ test('settings lock environment fields and save file edits for restart', async (
   await expect(server.getByText('https://nzb.example.net', { exact: true })).toBeVisible();
   await expect(server.getByRole('textbox')).toHaveCount(0);
   await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
-  await page.getByRole('checkbox', { name: 'First hit' }).uncheck();
+  await page.getByRole('checkbox', { name: 'Stop at first hit' }).uncheck();
   await page.getByRole('button', { name: 'Save changes' }).press('Enter');
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{ search: { first_hit: false } }]);
@@ -1171,6 +1274,38 @@ test('Settings probes read-only groups with the pending provider', async ({ page
   await expect(page.getByText('12', { exact: true })).toBeVisible();
 });
 
+test('Headers counts skipped and newly failed positions as processed and qualifies completion', async ({ page }) => {
+  await mockAPI(page);
+  await page.clock.install();
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: {
+    state: 'ready', availableBytes: 1000000, datasets: [],
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => route.fulfill({ json: {
+    estimatedArticles: 15000, firstArticle: '1', lastArticle: '15000',
+  } }));
+  let complete = false;
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => route.fulfill({ json: {
+    state: complete ? 'complete' : 'running',
+    targetPositions: 15000, scannedPositions: complete ? 6000 : 1000, reusedPositions: 5000,
+    skippedFailedPositions: 3500, failedPositions: 500, fetchedHeaders: complete ? 6000 : 1000,
+    storedBytes: 1000, elapsedMs: 10000, fetchElapsedMs: 10000,
+  } }));
+  await page.goto('/headers');
+  const progress = page.getByRole('progressbar', { name: 'Archive progress for alt.binaries.mp3.abooks' });
+  await expect(progress).toHaveAttribute('value', '10000');
+  await expect(page.locator('dl > div').filter({ hasText: 'Estimated time left' })).toHaveText('Estimated time left<1 min');
+  complete = true;
+  await page.clock.runFor(2500);
+  await expect(page.getByText('Archive run finished with failed ranges.')).toBeVisible();
+  await expect(progress).toHaveAttribute('value', '15000');
+  await expect(page.getByText('15,000 of 15,000 positions processed (100%)')).toBeVisible();
+  await expect(page.locator('dl > div').filter({ hasText: 'Previously failed positions skipped' })).toContainText('3,500');
+  await expect(page.locator('dl > div').filter({ hasText: 'Positions failed this run' })).toContainText('500');
+});
+
 test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
   // The dense coverage grid renders ~10k cells; give the flow room.
   test.setTimeout(90000);
@@ -1387,6 +1522,7 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await failedCell.hover();
   await expect(coverageGrid.locator('.grid-detail')).toContainText('Failed');
   await expect(coverageGrid.locator('.grid-detail')).toContainText('last error:');
+  await page.mouse.move(0, 0);
   await grid.focus();
   const firstCell = Number(await grid.locator('.cell-active').getAttribute('data-cell'));
   const columns = await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length);
@@ -1659,6 +1795,44 @@ test('Headers navigation shows accessible progress for an active archive', async
   await page.clock.runFor(5000);
   await expect(tab.getByText('46%', { exact: true })).toHaveCount(0);
   await expect(tab).not.toHaveAttribute('aria-describedby');
+});
+
+test('Headers links to the settings section needed for setup', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: { 'engines.directsearch.groups': { value: [] } },
+  } }));
+  let providers = [{ name: 'primary', host: 'news.example.net', connections: 2 }];
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: providers }));
+  await page.goto('/headers');
+  await expect(page.getByText('Add a newsgroup', { exact: false })).toBeVisible();
+  const settings = page.getByRole('link', { name: 'Open Settings', exact: true });
+  await expect(settings).toHaveAttribute('href', '/settings?section=directsearch');
+  providers = [];
+  await page.reload();
+  await expect(settings).toHaveAttribute('href', '/settings?section=connections');
+});
+
+test('Navigation stays clear of the wordmark and theme button on tablets', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({ json: {
+    enabled: true, running: true, progress: { processedPositions: 23, targetPositions: 50 },
+  } }));
+  await page.goto('/search');
+  await expect(page.getByText('46%', { exact: true })).toBeVisible();
+  for (const width of [640, 799, 800, 959, 960]) {
+    await page.setViewportSize({ width, height: 900 });
+    const overlaps = await page.locator('.app-bar').evaluate((bar) => {
+      const nav = bar.querySelector('nav')!.getBoundingClientRect();
+      const labels = bar.querySelectorAll('.brand-copy, .theme-toggle');
+      return [...labels].some((label) => {
+        const rect = label.getBoundingClientRect();
+        return rect.left < nav.right && rect.right > nav.left && rect.top < nav.bottom && rect.bottom > nav.top;
+      });
+    });
+    expect(overlaps, `navigation at ${width}px`).toBe(false);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
 });
 
 test('Search uses a single configured Direct search group without exposing an editor', async ({ page }, testInfo) => {
@@ -2112,6 +2286,66 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
   await expect(sab).toHaveCount(0);
 });
 
+test('connection setup retains independent NNTP drafts and warns before leaving', async ({ page }) => {
+  await mockAPI(page);
+  const fields = {
+    'providers.primary.name': { value: 'primary', source: 'file', editable: false },
+    'providers.primary.host': { value: 'primary.example.net', source: 'file', editable: true },
+    'providers.primary.password': { set: true, source: 'file', editable: true },
+    'providers.secondary.name': { value: 'secondary', source: 'file', editable: false },
+    'providers.secondary.host': { value: 'secondary.example.net', source: 'file', editable: true },
+    'providers.secondary.password': { set: true, source: 'file', editable: true },
+  };
+  const changes: unknown[] = [];
+  const config = { fields, setupEnabled: true, restartRequired: false };
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: config }));
+  await page.route('**/api/v1/setup', (route) => {
+    if (route.request().method() === 'PATCH') {
+      changes.push(route.request().postDataJSON());
+      return route.fulfill({ json: {
+        ...config,
+        fields: { ...fields, 'providers.secondary.host': { ...fields['providers.secondary.host'], pending: 'new-secondary.example.net' } },
+        restartRequired: true,
+      } });
+    }
+    return route.fulfill({ json: config });
+  });
+
+  await page.goto('/settings');
+  const setup = page.getByRole('region', { name: 'Connection setup' });
+  await setup.getByLabel('Setup key', { exact: true }).fill('fixture-setup-key');
+  await setup.getByRole('button', { name: 'Unlock setup' }).click();
+  await setup.getByText('NNTP providers', { exact: true }).click();
+  const form = setup.getByRole('form', { name: 'NNTP provider' });
+  const provider = form.getByLabel('Provider', { exact: true });
+  const host = form.getByLabel('NNTP host');
+  const password = form.getByLabel('NNTP password');
+  const save = form.getByRole('button', { name: 'Save NNTP provider' });
+
+  await host.fill('new-primary.example.net');
+  await password.fill('fixture-primary-password');
+  await provider.selectOption('secondary');
+  await expect(host).toHaveValue('secondary.example.net');
+  await expect(password).toHaveValue('');
+  await host.fill('new-secondary.example.net');
+  await save.click();
+  await expect(save).toBeDisabled();
+  expect(changes).toEqual([{ providers: [{ name: 'secondary', host: 'new-secondary.example.net' }] }]);
+
+  const warning = page.waitForEvent('dialog');
+  const navigate = page.getByRole('link', { name: 'History', exact: true }).click();
+  const dialog = await warning;
+  expect(dialog.type()).toBe('beforeunload');
+  await dialog.dismiss();
+  await navigate;
+  await expect(page).toHaveURL(/\/settings/);
+
+  await provider.selectOption('primary');
+  await expect(host).toHaveValue('new-primary.example.net');
+  await expect(password).toHaveValue('fixture-primary-password');
+  await expect(save).toBeEnabled();
+});
+
 test('connection setup checks a selected address before testing draft credentials', async ({ page }) => {
   await mockAPI(page, { sabConfigured: false, checksAvailable: false });
   const fields = {
@@ -2243,6 +2477,13 @@ test('Settings restarts the server and confirms an active archive run', async ({
   await expect(server.getByText('Saved changes will take effect after a restart.')).toHaveCount(0);
   await expect(server.getByText(/restart policy/)).toBeVisible();
   await server.getByRole('button', { name: 'Restart server' }).click();
+  expect(restartBodies).toEqual([]);
+  const confirm = server.getByRole('button', { name: 'Confirm restart' });
+  await expect(confirm).toBeFocused();
+  await server.getByRole('button', { name: 'Keep running' }).click();
+  expect(restartBodies).toEqual([]);
+  await server.getByRole('button', { name: 'Restart server' }).click();
+  await confirm.click();
   await expect(server.getByText(/header archive run on example for alt\.binaries\.fixture is active/)).toBeVisible();
   await server.getByRole('button', { name: 'Cancel run and restart' }).click();
   await expect(server.getByText(/Restarting nzb-scout/)).toBeVisible();

@@ -805,13 +805,20 @@
                 {#if archive && archive.state !== 'idle'}
                   {@const fetchElapsed = archive.fetchElapsedMs ?? 0}
                   {@const hasRate = fetchElapsed >= 1_000 && archive.scannedPositions > 0}
-                  {@const remaining = archive.targetPositions - archive.scannedPositions - archive.reusedPositions}
+                  {@const skippedFailed = archive.skippedFailedPositions ?? 0}
+                  {@const failed = archive.failedPositions ?? 0}
+                  {@const processed = archive.scannedPositions + archive.reusedPositions + skippedFailed + failed}
+                  {@const remaining = archive.targetPositions - processed}
                   {#if archive.state === 'running'}
                     <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
                     {#if archivePhaseLabel(archive.phase)}<p class="muted archive-phase">{archivePhaseLabel(archive.phase)}</p>{/if}
                   {:else if archive.state === 'complete'}
                     {#if archive.targetPositions > 0}
-                      <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                      {#if skippedFailed || failed}
+                        <p>{archive.scheduled ? 'Scheduled catch-up finished with failed ranges.' : 'Archive run finished with failed ranges.'}</p>
+                      {:else}
+                        <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                      {/if}
                     {:else if !archive.note}
                       <p>{archive.scheduled ? 'No new positions to archive.' : 'No article positions to archive.'}</p>
                     {/if}
@@ -822,7 +829,6 @@
                   {/if}
                   {#if archive.note}<p>{archive.note}</p>{/if}
                   {#if archive.targetPositions > 0}
-                    {@const processed = archive.scannedPositions + archive.reusedPositions}
                     <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>
                     {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
                     <p>{articleCount.format(processed)} of {articleCount.format(archive.targetPositions)} positions processed ({processed > 0 && !share ? '<0.01%' : runPercentage.format(share)})</p>
@@ -855,7 +861,8 @@
                   <dl class="archive-totals">
                     <div><dt>Headers saved</dt><dd>{articleCount.format(archive.fetchedHeaders)}</dd></div>
                     <div><dt>Positions reused</dt><dd>{articleCount.format(archive.reusedPositions)}</dd></div>
-                    {#if archive.skippedFailedPositions}<div><dt>Positions skipped (failed)</dt><dd>{articleCount.format(archive.skippedFailedPositions)}</dd></div>{/if}
+                    {#if skippedFailed}<div><dt>Previously failed positions skipped</dt><dd>{articleCount.format(skippedFailed)}</dd></div>{/if}
+                    {#if failed}<div><dt>Positions failed this run</dt><dd>{articleCount.format(failed)}</dd></div>{/if}
                     {#if archive.workers}<div><dt>Fetch workers</dt><dd>{articleCount.format(archive.workers)}</dd></div>{/if}
                     {#if archive.deferredCount}<div><dt>Batches deferred</dt><dd>{articleCount.format(archive.deferredCount)}</dd></div>{/if}
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
