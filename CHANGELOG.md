@@ -2,6 +2,10 @@
 
 ## 0.23.1
 
+- The User Script page now shows a prominent warning when the abook.link userscript isn't installed — plain-language setup steps including a note that Safari can't run userscripts — which collapses to a compact installed-version line once the script (v1.0.10) reports in.
+
+## 0.23.1
+
 - Retry failed ranges now starts an archive run for those ranges and keeps unresolved failures visible.
 - Find Restart server in Settings search or open it from the pending-restart notice.
 - Open the detailed Headers coverage grid on demand. Arrow keys follow the rendered layout.
