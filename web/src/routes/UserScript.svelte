@@ -7,6 +7,17 @@
   const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
     || window.location.origin;
 
+  function browserName(agent: string) {
+    if (/Edg(?:e|A|iOS)?\//.test(agent)) return 'Edge';
+    if (/Firefox\/|FxiOS\//.test(agent)) return 'Firefox';
+    if (/OPR\/|OPiOS\//.test(agent)) return 'Opera';
+    if (/Chrome\/|CriOS\//.test(agent)) return 'Chrome';
+    if (/Version\/[\d.]+.*Safari\//.test(agent)) return 'Safari';
+    return undefined;
+  }
+
+  const browser = browserName(navigator.userAgent);
+
   type Preview = { trigger: HTMLAnchorElement; positionedAbove: boolean; style: string };
   let preview = $state<Preview>();
 
@@ -54,26 +65,25 @@
 <div class="script-layout">
   <section class="install-panel" aria-labelledby="abook-heading">
     <h2 id="abook-heading">abook.link</h2>
-    <p>Install a userscript manager in the browser you use for abook.link. Then install the script for this server.</p>
-    <p>Get <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
-      or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.</p>
+    <div class="install-status" data-userscript-status data-userscript-state="missing" role="status">
+      <h3 class="warning-title"><span aria-hidden="true">!</span> Warning</h3>
+      {#if browser === 'Safari'}
+        <p><strong>You’re using Safari.</strong> We haven’t verified this userscript setup in Safari.</p>
+        <p>Use a browser with a userscript manager, or try
+          <a href="https://www.tampermonkey.net/index.php?browser=safari&amp;locale=en" target="_blank" rel="noopener noreferrer">Tampermonkey for Safari</a>.</p>
+      {:else}
+        <p><strong>Userscript not detected in {browser ?? 'this browser'}.</strong></p>
+        <p>Install <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
+          or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>,
+          then select <strong>Install abook.link script</strong>.</p>
+      {/if}
+    </div>
     <div class="install-target">
       <dl>
         <dt>Search destination</dt>
         <dd><code>{destination}</code></dd>
       </dl>
       <a class="button-primary" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
-    </div>
-    <div class="install-status" data-userscript-status data-userscript-state="missing" role="status">
-      <strong>You don't have the nzb-scout userscript installed.</strong>
-      <span>It adds a <strong>Search in nzb-scout</strong> button to abook.link releases. To set it up:</span>
-      <ol>
-        <li>Install <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
-          or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.
-          Safari doesn't run userscripts — use Chrome, Firefox, or Edge instead.</li>
-        <li>Come back here and click <strong>Install abook.link script</strong> above.</li>
-        <li>On abook.link, say thanks on a release — the search button appears.</li>
-      </ol>
     </div>
     <details>
       <summary>How updates work</summary>
@@ -176,26 +186,38 @@
   .install-target a { flex: none; max-inline-size: 100%; }
 
   .install-status {
-    margin-block: 0 .75rem;
+    margin-block-start: 1rem;
     padding: .875rem 1rem;
-    border: 1px solid color-mix(in oklch, var(--sodium) 55%, var(--line));
+    border: 1px solid var(--sodium);
+    border-inline-start-width: .25rem;
     border-radius: 10px;
     background: var(--sodium-wash);
   }
-  .install-status strong { color: var(--bone); }
-  .install-status span { color: var(--lichen); }
-  .install-status ol { margin: .5rem 0 0; padding-inline-start: 1.25rem; color: var(--lichen); }
-  .install-status li { margin-block: .25rem; }
-  .install-status li::marker { color: var(--sodium-text); font-weight: 700; }
+  .warning-title {
+    display: flex;
+    align-items: center;
+    gap: .5rem;
+    margin: 0 0 .5rem;
+    color: var(--sodium-text);
+    font-size: 1rem;
+  }
+  .warning-title span {
+    display: inline-grid;
+    place-items: center;
+    inline-size: 1.25rem;
+    block-size: 1.25rem;
+    border: 1px solid currentColor;
+    border-radius: 50%;
+  }
+  .install-status p { margin: 0; }
+  .install-status p + p { margin-block-start: .375rem; }
   .install-status a { color: var(--action); font-weight: 650; }
   .install-status:global([data-userscript-state='installed']) {
-    padding: .625rem .875rem;
-    border-color: var(--line);
-    border-radius: 8px;
-    background: transparent;
-    font-size: var(--t-small);
+    border-color: var(--verdigris);
+    background: color-mix(in oklch, var(--verdigris) 10%, var(--petrol-raised));
+    color: var(--verdigris);
+    font-weight: 700;
   }
-  .install-status:global([data-userscript-state='installed']) strong { color: var(--lichen); }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }
@@ -205,7 +227,7 @@
   li { padding-inline-start: .25rem; }
   li + li { margin-block-start: .75rem; }
   li::marker { color: var(--sodium-text); font-weight: 750; }
-  .steps-panel a, .install-panel p a { color: var(--action); font-weight: 650; }
+  .steps-panel a { color: var(--action); font-weight: 650; }
   .step-screenshot { display: block; width: fit-content; font-size: var(--t-small); }
   .step-screenshot img {
     position: fixed;
