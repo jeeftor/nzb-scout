@@ -19,15 +19,15 @@ type Status struct {
 	Scheduled bool      `json:"scheduled,omitempty"`
 	Note      string    `json:"note,omitempty"`
 	Progress
-	FailedRanges []FailedRange `json:"failedRanges,omitempty"`
-	Error        string        `json:"error,omitempty"`
+	FailedRanges      []FailedRange `json:"failedRanges,omitempty"`
+	FailedRangesError string        `json:"failedRangesError,omitempty"`
+	Error             string        `json:"error,omitempty"`
 }
 
 // Pilot manages one archive run at a time.
 type Pilot struct {
 	ctx          context.Context
 	root         string
-	dataDir      string
 	logger       *slog.Logger
 	onChunkSaved func(indexDataset, bounds)
 
@@ -39,27 +39,31 @@ type Pilot struct {
 	speed           *FetchSpeed
 	timeline        timelineCache
 
-	indexOnce sync.Once
-	index     *RangeIndex
-	indexErr  error
+	index *RangeIndex
 }
 
 // NewPilot creates an idle pilot using the server lifetime for cancellation.
 // dataDir holds the local SQLite range index; pass "" to plan coverage from
 // chunk filenames only.
 func NewPilot(ctx context.Context, root, dataDir string, logger *slog.Logger) *Pilot {
-	return &Pilot{ctx: ctx, root: root, dataDir: dataDir, logger: logger}
+	pilot := &Pilot{ctx: ctx, root: root, logger: logger}
+	if dataDir != "" {
+		pilot.index = &RangeIndex{dataDir: dataDir}
+	}
+	return pilot
 }
 
-// rangeIndex opens the local range index once. A missing dataDir disables it.
-func (p *Pilot) rangeIndex() (*RangeIndex, error) {
-	p.indexOnce.Do(func() {
-		if p.dataDir == "" {
-			return
-		}
-		p.index, p.indexErr = OpenRangeIndex(p.ctx, p.dataDir)
-	})
-	return p.index, p.indexErr
+// rangeIndex checks the local range ledger before an archive run starts.
+func (p *Pilot) rangeIndex(ctx context.Context) (*RangeIndex, error) {
+	if p.index == nil {
+		return nil, nil
+	}
+	_, release, err := p.index.acquireDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	release()
+	return p.index, nil
 }
 
 // Status returns the latest status for the selected dataset, including any
@@ -75,25 +79,25 @@ func (p *Pilot) Status(provider, group string) Status {
 }
 
 func (p *Pilot) withFailedRanges(provider, group string, status Status) Status {
-	if index, err := p.rangeIndex(); err == nil && index != nil {
-		if failed, err := index.ListFailed(p.ctx, provider, group); err == nil {
-			status.FailedRanges = failed
-		}
+	if p.index == nil {
+		return status
 	}
+	failed, err := p.index.ListFailed(p.ctx, provider, group)
+	if err != nil {
+		status.FailedRangesError = "Could not read failed archive ranges. Check the local data directory and retry."
+		return status
+	}
+	status.FailedRanges = failed
 	return status
 }
 
 // ClearFailed removes failed range marks for the dataset so later runs retry
 // them, and returns how many marks were cleared.
 func (p *Pilot) ClearFailed(provider, group string) (int64, error) {
-	index, err := p.rangeIndex()
-	if err != nil {
-		return 0, err
-	}
-	if index == nil {
+	if p.index == nil {
 		return 0, errors.New("the header archive index is unavailable")
 	}
-	return index.ClearFailed(p.ctx, provider, group)
+	return p.index.ClearFailed(p.ctx, provider, group)
 }
 
 // Start begins an archive run unless another is active.
@@ -132,7 +136,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 	if p.onChunkSaved != nil {
 		options.onChunkSaved = func(batch bounds) { p.onChunkSaved(indexDataset{name, group}, batch) }
 	}
-	index, indexErr := p.rangeIndex()
+	index, indexErr := p.rangeIndex(ctx)
 	var err error
 	if indexErr != nil {
 		err = fmt.Errorf("open archive range index: %w", indexErr)

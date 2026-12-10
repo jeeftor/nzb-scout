@@ -166,7 +166,12 @@ func (s *Service) start(ctx context.Context, query domain.Query, send *SendOptio
 	snapshot := job
 	snapshot.Engines = maps.Clone(job.Engines)
 	go func() {
-		defer s.remove(snapshot.ID, current)
+		defer func() {
+			s.remove(snapshot.ID, current)
+			if snapshot.Error != nil && snapshot.Error.Code == "state_unavailable" {
+				s.events.disconnect(snapshot.ID)
+			}
+		}()
 		s.execute(current, &snapshot, plan, send)
 		if check && snapshot.Status == "done" && snapshot.Hit != nil && current.ctx.Err() == nil {
 			checkCtx, cancel := context.WithTimeout(current.ctx, 5*time.Second)
@@ -348,13 +353,16 @@ func (s *Service) finish(job *domain.Job, events ...Event) {
 func (s *Service) save(job *domain.Job, events ...Event) error {
 	s.changes.Lock()
 	defer s.changes.Unlock()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	err := s.database.SaveJob(ctx, job)
+	err := retryStateWrite(func(writeCtx context.Context) error {
+		return s.database.SaveJob(writeCtx, job)
+	})
 	if err != nil {
 		s.options.Logger.Error("Could not save search job", "jobId", job.ID, "error", err)
+		s.recoverJob(job)
 		return err
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
 	for i, event := range events {
 		if event.Name == "results" && event.Data == nil {
 			results, ok := s.readResultListEvent(ctx, job.ID)

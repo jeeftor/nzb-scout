@@ -151,13 +151,43 @@ func (s *Store) deleteHistory(ctx context.Context, jobs string, args ...any) ([]
 	return hashes, nil
 }
 
+// cacheReferences includes the hash in a Direct result's fetch reference even
+// when saving its normalized cache metadata did not finish.
+const cacheReferences = `
+	SELECT job_id, nzb_sha256 AS sha FROM results WHERE nzb_sha256 <> ''
+	UNION
+	SELECT job_id, json_extract(ref_json, '$') AS sha FROM results
+	WHERE json_extract(engines_json, '$[0]') = 'directsearch'
+	  AND length(json_extract(ref_json, '$')) = 64
+	  AND json_extract(ref_json, '$') NOT GLOB '*[^0-9a-f]*'`
+
+// NZBCacheReferences lists hashes still needed by saved results.
+func (s *Store) NZBCacheReferences(ctx context.Context) (map[string]struct{}, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT sha FROM (`+cacheReferences+`)`)
+	if err != nil {
+		return nil, fmt.Errorf("list NZB cache references: %w", err)
+	}
+	defer rows.Close()
+	hashes := make(map[string]struct{})
+	for rows.Next() {
+		var sha string
+		if err := rows.Scan(&sha); err != nil {
+			return nil, fmt.Errorf("read NZB cache reference: %w", err)
+		}
+		hashes[sha] = struct{}{}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate NZB cache references: %w", err)
+	}
+	return hashes, nil
+}
+
 func unreferencedCacheHashes(ctx context.Context, tx *sql.Tx, jobs string, args ...any) ([]string, error) {
-	rows, err := tx.QueryContext(ctx, `WITH deleted_jobs AS (`+jobs+`)
-		SELECT DISTINCT removed.nzb_sha256 FROM results AS removed
+	rows, err := tx.QueryContext(ctx, `WITH deleted_jobs AS (`+jobs+`), refs AS (`+cacheReferences+`)
+		SELECT DISTINCT removed.sha FROM refs AS removed
 		WHERE removed.job_id IN (SELECT id FROM deleted_jobs)
-		  AND removed.nzb_sha256 <> ''
 		  AND NOT EXISTS (
-		    SELECT 1 FROM results AS retained WHERE retained.nzb_sha256 = removed.nzb_sha256
+		    SELECT 1 FROM refs AS retained WHERE retained.sha = removed.sha
 		      AND retained.job_id NOT IN (SELECT id FROM deleted_jobs)
 		  )`, args...)
 	if err != nil {

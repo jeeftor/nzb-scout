@@ -122,7 +122,12 @@ func (s *Service) startCheck(ctx context.Context, id string, full bool, provider
 	s.checks[id] = current
 	s.background.Add(1)
 	go func() {
-		defer s.removeCheck(id, current)
+		defer func() {
+			s.removeCheck(id, current)
+			if report.Status == "storage_failed" {
+				s.events.disconnect(result.JobID)
+			}
+		}()
 		s.executeCheck(work, result, query, &report, targets)
 	}()
 	return current.id, current.done, nil
@@ -142,7 +147,31 @@ func sameProviders(a, b []checkTarget) bool {
 
 // LatestCheck returns the current or last completed check for a result.
 func (s *Service) LatestCheck(ctx context.Context, id string) (*domain.CheckReport, error) {
-	return s.database.LatestCheck(ctx, id)
+	report, err := s.database.LatestCheck(ctx, id)
+	if err != nil || report.Status != "running" {
+		return report, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if current := s.checks[id]; current != nil && current.id == report.ID {
+		return report, nil
+	}
+	report, err = s.database.LatestCheck(ctx, id)
+	active := s.checks[id]
+	if err == nil && report.Status == "running" && (active == nil || active.id != report.ID) {
+		failSavedCheck(report)
+	}
+	return report, err
+}
+
+func failSavedCheck(report *domain.CheckReport) {
+	report.Status = "failed"
+	for i := range report.Providers {
+		if !report.Providers[i].Done {
+			report.Providers[i].Done = true
+			report.Providers[i].Error = stateFailureMessage
+		}
+	}
 }
 
 func (s *Service) removeCheck(id string, current *checkRun) {
@@ -206,10 +235,24 @@ func (s *Service) failCheck(jobID string, report *domain.CheckReport, message st
 }
 
 func (s *Service) saveCheck(jobID string, report *domain.CheckReport, updates ...domain.ProviderCheck) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	if err := s.database.SaveCheck(ctx, report); err != nil {
+	if err := retryStateWrite(func(ctx context.Context) error { return s.database.SaveCheck(ctx, report) }); err != nil {
 		s.options.Logger.Error("Could not save completeness check", "checkId", report.ID, "error", err)
+		if report.Status == "running" {
+			return
+		}
+		err := retryStateWrite(func(ctx context.Context) error {
+			saved, err := s.database.LatestCheck(ctx, report.ResultID)
+			if err != nil || saved.ID != report.ID || saved.Status != "running" {
+				return err
+			}
+			failSavedCheck(saved)
+			return s.database.SaveCheck(ctx, saved)
+		})
+		if err != nil {
+			s.options.Logger.Error("Could not close completeness check after a storage failure", "checkId", report.ID, "error", err)
+		}
+		// Reconnect after removing the active marker in removeCheck.
+		report.Status = "storage_failed"
 		return
 	}
 	for _, row := range updates {

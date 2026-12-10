@@ -11,6 +11,7 @@ from zipfile import BadZipFile, ZipFile
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9-]+/[A-Za-z0-9_.-]+")
 MAX_ARCHIVE_BYTES = 4096
+WORKFLOWS = {"ci", "integration"}
 
 
 def api(endpoint: str, limit: int = 1_000_000) -> bytes:
@@ -55,7 +56,7 @@ def artifact_matches(archive: bytes, tree: str) -> bool:
         return proof.read(files[0]) in (tree.encode(), (tree + "\n").encode())
 
 
-def checked_tree(repo: str, release_commit: str, tree: str) -> tuple[int, int] | None:
+def checked_tree(repo: str, release_commit: str, tree: str, workflow: str) -> tuple[int, int] | None:
     """Match a successful CI attempt and its exact checkout tree to the release."""
     prefix = f"repos/{repo}"
     prs = records(json.loads(api(f"{prefix}/commits/{release_commit}/pulls?per_page=10")))
@@ -77,7 +78,7 @@ def checked_tree(repo: str, release_commit: str, tree: str) -> tuple[int, int] |
 
         # The API success filter can omit completed runs that report success.
         workflow_url = (
-            f"{prefix}/actions/workflows/ci.yml/runs"
+            f"{prefix}/actions/workflows/{workflow}.yml/runs"
             f"?event=pull_request&head_sha={head_sha}&per_page=10"
         )
         runs = record(json.loads(api(workflow_url))).get("workflow_runs")
@@ -86,7 +87,7 @@ def checked_tree(repo: str, release_commit: str, tree: str) -> tuple[int, int] |
             if (
                 type(run_id) is not int
                 or type(attempt) is not int
-                or run.get("path") != ".github/workflows/ci.yml"
+                or run.get("path") != f".github/workflows/{workflow}.yml"
                 or run.get("event") != "pull_request"
                 or run.get("status") != "completed"
                 or run.get("conclusion") != "success"
@@ -121,24 +122,25 @@ def checked_tree(repo: str, release_commit: str, tree: str) -> tuple[int, int] |
 
 def main(arguments: list[str]) -> int:
     """Exit successfully only when matching release evidence exists."""
-    if len(arguments) != 3:
+    if len(arguments) != 4:
         return 1
-    repo, release_commit, tree = arguments
+    repo, release_commit, tree, workflow = arguments
     if not (
         REPOSITORY.fullmatch(repo)
         and repo.split("/")[1] not in (".", "..")
         and SHA.fullmatch(release_commit)
         and SHA.fullmatch(tree)
+        and workflow in WORKFLOWS
     ):
         return 1
     try:
-        match = checked_tree(repo, release_commit, tree)
+        match = checked_tree(repo, release_commit, tree, workflow)
     except (BadZipFile, OSError, RuntimeError, ValueError, subprocess.SubprocessError):
         return 1
     if match is None:
         return 1
     pr_number, run_id = match
-    print(f"Release tree passed CI in PR #{pr_number}, run {run_id}.")
+    print(f"Release tree passed {workflow} in PR #{pr_number}, run {run_id}.")
     return 0
 
 

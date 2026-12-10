@@ -58,6 +58,8 @@ An explicit header size sample reads a recent range of up to 10,000 article posi
 
 For a one-shot send, a usable hit must fetch and normalize into a valid NZB. In first-hit mode try engines in completion order within the current stage, and try their candidates in the order returned. If all candidates fail, continue to the next eligible search stage. After an upload to SABnzbd is attempted, keep that result and report its outcome without trying additional uploads.
 
+Job and availability-check state writes retry within a bounded budget. If a write still fails and the operation stops, report a terminal storage failure and preserve previously saved results. Saved availability reports keep provider rows that were already complete.
+
 ## NZB handling
 - NZBs are fetched lazily, on the first check, download or send of a result.
 - Normalization:

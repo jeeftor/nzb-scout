@@ -36,6 +36,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	})
 	routes.HandleFunc("POST /api/v1/jobs", handlers.mutation(handlers.createJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}", handlers.getJob)
+	routes.HandleFunc("GET /api/v1/jobs/{id}/sends", handlers.listJobSends)
 	routes.HandleFunc("POST /api/v1/jobs/{id}/repeat", handlers.mutation(handlers.repeatJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}/events", handlers.events)
 	routes.HandleFunc("DELETE /api/v1/jobs/{id}", handlers.mutation(handlers.cancelJob))
@@ -109,7 +110,7 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 	case <-r.Context().Done():
 		return
 	}
-	job, err = h.database.GetJob(r.Context(), job.ID)
+	job, err = h.service.Job(r.Context(), job.ID)
 	if err != nil {
 		h.failure(w, err)
 		return
@@ -117,13 +118,9 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 	if job.Status == "running" {
 		select {
 		case <-done:
-			job, err = h.database.GetJob(r.Context(), job.ID)
+			job, err = h.service.Job(r.Context(), job.ID)
 			if err != nil {
 				h.failure(w, err)
-				return
-			}
-			if job.Status == "running" {
-				writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "state_unavailable", Message: "The job outcome could not be saved. Check SABnzbd before submitting again."})
 				return
 			}
 		default:
@@ -149,6 +146,9 @@ func (h searchHandlers) oneShot(w http.ResponseWriter, r *http.Request) {
 	case job.Status == "cancelled":
 		status = http.StatusConflict
 		response.Error = &domain.Problem{Code: "cancelled", Message: "The search was cancelled."}
+	case job.Error != nil && job.Error.Code == "state_unavailable":
+		writeProblem(w, http.StatusServiceUnavailable, response.Error)
+		return
 	case response.Error != nil:
 		status = http.StatusBadGateway
 	case len(job.Results) == 0:
@@ -174,7 +174,7 @@ func (h searchHandlers) createJob(w http.ResponseWriter, r *http.Request) {
 func (h searchHandlers) repeatJob(w http.ResponseWriter, r *http.Request) {
 	release := h.service.HoldHistory()
 	defer release()
-	job, err := h.database.GetJob(r.Context(), r.PathValue("id"))
+	job, err := h.service.Job(r.Context(), r.PathValue("id"))
 	if err != nil {
 		h.failure(w, err)
 		return
@@ -193,12 +193,21 @@ func (h searchHandlers) startJob(w http.ResponseWriter, r *http.Request, query d
 }
 
 func (h searchHandlers) getJob(w http.ResponseWriter, r *http.Request) {
-	job, err := h.database.GetJob(r.Context(), r.PathValue("id"))
+	job, err := h.service.Job(r.Context(), r.PathValue("id"))
 	if err != nil {
 		h.failure(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
+}
+
+func (h searchHandlers) listJobSends(w http.ResponseWriter, r *http.Request) {
+	sends, err := h.database.JobSends(r.Context(), r.PathValue("id"))
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, sends)
 }
 
 func (h searchHandlers) cancelJob(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +286,7 @@ func (h searchHandlers) rememberBoardCategory(w http.ResponseWriter, r *http.Req
 		h.failure(w, err)
 		return
 	}
-	job, err := h.database.GetJob(r.Context(), result.JobID)
+	job, err := h.service.Job(r.Context(), result.JobID)
 	if err != nil {
 		h.failure(w, err)
 		return

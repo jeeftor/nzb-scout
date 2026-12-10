@@ -1,6 +1,7 @@
 package nzb
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // Cache stores normalized NZBs by their byte hash.
@@ -78,6 +80,45 @@ func (cache Cache) Remove(sha string) error {
 		return fmt.Errorf("remove cached NZB: %w", err)
 	}
 	return nil
+}
+
+// RemoveOrphans deletes aged, unreferenced NZBs while the caller excludes cache writers.
+func (cache Cache) RemoveOrphans(ctx context.Context, referenced map[string]struct{}, before time.Time) error {
+	entries, err := os.ReadDir(cache.dir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("list cached NZBs: %w", err)
+	}
+	var cleanupErr error
+	for _, entry := range entries {
+		if err := ctx.Err(); err != nil {
+			return errors.Join(cleanupErr, err)
+		}
+		sha, ok := strings.CutSuffix(entry.Name(), ".nzb")
+		if !ok || !entry.Type().IsRegular() {
+			continue
+		}
+		if _, ok := referenced[sha]; ok {
+			continue
+		}
+		if _, err := cache.filename(sha); err != nil {
+			continue
+		}
+		info, err := entry.Info()
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			cleanupErr = errors.Join(cleanupErr, fmt.Errorf("inspect cached NZB: %w", err))
+			continue
+		}
+		if info.Mode().IsRegular() && info.ModTime().Before(before) {
+			cleanupErr = errors.Join(cleanupErr, cache.Remove(sha))
+		}
+	}
+	return cleanupErr
 }
 
 func (cache Cache) filename(sha string) (string, error) {

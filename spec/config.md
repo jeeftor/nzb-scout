@@ -95,6 +95,8 @@ history:
   retention: 2160h              # 90 days
 ```
 
+Expired history is pruned at startup and checked hourly while the server runs. Maintenance waits for in-flight searches, checks, and result actions. An unreferenced NZB cache file becomes eligible for cleanup after 24 hours.
+
 ## Search engine priority
 
 In **Settings → Search & engines**, choose **Search first**, **Search next**, or **Search last** for each engine. Any number of engines may share a stage. Disabled engines retain their stage and are skipped. Save and restart to apply the new order.

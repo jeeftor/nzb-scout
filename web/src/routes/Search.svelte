@@ -7,6 +7,7 @@
   import SetupChecklist from '../components/SetupChecklist.svelte'
   import { post, request } from '../lib/api'
   import { engineName } from '../lib/engine-name'
+  import { createSABStatusPoller, sabStatusLabel } from '../lib/sab-status'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -23,10 +24,6 @@
   type Engine = { name: string; enabled: boolean; disabledReason?: string }
 
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
-
-  const statusNames: Record<string, string> = {
-    queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
-  }
 
   const guideKey = 'nzb-scout.getting-started.dismissed'
   const publicEngines = new Set(['nzbindex', 'binsearch', 'nzbking'])
@@ -70,6 +67,7 @@
   let expanded = $state('')
   let sent = $state<Record<string, Send>>({})
   let status = $state<Record<string, SABStatus>>({})
+  const sabStatusPoller = createSABStatusPoller((id, state) => { status[id] = state })
   let scan = $state<{ scanned: number; total: number }>()
   let checks = $state<Record<string, CheckReport>>({})
   let activeChecks = $state<Record<string, string>>({})
@@ -138,16 +136,17 @@
     })
     const activeServices = refreshCapabilities(lifetime.signal)
     const poll = setInterval(() => {
-      void refreshSABStatus()
+      if (sabConfigured) void sabStatusPoller.poll(Object.values(sent), status)
       for (const id of Object.keys(activeChecks)) void refreshCheck(id)
     }, 3000)
-    void initialise(activeServices, groupSettings)
+    void initialise(activeServices, groupSettings, lifetime.signal)
     return () => {
       mounted = false
       lifetime.abort()
       source?.close()
       source = undefined
       clearInterval(poll)
+      sabStatusPoller.reset()
       clearTimeout(noticeTimer)
     }
   })
@@ -187,12 +186,12 @@
     }
   }
 
-  async function initialise(activeServices: Promise<Capabilities | null>, groupSettings: Promise<void>) {
+  async function initialise(activeServices: Promise<Capabilities | null>, groupSettings: Promise<void>, signal: AbortSignal) {
     const id = /^\/jobs\/([^/]+)\/?$/.exec(url.pathname)?.[1]
     if (id) {
       busy = true
       try {
-        const existing = await request<Job>(`/api/v1/jobs/${id}`)
+        const existing = await request<Job>(`/api/v1/jobs/${encodeURIComponent(id)}`, { signal })
         if (!mounted) return
         const query = existing.query
         header = query.header
@@ -208,10 +207,10 @@
           selectedEngines = query.engines
           enginesPicked = true
         }
-        await restoreSends(existing)
-        if (mounted) attach(existing)
+        attach(existing)
+        void restoreSends(existing.id, signal)
       } catch (failure) {
-        error = message(failure, 'This search could not be opened.')
+        if (!signal.aborted) error = message(failure, 'This search could not be opened.')
       } finally {
         busy = false
       }
@@ -254,13 +253,15 @@
     }
   }
 
-  async function restoreSends(existing: Job) {
-    // The job carries one-shot sends. Manual sends are available in history.
+  async function restoreSends(id: string, signal: AbortSignal) {
     try {
-      const history = await request<components['schemas']['HistoryPage']>(`/api/v1/history?q=${encodeURIComponent(existing.query.header)}`)
-      for (const entry of history.items.find(({ job: item }) => item.id === existing.id)?.sends ?? []) rememberSend(entry)
+      const sends = await request<Send[]>(`/api/v1/jobs/${encodeURIComponent(id)}/sends`, { signal })
+      if (!mounted || job?.id !== id) return
+      for (const send of sends) {
+        if (sent[send.resultId]?.id !== send.id) rememberSend(send)
+      }
     } catch {
-      // The permalink remains usable when history cannot be loaded.
+      // A saved search stays usable when its send records cannot be loaded.
     }
   }
 
@@ -335,6 +336,7 @@
     try {
       const next = await submit()
       if (!mounted) return
+      sabStatusPoller.reset()
       sent = {}
       status = {}
       filter = ''
@@ -360,7 +362,10 @@
   }
 
   function rememberSend(record: Send) {
-    if (!sent[record.resultId] || record.sentAt >= sent[record.resultId].sentAt) sent[record.resultId] = record
+    const previous = sent[record.resultId]
+    // UTC timestamps omit the fraction on an exact second.
+    const order = (send: Send) => send.sentAt.replace(/Z$/, '') + ' ' + send.id
+    if (!previous || record.id === previous.id || order(record) > order(previous)) sent[record.resultId] = record
   }
 
   function receive(next: Job) {
@@ -499,18 +504,6 @@
     if (row.percent !== undefined) return `${row.percent.toFixed(1)}% · ${row.present} of ${row.total} present`
     if (row.done) return 'Check finished'
     return `${row.checked} of ${row.total} checked`
-  }
-
-  async function refreshSABStatus() {
-    if (!sabConfigured) return
-    for (const record of Object.values(sent)) {
-      if (['completed', 'failed'].includes(status[record.nzoId]?.status ?? record.status)) continue
-      try {
-        status[record.nzoId] = await request<SABStatus>(`/api/v1/sab/status/${encodeURIComponent(record.nzoId)}`)
-      } catch {
-        // Keep the last known status until the next poll.
-      }
-    }
   }
 
   function message(failure: unknown, fallback: string) {
@@ -675,10 +668,6 @@
       : [subject.slice(0, index), subject.slice(index, index + token.length), subject.slice(index + token.length)]
   }
 
-  function statusLabel(state: string, percent?: number) {
-    if (state === 'downloading' && typeof percent === 'number') return `Downloading ${Math.round(percent)}%`
-    return statusNames[state] || state
-  }
 </script>
 
 <svelte:window onpaste={paste} onkeydown={keydown} />
@@ -1002,7 +991,7 @@
                       </div>
                     {/if}
                     {#if record}
-                      <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{statusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
+                      <span class="status-pill" data-status={status[record.nzoId]?.status ?? record.status}>{sabStatusLabel(status[record.nzoId]?.status ?? record.status, status[record.nzoId]?.percent)}</span>
                     {/if}
                   </td>
                 </tr>

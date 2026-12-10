@@ -1289,7 +1289,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	deferred = nil
 	deferredPositions = 0
 	// Cancellation can release a claimed batch without saving it.
-	processed := progress.ScannedPositions + progress.ReusedPositions + progress.SkippedFailedPositions + progress.FailedPositions
+	processed := progress.ProcessedPositions()
 	complete := processed == progress.TargetPositions
 	mu.Unlock()
 	emit()

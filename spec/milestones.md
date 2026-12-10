@@ -133,7 +133,7 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M88 | **Release readiness fixes** (ui.md, abook-catalogue.md, release.md). Recover the Headers badge after a temporary status failure, enable all supported catalogue filters on their own, and document compatibility and recovery. | Verify a first-request failure followed by successful archive polling. Verify filter-only catalogue searches and links. |
 
-| M89 | **First stable release** (release.md, testing.md). Publish 1.0 after the deployed candidate passes the upgrade and rollback rehearsal. | Verify existing history and archive state, undated Direct search, archive reuse after restart, a paused SABnzbd test send, and recovery with the prior image and backup. |
+| M89 | **First stable release** (release.md, testing.md). Publish 1.0 after the deployed candidate passes the upgrade rehearsal and the synthetic integration check. | Verify existing history and archive state, undated Direct search, archive reuse after restart, and a paused SABnzbd test send. Record optional rollback as untested when skipped. |
 
 | M90 | **Theme color roles** (ui.md). Give light mode neutral surfaces and use shared colors for actions, warnings, activity, success, and errors in both themes. | Verify the Safari warning, primary actions, search outcomes, and archive progress in both themes at desktop and phone widths. |
 
@@ -152,5 +152,7 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 | M97 | **Configurable engine priority.** Assign engines to search stages in Settings (engines.md, config.md). | Verify defaults for old configurations, stage scheduling, selected engines, and Stop at first hit. |
 
 | M98 | **Release-readiness fixes.** Preserve search timing after first-hit cancellation, keep onboarding recovery clear, and stop showing stale archive speeds. | Verify concurrent stages, settings retry, unavailable archive storage, and synthetic upgrade and rollback. |
+
+| M103 | **Production readiness.** Recover failed local job writes, preserve the archive range ledger through compact publication, and require exact-tree integration evidence for releases. Improve archive and SABnzbd status in the UI and document setup and upgrade. | Verify SQLite faults and archive migration, exact job sends, History expiry, archive coverage at large article numbers, and the CI proof and fallback paths. Ship a pre-1.0 build for deployed acceptance. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

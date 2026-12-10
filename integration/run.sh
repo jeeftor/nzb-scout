@@ -70,7 +70,16 @@ python3 integration/fixtures/nntp.py serve --host 127.0.0.1 --port 11119 --resum
 nntp_pid=$!
 
 image=lscr.io/linuxserver/sabnzbd:5.1.3@sha256:a3f7aef32b8c534b85ebe4880423c2c9d783f0b23be8402c6c9593779bf44b52
-docker run --detach --name "$container" --network host \
+for delay in 1 3 0; do
+  if docker pull "$image"; then
+    break
+  fi
+  if [ "$delay" -eq 0 ]; then
+    exit 1
+  fi
+  sleep "$delay"
+done
+docker run --detach --pull never --name "$container" --network host \
   -e "PUID=$(id -u)" -e "PGID=$(id -g)" \
   -v "$SCOUT_INTEGRATION_DIR/sab:/config" "$image" >/dev/null
 

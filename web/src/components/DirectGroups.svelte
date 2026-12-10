@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { failedRangePositions } from '../lib/archive-position'
   import EnvironmentText from './EnvironmentText.svelte'
   import ArchiveTimeline from './ArchiveTimeline.svelte'
   import ArchiveCoverage from './ArchiveCoverage.svelte'
@@ -520,6 +521,21 @@
   }
 </script>
 
+{#snippet archiveSpeedControl(name: string, providerGroup: string, archive: ArchiveProgress | undefined, archiveAction: ArchiveAction | undefined)}
+  <label class="run-size">
+    Fetch speed
+    <select
+      value={archiveSpeedValue(providerGroup, archive)}
+      disabled={!provider || !!providerProblem || !!archiveAction}
+      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
+    >
+      {#each archiveSpeeds as speed (speed)}
+        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
+      {/each}
+    </select>
+  </label>
+{/snippet}
+
 {#snippet sampleControls(name: string, providerGroup: string, sample: Sample | undefined, positions: number)}
   <p class="muted">Measure headers from the most recent article positions. The sample saves no headers.</p>
   <div class="sample-controls">
@@ -661,18 +677,7 @@
             <div class="archive-actions">
               {#if archiveAvailable}
                 {#if archive?.state === 'running'}
-                  <label class="run-size">
-                    Fetch speed
-                    <select
-                      value={archiveSpeedValue(providerGroup, archive)}
-                      disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
-                    >
-                      {#each archiveSpeeds as speed (speed)}
-                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
-                      {/each}
-                    </select>
-                  </label>
+                  {@render archiveSpeedControl(name, providerGroup, archive, archiveAction)}
                   <button
                     type="button"
                     class="button-ghost"
@@ -703,91 +708,15 @@
               >{check?.state === 'checking' ? 'Checking…' : 'Refresh coverage'}</button>
             </div>
           {/if}
-          {#if archiveAvailable}
-            <section class="archive-run" class:archive-run-plain={workspace} aria-label={`Header archive for ${name}`}>
-              {#if !workspace}
-                <div class="archive-toolbar">
-                  <strong>Archive headers</strong>
-                  {#if archive?.state === 'running'}
-                    <label class="run-size">
-                      Fetch speed
-                      <select
-                        value={archiveSpeedValue(providerGroup, archive)}
-                        disabled={!provider || !!providerProblem || !!archiveAction}
-                        onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
-                      >
-                        {#each archiveSpeeds as speed (speed)}
-                          <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
-                        {/each}
-                      </select>
-                    </label>
-                    <button
-                      type="button"
-                      class="button-ghost"
-                      aria-label={`Cancel archive for ${name}`}
-                      disabled={!!archiveAction}
-                      onclick={() => { void changeArchive(name, 'cancel') }}
-                    >{archiveAction === 'cancel' ? 'Cancelling…' : 'Cancel'}</button>
-                  {/if}
-                </div>
-              {/if}
-              {#if !workspace && archive?.state !== 'running'}
-                <div class="sample-controls">
-                  <label>
-                    Article positions per run
-                    <select
-                      value={archivePositions}
-                      disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { archiveSizesByGroup[providerGroup] = Number(event.currentTarget.value) }}
-                    >
-                      {#each archiveSizes as size (size)}
-                        <option value={size}>{articleCount.format(size)}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <label>
-                    Fetch speed
-                    <select
-                      value={archiveSpeedValue(providerGroup, archive)}
-                      disabled={!provider || !!providerProblem || !!archiveAction}
-                      onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
-                    >
-                      {#each archiveSpeeds as speed (speed)}
-                        <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
-                      {/each}
-                    </select>
-                  </label>
-                  <button
-                    type="button"
-                    class="button-action"
-                    aria-label={`Archive recent for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
-                    onclick={() => { void changeArchive(name, 'recent', archivePositions) }}
-                  >{archiveAction === 'recent' ? 'Starting…' : 'Archive recent'}</button>
-                  <button
-                    type="button"
-                    class="button-ghost"
-                    aria-label={`Continue older for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || !canContinueOlder || archiveBusy}
-                    onclick={() => { void changeArchive(name, 'older', archivePositions) }}
-                  >{archiveAction === 'older' ? 'Starting…' : 'Continue older'}</button>
-                  <button
-                    type="button"
-                    class="button-ghost"
-                    aria-label={`Archive all for ${name}`}
-                    disabled={!provider || !!providerProblem || !!archiveAction || !archive || archiveBusy}
-                    onclick={() => confirmArchiveAll(name)}
-                  >{archiveAction === 'all' ? 'Starting…' : 'Archive all'}</button>
-                </div>
-              {/if}
+          {#if workspace && archiveAvailable}
+            <section class="archive-run" aria-label={`Header archive for ${name}`}>
               {#if archiveBusy}
                 <p class="muted">Wait for the archive run for <strong class="mono">{busyArchiveGroup}</strong> to finish before starting this group.</p>
-              {:else if !workspace && archive?.state !== 'running' && provider && !providerProblem && !canContinueOlder}
-                <p class="muted">Save a batch with Archive recent or Archive all before continuing older.</p>
               {/if}
-              <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]} aria-live="polite">
-                {#if archiveErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
-                {#if archiveStatusErrors[providerGroup]}<p class="failed"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
+              <div class:check-result={!!archiveAction || !!archive || !!archiveStatusErrors[providerGroup]}>
+                {#if archiveErrors[providerGroup]}<p class="failed" role="status"><EnvironmentText text={archiveErrors[providerGroup]} /></p>{/if}
+                {#if archiveStatusErrors[providerGroup]}<p class="failed" role="status"><EnvironmentText text={archiveStatusErrors[providerGroup]} /></p>{/if}
+                {#if archive?.failedRangesError}<p class="failed" role="status"><EnvironmentText text={archive.failedRangesError} /></p>{/if}
                 {#if archive && archive.state !== 'idle'}
                   {@const fetchElapsed = archive.fetchElapsedMs ?? 0}
                   {@const hasRate = fetchElapsed >= 1_000 && archive.scannedPositions > 0}
@@ -795,25 +724,27 @@
                   {@const failed = archive.failedPositions ?? 0}
                   {@const processed = archive.scannedPositions + archive.reusedPositions + skippedFailed + failed}
                   {@const remaining = archive.targetPositions - processed}
-                  {#if archive.state === 'running'}
-                    <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
-                    {#if archivePhaseLabel(archive.phase)}<p class="muted archive-phase">{archivePhaseLabel(archive.phase)}</p>{/if}
-                  {:else if archive.state === 'complete'}
-                    {#if archive.targetPositions > 0}
-                      {#if skippedFailed || failed}
-                        <p>{archive.scheduled ? 'Scheduled catch-up finished with failed ranges.' : 'Archive run finished with failed ranges.'}</p>
-                      {:else}
-                        <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                  <div class="archive-phase-status" role="status">
+                    {#if archive.state === 'running'}
+                      <p>{archive.scheduled ? 'Scheduled catch-up in progress…' : archive.checkingSaved ? 'Checking saved batches…' : 'Archiving headers…'}</p>
+                      {#if archivePhaseLabel(archive.phase)}<p class="muted archive-phase">{archivePhaseLabel(archive.phase)}</p>{/if}
+                    {:else if archive.state === 'complete'}
+                      {#if archive.targetPositions > 0}
+                        {#if skippedFailed || failed}
+                          <p>{archive.scheduled ? 'Scheduled catch-up finished with failed ranges.' : 'Archive run finished with failed ranges.'}</p>
+                        {:else}
+                          <p>{archive.scheduled ? 'Scheduled catch-up complete.' : 'Archive run complete.'}</p>
+                        {/if}
+                      {:else if !archive.note}
+                        <p>{archive.scheduled ? 'No new positions to archive.' : 'No article positions to archive.'}</p>
                       {/if}
-                    {:else if !archive.note}
-                      <p>{archive.scheduled ? 'No new positions to archive.' : 'No article positions to archive.'}</p>
+                    {:else if archive.state === 'cancelled'}
+                      <p>Archive run cancelled. Completed batches remain available.</p>
+                    {:else}
+                      <p class="failed">{archive.error ?? 'The archive run failed.'}</p>
                     {/if}
-                  {:else if archive.state === 'cancelled'}
-                    <p>Archive run cancelled. Completed batches remain available.</p>
-                  {:else}
-                    <p class="failed">{archive.error ?? 'The archive run failed.'}</p>
-                  {/if}
-                  {#if archive.note}<p>{archive.note}</p>{/if}
+                    {#if archive.note}<p>{archive.note}</p>{/if}
+                  </div>
                   {#if archive.targetPositions > 0}
                     <progress aria-label={`Archive progress for ${name}`} value={processed} max={archive.targetPositions}></progress>
                     {@const share = Math.floor(processed / archive.targetPositions * 10000) / 10000}
@@ -875,73 +806,52 @@
                     </ol>
                   {/if}
                 {:else if !archive && !archiveStatusErrors[providerGroup] && provider && !providerProblem}
-                  <p class="muted">Checking archive status…</p>
+                  <p class="muted" role="status">Checking archive status…</p>
                 {/if}
               </div>
               {#if archive?.failedRanges?.length}
-                {#if workspace}
-                  {@const ranges = archive.failedRanges}
-                  {@const firstFailed = ranges.reduce((low, range) => range.first < low ? range.first : low, ranges[0].first)}
-                  {@const lastFailed = ranges.reduce((high, range) => range.last > high ? range.last : high, ranges[0].last)}
-                  {@const lastFailedError = [...ranges].reverse().find((range) => range.lastError)?.lastError}
-                  <div class="failed-strip">
-                    <p class="failed-strip-count">
-                      {ranges.length === 1 ? 'One range failed to archive and will be skipped by regular runs.' : `${articleCount.format(ranges.length)} ranges failed to archive and will be skipped by regular runs.`}
-                    </p>
-                    <p class="muted">
-                      Positions {articleCount.format(firstFailed)}–{articleCount.format(lastFailed)}
-                      {#if lastFailedError} · last error: <EnvironmentText text={lastFailedError} />{/if}
-                    </p>
-                    {#if ranges.length > 4}
-                      <details class="failed-strip-details">
-                        <summary>Show all {articleCount.format(ranges.length)} failed ranges</summary>
-                        <ul>
-                          {#each ranges as range (JSON.stringify([range.first, range.last]))}
-                            <li>
-                              <code>{articleCount.format(range.first)}–{articleCount.format(range.last)}</code>
-                              {#if range.lastError}<span class="muted"> — <EnvironmentText text={range.lastError} /></span>{/if}
-                            </li>
-                          {/each}
-                        </ul>
-                      </details>
-                    {:else}
+                {@const ranges = archive.failedRanges.map((range) => ({ ...range, ...failedRangePositions(range) }))}
+                {@const firstFailed = ranges.reduce((low, range) => range.first < low ? range.first : low, ranges[0].first)}
+                {@const lastFailed = ranges.reduce((high, range) => range.last > high ? range.last : high, ranges[0].last)}
+                {@const lastFailedError = [...ranges].reverse().find((range) => range.lastError)?.lastError}
+                <div class="failed-strip">
+                  <p class="failed-strip-count">
+                    {ranges.length === 1 ? 'One range failed to archive and will be skipped by regular runs.' : `${articleCount.format(ranges.length)} ranges failed to archive and will be skipped by regular runs.`}
+                  </p>
+                  <p class="muted">
+                    Positions {articleCount.format(firstFailed)}–{articleCount.format(lastFailed)}
+                    {#if lastFailedError} · last error: <EnvironmentText text={lastFailedError} />{/if}
+                  </p>
+                  {#if ranges.length > 4}
+                    <details class="failed-strip-details">
+                      <summary>Show all {articleCount.format(ranges.length)} failed ranges</summary>
                       <ul>
-                        {#each ranges as range (JSON.stringify([range.first, range.last]))}
+                        {#each ranges as range (`${range.first}-${range.last}`)}
                           <li>
                             <code>{articleCount.format(range.first)}–{articleCount.format(range.last)}</code>
                             {#if range.lastError}<span class="muted"> — <EnvironmentText text={range.lastError} /></span>{/if}
                           </li>
                         {/each}
                       </ul>
-                    {/if}
-                    <button
-                      type="button"
-                      class="button-ghost"
-                      aria-label={`Retry failed ranges for ${name}`}
-                      disabled={!!archiveAction || archive.state === 'running' || archiveBusy}
-                      onclick={() => { void changeArchive(name, 'retryFailed') }}
-                    >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
-                  </div>
-                {:else}
-                  <div class="failed-ranges">
-                    <p class="failed">{archive.failedRanges.length === 1 ? 'One range failed to archive and will be skipped by regular runs:' : `${articleCount.format(archive.failedRanges.length)} ranges failed to archive and will be skipped by regular runs:`}</p>
+                    </details>
+                  {:else}
                     <ul>
-                      {#each archive.failedRanges as range (JSON.stringify([range.first, range.last]))}
+                      {#each ranges as range (`${range.first}-${range.last}`)}
                         <li>
                           <code>{articleCount.format(range.first)}–{articleCount.format(range.last)}</code>
                           {#if range.lastError}<span class="muted"> — <EnvironmentText text={range.lastError} /></span>{/if}
                         </li>
                       {/each}
                     </ul>
-                    <button
-                      type="button"
-                      class="button-ghost"
-                      aria-label={`Retry failed ranges for ${name}`}
-                      disabled={!!archiveAction || archive.state === 'running' || archiveBusy}
-                      onclick={() => { void changeArchive(name, 'retryFailed') }}
-                    >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
-                  </div>
-                {/if}
+                  {/if}
+                  <button
+                    type="button"
+                    class="button-ghost"
+                    aria-label={`Retry failed ranges for ${name}`}
+                    disabled={!!archiveAction || archive.state === 'running' || archiveBusy}
+                    onclick={() => { void changeArchive(name, 'retryFailed') }}
+                  >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
+                </div>
               {/if}
             </section>
           {/if}
@@ -1032,18 +942,7 @@
                             {/each}
                           </select>
                         </label>
-                        <label class="run-size">
-                          Fetch speed
-                          <select
-                            value={archiveSpeedValue(providerGroup, archive)}
-                            disabled={!provider || !!providerProblem || !!archiveAction}
-                            onchange={(event) => { void changeArchiveSpeed(name, event.currentTarget.value) }}
-                          >
-                            {#each archiveSpeeds as speed (speed)}
-                              <option value={speed}>{speed === 'auto' ? 'Auto' : `${speed} ${speed === 1 ? 'worker' : 'workers'}`}</option>
-                            {/each}
-                          </select>
-                        </label>
+                        {@render archiveSpeedControl(name, providerGroup, archive, archiveAction)}
                         <button
                           type="button"
                           class="button-ghost"
@@ -1150,15 +1049,7 @@
   .check-result dd { margin: 0; font-weight: 600; }
   .header-sample { margin-block-start: .5rem; padding-block-start: .5rem; border-block-start: 1px solid var(--line); font-size: var(--t-small); }
   .header-sample summary { inline-size: fit-content; cursor: pointer; font-weight: 600; }
-  .archive-run { margin-block-start: .75rem; padding: .625rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--surface-subtle); font-size: var(--t-small); }
-  .archive-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .375rem; }
-  .archive-toolbar button { font-size: inherit; }
-  .archive-run > p, .header-sample > p, .sample-section > p { margin: .375rem 0; }
-  .archive-run .sample-controls { padding-block: .25rem; }
-  .failed-ranges { margin-block-start: .5rem; font-size: inherit; }
-  .failed-ranges p { margin: .375rem 0; }
-  .failed-ranges ul { margin: .25rem 0 .5rem; padding-inline-start: 1.25rem; }
-  .failed-ranges li { margin-block: .125rem; overflow-wrap: anywhere; }
+  .archive-run > p, .archive-phase-status > p, .header-sample > p, .sample-section > p { margin: .375rem 0; }
   .archive-tools .sample-section { margin-block-start: .625rem; }
   .sample-controls { display: flex; align-items: end; flex-wrap: wrap; gap: .5rem; }
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
@@ -1253,7 +1144,7 @@
   }
   .archive-up-to-date { align-self: center; color: var(--verdigris); }
   .archive-actions button { font-size: var(--t-small); }
-  .archive-run-plain {
+  .archive-run {
     margin-block-start: .25rem;
     padding: 0;
     border: 0;

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { failedRangePositions } from '../lib/archive-position'
   import type { components } from '../lib/schema'
 
   type Coverage = components['schemas']['GroupCoverage']
@@ -53,8 +54,7 @@
     const total = last - first + 1n
     const marks: [number, number][] = []
     for (const range of failedRanges) {
-      const start = BigInt(range.first)
-      const end = BigInt(range.last)
+      const { first: start, last: end } = failedRangePositions(range)
       if (end < first || start > last) continue
       const clippedStart = start < first ? first : start
       const clippedEnd = end > last ? last : end

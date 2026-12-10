@@ -10,7 +10,6 @@
     url: string
     signal: AbortSignal
     poll?: ReturnType<typeof setTimeout>
-    reading?: boolean
   }
 
   let { provider, group, automatic = false, onStatusChange }: {
@@ -33,6 +32,7 @@
   let searching = $state(false)
   let searchError = $state('')
   let results = $state<IndexMatches>()
+  let reading = $state(false)
   let loading = $state(true)
 
   $effect(() => {
@@ -48,6 +48,7 @@
     searchError = ''
     results = undefined
     loading = true
+    reading = false
     untrack(() => {
       onStatusChange?.(undefined)
       void readStatus(current)
@@ -81,8 +82,8 @@
   }
 
   async function readStatus(current: Session) {
-    if (current.signal.aborted || current.reading || importing) return
-    current.reading = true
+    if (current.signal.aborted || reading || importing) return
+    reading = true
     try {
       const result = await request<IndexStatus>(current.url, { signal: current.signal })
       if (current.signal.aborted) return
@@ -94,8 +95,8 @@
         onStatusChange?.(undefined)
       }
     } finally {
-      current.reading = false
       if (!current.signal.aborted) {
+        reading = false
         loading = false
         schedulePoll(current)
       }
@@ -104,7 +105,7 @@
 
   async function startImport(rebuild = false) {
     const current = session
-    if (!current || current.reading || importing || status?.state === 'running') return
+    if (!current || reading || importing || status?.state === 'running') return
     importing = true
     statusError = ''
     try {
@@ -167,7 +168,7 @@
   <div class="index-heading">
     <strong>SQLite header index</strong>
     <button type="button" class="button-ghost"
-      disabled={loading || importing || status?.state === 'running'}
+      disabled={loading || reading || importing || status?.state === 'running'}
       onclick={() => { void startImport() }}>
       {status?.state === 'running' && status.operation !== 'rebuild' ? 'Importing saved headers…' : 'Import saved headers'}
     </button>
@@ -179,7 +180,7 @@
   {#if status?.formatVersion === 1 && !(status.operation === 'rebuild' && status.state === 'running')}
     <div class="index-heading">
       <p class="muted index-note" id={indexPath + '-rebuild-note-' + group}>Build a smaller index from all saved batches. This needs space for a second local index. Your original index remains available during the rebuild and stays on disk afterward.</p>
-      <button type="button" class="button-ghost" disabled={loading || importing || status.state === 'running'}
+      <button type="button" class="button-ghost" disabled={loading || reading || importing || status.state === 'running'}
         aria-describedby={indexPath + '-rebuild-note-' + group}
         onclick={() => { void startImport(true) }}>Rebuild compact index</button>
     </div>

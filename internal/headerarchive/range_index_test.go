@@ -1,6 +1,7 @@
 package headerarchive
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -304,5 +305,26 @@ func TestSubtractFailedRanges(t *testing.T) {
 	kept, skipped = subtractFailed([]bounds{{First: 1, Last: 10}}, []bounds{{First: 1, Last: 10}})
 	if len(kept) != 0 || skipped != 10 {
 		t.Fatalf("fully failed gap kept %+v skipped %d", kept, skipped)
+	}
+}
+
+func TestFailedRangeJSONPreservesExactPositions(t *testing.T) {
+	const first = 9007199254740993
+	const last = 9007199254740997
+	encoded, err := json.Marshal(FailedRange{First: first, Last: last})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded struct {
+		First         int64  `json:"first"`
+		Last          int64  `json:"last"`
+		FirstPosition string `json:"firstPosition"`
+		LastPosition  string `json:"lastPosition"`
+	}
+	if err := json.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.First != first || decoded.Last != last || decoded.FirstPosition != "9007199254740993" || decoded.LastPosition != "9007199254740997" {
+		t.Fatalf("failed range lost position precision: %s", encoded)
 	}
 }

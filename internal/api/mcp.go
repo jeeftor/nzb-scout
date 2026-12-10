@@ -341,7 +341,11 @@ func (d mcpDeps) jobStatus(ctx context.Context, _ *mcp.CallToolRequest, args job
 	if id == "" || len(id) > 256 {
 		return nil, empty, errors.New("provide a valid job ID.")
 	}
-	job, err := d.database.GetJob(ctx, id)
+	readJob := d.database.GetJob
+	if d.options.Search != nil {
+		readJob = d.options.Search.Job
+	}
+	job, err := readJob(ctx, id)
 	if errors.Is(err, store.ErrNotFound) {
 		return nil, empty, fmt.Errorf("no job with ID %q exists. Job IDs come from search responses or the history page.", id)
 	}

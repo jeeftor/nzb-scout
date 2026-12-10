@@ -31,12 +31,18 @@ func (s *Service) Subscribe(jobID string) (<-chan Event, func()) {
 // SnapshotAndSubscribe captures the durable job state before subscribing to newer events.
 func (s *Service) SnapshotAndSubscribe(ctx context.Context, jobID string) (*domain.Job, <-chan Event, func(), error) {
 	s.changes.Lock()
-	defer s.changes.Unlock()
 	job, err := s.database.GetJob(ctx, jobID)
 	if err != nil {
+		s.changes.Unlock()
 		return nil, nil, nil, err
 	}
 	events, unsubscribe := s.Subscribe(jobID)
+	s.changes.Unlock()
+	job, err = s.resolveJob(ctx, job)
+	if err != nil {
+		unsubscribe()
+		return nil, nil, nil, err
+	}
 	return job, events, unsubscribe, nil
 }
 

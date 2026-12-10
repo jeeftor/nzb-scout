@@ -3,9 +3,9 @@
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { request } from '../lib/api'
+  import { createSABStatusPoller, sabStatusLabel } from '../lib/sab-status'
   import type { components } from '../lib/schema'
 
-  type SendState = components['schemas']['SABJobState']
   type Send = components['schemas']['SendRecord']
   type Download = components['schemas']['SABStatus']
   type Page = components['schemas']['HistoryPage']
@@ -13,9 +13,6 @@
 
   const outcomeLabels = {
     running: 'Searching', cancelled: 'Cancelled', failed: 'Failed', done: 'Nothing found',
-  }
-  const statusLabels: Record<SendState, string> = {
-    queued: 'Queued', downloading: 'Downloading', paused: 'Paused', completed: 'Completed', failed: 'Failed', unknown: 'Unknown',
   }
   const dayFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium' })
   const timeFormat = new Intl.DateTimeFormat(undefined, { timeStyle: 'short' })
@@ -27,13 +24,13 @@
   let failure = $state('')
   let retryCursor = $state('')
   let statuses = $state<Record<string, Download>>({})
+  const sabStatusPoller = createSABStatusPoller((id, status) => { statuses[id] = status })
   let clearDialog: HTMLDialogElement
   let clearing = $state(false)
   let clearError = $state('')
   let filterTimer: ReturnType<typeof setTimeout> | undefined
   let pageRequest: AbortController | undefined
   let searchStatusRequest: AbortController | undefined
-  let downloadStatusRequest: AbortController | undefined
   let repeating = $state('')
   let repeatErrors = $state<Record<string, string>>({})
   const lifetime = new AbortController()
@@ -46,7 +43,7 @@
       clearInterval(interval)
       pageRequest?.abort()
       searchStatusRequest?.abort()
-      downloadStatusRequest?.abort()
+      sabStatusPoller.reset()
       lifetime.abort()
     }
   })
@@ -61,8 +58,7 @@
       next = ''
       searchStatusRequest?.abort()
       searchStatusRequest = undefined
-      downloadStatusRequest?.abort()
-      downloadStatusRequest = undefined
+      sabStatusPoller.reset()
       statuses = {}
     }
     loading = true
@@ -121,7 +117,7 @@
 
   function pollStatuses() {
     void pollSearchStatuses()
-    void pollDownloadStatuses()
+    void sabStatusPoller.poll(items.flatMap(({ sends }) => sends), statuses)
   }
 
   async function pollSearchStatuses() {
@@ -136,26 +132,6 @@
       if (!signal.aborted) items = items.map((item) => item.job.id === id ? { ...item, job } : item)
     }))
     if (!signal.aborted) searchStatusRequest = undefined
-  }
-
-  async function pollDownloadStatuses() {
-    if (downloadStatusRequest) return
-    const ids = new Set<string>()
-    for (const { sends } of items) {
-      for (const send of sends) {
-        const status = statuses[send.nzoId]?.status ?? send.status
-        if (status !== 'completed' && status !== 'failed') ids.add(send.nzoId)
-      }
-    }
-    if (!ids.size) return
-    const pending = new AbortController()
-    downloadStatusRequest = pending
-    const { signal } = pending
-    await Promise.allSettled(Array.from(ids, async (id) => {
-      const data = await request<Download>(`/api/v1/sab/status/${encodeURIComponent(id)}`, { signal })
-      if (!signal.aborted) statuses[id] = data
-    }))
-    if (!signal.aborted) downloadStatusRequest = undefined
   }
 
   function dateParts(value: string) {
@@ -190,12 +166,7 @@
 
   function sendStatus(send: Send) {
     const data = statuses[send.nzoId]
-    const status = data?.status ?? send.status
-    const percent = data?.percent
-    if (status === 'downloading' && typeof percent === 'number' && Number.isFinite(percent)) {
-      return `${statusLabels[status]} ${Math.min(100, Math.max(0, Math.round(percent)))}%`
-    }
-    return statusLabels[status] ?? 'Unknown'
+    return sabStatusLabel(data?.status ?? send.status, data?.percent)
   }
 </script>
 

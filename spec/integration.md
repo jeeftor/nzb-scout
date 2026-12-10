@@ -11,8 +11,8 @@ The integration job starts real NZB Scout and SABnzbd alongside a deterministic 
 
 The fixture serves a small yEnc article with the opening of Lewis Carroll’s [Alice’s Adventures in Wonderland](https://www.gutenberg.org/ebooks/11) from a local synthetic newsgroup. It only needs commands exercised by these clients. No local provider or personal credentials are required. This scenario covers HTTP setup, NNTP, indexing, and a real download with known bytes. Deployed acceptance separately verifies actual providers and deployment configuration.
 
-The GitHub Actions workflow **Integration screenshots** runs independently of the release workflow. Download its numbered screenshots from the run page to follow setup, archiving, search, availability, sending, completion, and History. The artifact also includes the browser trace when a test fails. Capture only fixture data.
+The GitHub Actions workflow **Integration screenshots** runs on pull requests. The release workflow reuses its successful exact-tree evidence or runs the same test on the tagged commit when that evidence is unavailable. Download its numbered screenshots from the run page to follow setup, archiving, search, availability, sending, completion, and History. The artifact also includes the browser trace when a test fails. Capture only fixture data.
 
 ## Run locally
 
-On Linux with Docker, Python 3.11 or newer, Go and Node, run `make build`, install the Playwright Chromium shell from `web` with `npx --no-install playwright install --with-deps --only-shell chromium`, then run `sh integration/run.sh` from the repository root. The test uses loopback ports 11119, 18080 and 18081 and writes screenshots to `web/integration-results/`.
+On Linux with Docker, Python 3.11 or newer, Go and Node, run `make build`, install the Playwright Chromium shell from `web` with `npx --no-install playwright install --with-deps --only-shell chromium`, then run `sh integration/run.sh` from the repository root. The runner retries the pull of the pinned SABnzbd image to tolerate brief registry failures. The test uses loopback ports 11119, 18080 and 18081 and writes screenshots to `web/integration-results/`.
