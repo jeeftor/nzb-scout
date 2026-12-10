@@ -130,8 +130,8 @@
       <button class="button-action" type="submit" disabled={loading || !draftFilters.size}>Search catalogue</button>
     </form>
 
-    {#if error}<p role="alert">{error}</p>{/if}
-    {#if loading}<p class="muted" role="status">Searching the catalogue…</p>{/if}
+    {#if error && !items.length}<p role="alert">{error}</p>{/if}
+    {#if loading && !items.length}<p class="muted" role="status">Searching the catalogue…</p>{/if}
 
     {#if submitted}
       <section class="catalogue-panel" aria-labelledby="abook-results">
@@ -164,7 +164,13 @@
               </li>
             {/each}
           </ul>
-          {#if nextBefore}<button type="button" class="button-ghost" disabled={loading} onclick={loadMore}>Load more</button>{/if}
+          {#if nextBefore}
+            <div class="pagination">
+              <button type="button" class="button-ghost" disabled={loading} onclick={loadMore}>Load more</button>
+              {#if loading}<p class="muted" role="status">Loading more releases…</p>{/if}
+              {#if error}<p role="alert">{error}</p>{/if}
+            </div>
+          {/if}
         {/if}
       </section>
     {/if}
@@ -194,6 +200,7 @@
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .optional { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: .75rem .375rem; }
   button { justify-self: start; }
+  .pagination { display: grid; gap: .5rem; }
   summary { cursor: pointer; }
   ul { list-style: none; padding: 0; margin: 0; }
   li { display: grid; gap: .25rem; padding-block: .75rem; border-block-start: 1px solid var(--line); }

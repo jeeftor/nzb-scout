@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.8
+
+- History preserves archive passwords when repeating a search. A slow SABnzbd status request no longer delays search updates.
+- Settings refreshes connection status after restarting, protects unsaved connection edits, and opens the relevant setup controls from onboarding and the settings finder.
+- Headers refreshes coverage after background runs and identifies the active group before you start another run.
+- The Send drawer stays usable on short screens. Mobile results clarify availability, and download and catalogue pagination errors appear beside the action.
+
 ## 0.23.7
 
 - Settings keeps edits when switching NNTP providers, links directly to sections, and confirms before restarting. Downloads can retry loading SABnzbd categories.

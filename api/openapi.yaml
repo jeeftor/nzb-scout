@@ -199,6 +199,26 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs/{id}/repeat:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    post:
+      operationId: repeatJob
+      summary: Start a new search with a saved query
+      description: Preserves stored query options and archive metadata. Starts search only.
+      responses:
+        '201':
+          description: Created job.
+          headers:
+            Location: {$ref: '#/components/headers/JobLocation'}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Job'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/jobs/{id}/events:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -1504,6 +1524,7 @@ components:
       required: [state, scannedPositions, targetPositions, fetchedHeaders, reusedPositions, storedBytes, elapsedMs]
       properties:
         state: {type: string, enum: [idle, running, complete, cancelled, failed]}
+        startedAt: {type: string, format: date-time, description: Start time of the latest run. Omitted when no run has been recorded.}
         elapsedMs: {type: integer, format: int64, minimum: 0}
         scheduled: {type: boolean, description: This run is a scheduled catch-up.}
         note: {type: string, description: User-facing information about the range or skipped work.}

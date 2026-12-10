@@ -13,10 +13,11 @@ import (
 
 // Status describes the latest pilot run for a provider and group.
 type Status struct {
-	State     string `json:"state"`
-	ElapsedMs int64  `json:"elapsedMs"`
-	Scheduled bool   `json:"scheduled,omitempty"`
-	Note      string `json:"note,omitempty"`
+	State     string    `json:"state"`
+	StartedAt time.Time `json:"startedAt,omitzero"`
+	ElapsedMs int64     `json:"elapsedMs"`
+	Scheduled bool      `json:"scheduled,omitempty"`
+	Note      string    `json:"note,omitempty"`
 	Progress
 	FailedRanges []FailedRange `json:"failedRanges,omitempty"`
 	Error        string        `json:"error,omitempty"`
@@ -35,7 +36,6 @@ type Pilot struct {
 	status          Status
 	cancel          context.CancelFunc
 	done            chan struct{}
-	started         time.Time
 	speed           *FetchSpeed
 	timeline        timelineCache
 
@@ -119,8 +119,7 @@ func (p *Pilot) start(name, group string, options RunOptions, provider *nntp.Pro
 		ctx, cancel = context.WithTimeout(p.ctx, time.Hour)
 	}
 	p.provider, p.group = name, group
-	p.status = Status{State: "running", Scheduled: options.catchup}
-	p.started = time.Now()
+	p.status = Status{State: "running", Scheduled: options.catchup, StartedAt: time.Now()}
 	options.speed = newFetchSpeed(options.Workers)
 	p.speed = options.speed
 	p.cancel = cancel
@@ -153,7 +152,7 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 	defer p.mu.Unlock()
 	defer p.cancel()
 	defer close(p.done)
-	p.status.ElapsedMs = time.Since(p.started).Milliseconds()
+	p.status.ElapsedMs = time.Since(p.status.StartedAt).Milliseconds()
 	p.cancel = nil
 	switch {
 	case err == nil:
@@ -223,7 +222,7 @@ func (p *Pilot) ActiveProgress() (Progress, bool) {
 func (p *Pilot) snapshot() Status {
 	status := p.status
 	if status.State == "running" {
-		status.ElapsedMs = time.Since(p.started).Milliseconds()
+		status.ElapsedMs = time.Since(p.status.StartedAt).Milliseconds()
 	}
 	return status
 }

@@ -5,7 +5,7 @@
   import AbookConnection from '../components/AbookConnection.svelte'
   import ConnectionSetup from '../components/ConnectionSetup.svelte'
   import DirectGroups from '../components/DirectGroups.svelte'
-  import { post, request } from '../lib/api'
+  import { request } from '../lib/api'
   import { sabCategoryChoices } from '../lib/sabCategories'
   import type { components, paths } from '../lib/schema'
 
@@ -122,6 +122,8 @@
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
   const dirty = $derived(Object.keys(drafts).length > 0)
+  const connectionDirty = $derived(connectionSetup?.hasUnsavedChanges() ?? false)
+  const restartBlocked = $derived(dirty || connectionDirty)
   let groupInput = $state('')
   let boardInput = $state('')
   let boardCategory = $state('')
@@ -145,8 +147,9 @@
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
-  let categoriesLoading = $state(false)
   const pending = new AbortController()
+  let statusRequest = new AbortController()
+  let abookStatusRevision = $state(0)
   let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
   type RestartRun = { provider?: string; group?: string; state?: string }
@@ -246,12 +249,7 @@
     origin = window.location.origin
     const signal = pending.signal
     void loadConfig(signal).then(() => { if (!signal.aborted) void focusURLTarget() })
-    void request<Engine[]>('/api/v1/engines', { signal }).then((items) => {
-      engines = [...items].sort((left, right) => left.order - right.order)
-    }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' })
-    void request<Provider[]>('/api/v1/providers', { signal }).then((items) => { providers = items })
-      .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
-    void loadSAB()
+    void loadConnectionStatus()
     const onHistoryChange = () => {
       section = sectionFromURL()
       settingSearch = ''
@@ -263,6 +261,7 @@
       window.removeEventListener('popstate', onHistoryChange)
       clearInterval(clock)
       pending.abort()
+      statusRequest.abort()
     }
   })
 
@@ -276,23 +275,45 @@
     return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
   })
 
+  async function loadConnectionStatus() {
+    statusRequest.abort()
+    statusRequest = new AbortController()
+    const { signal } = statusRequest
+    engineError = ''
+    providerError = ''
+    engines = null
+    providers = null
+    testState = { engines: {}, providers: {} }
+    await Promise.all([
+      request<Engine[]>('/api/v1/engines', { signal }).then((items) => {
+        if (!signal.aborted) engines = [...items].sort((left, right) => left.order - right.order)
+      }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' }),
+      request<Provider[]>('/api/v1/providers', { signal }).then((items) => {
+        if (!signal.aborted) providers = items
+      }).catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' }),
+      loadSAB(),
+    ])
+  }
+
   async function loadSAB() {
-    if (categoriesLoading) return
-    const { signal } = pending
-    categoriesLoading = true
+    const { signal } = statusRequest
+    if (signal.aborted) return
     categoryError = ''
+    sabConfigured = undefined
+    categories = null
     try {
       const capabilities = await request<Capabilities>('/api/v1/capabilities', { signal })
       if (signal.aborted) return
       sabConfigured = capabilities.sabConfigured
-      if (sabConfigured) categories = await request<string[]>('/api/v1/sab/categories', { signal })
+      if (sabConfigured) {
+        const items = await request<string[]>('/api/v1/sab/categories', { signal })
+        if (!signal.aborted) categories = items
+      }
     } catch (error) {
       if (signal.aborted) return
       categoryError = sabConfigured && error instanceof Error
         ? error.message
         : 'Could not check the SABnzbd connection.'
-    } finally {
-      categoriesLoading = false
     }
   }
 
@@ -365,7 +386,9 @@
   function sectionFromURL(): Section {
     const url = new URL(window.location.href)
     const requested = url.searchParams.get('section')
-    if (url.hash === '#abook-link' || url.hash === '#sabnzbd-setup') return 'connections'
+    if (['#abook-link', '#connection-setup', '#setup-heading', '#sabnzbd-setup', '#abook-setup'].includes(url.hash)) {
+      return 'connections'
+    }
     return sections.find(({ key }) => key === requested)?.key ?? 'connections'
   }
 
@@ -396,8 +419,12 @@
   async function focusURLTarget() {
     await tick()
     const fragment = window.location.hash.slice(1)
-    if (fragment === 'sabnzbd-setup') {
-      connectionSetup?.focusSABConnection()
+    if (fragment === 'connection-setup' || fragment === 'setup-heading') {
+      connectionSetup?.focusSetup()
+      return
+    }
+    if (fragment === 'sabnzbd-setup' || fragment === 'abook-setup') {
+      connectionSetup?.focusSetup(fragment === 'sabnzbd-setup' ? 'sabnzbd' : 'abook')
       return
     }
     if (!fragment.startsWith('setting-engines.') && fragment !== 'abook-link') return
@@ -411,6 +438,18 @@
 
   async function openConnections() {
     selectSection('connections', 'sabnzbd-setup')
+    await focusURLTarget()
+  }
+
+  async function openAbookSetup(event: MouseEvent) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    selectSection('connections', 'abook-setup')
+    await focusURLTarget()
+  }
+
+  async function reviewConnectionDrafts() {
+    selectSection('connections', 'connection-setup')
     await focusURLTarget()
   }
 
@@ -483,14 +522,20 @@
   }
 
   async function testConnection(target: TestTarget, name: string) {
+    const { signal } = statusRequest
     testState[target][name] = { running: true, text: 'Testing…', failed: false }
     try {
-      const reply = await post<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, target === 'providers' ? { group: directGroups[0] } : {})
+      const reply = await request<EngineTest>(`/api/v1/${target}/${encodeURIComponent(name)}/test`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(target === 'providers' ? { group: directGroups[0] } : {}), signal,
+      })
+      if (signal.aborted) return
       const detail = reply.overview ? ` · overview: ${reply.overview}` : reply.overviewError ? ' · overview probe failed' : ''
       testState[target][name] = {
         running: false, text: reply.ok ? `${target === 'engines' ? 'Test passed' : 'Connected'} in ${reply.latencyMs} ms${detail}` : (reply.error ?? 'Test failed'), failed: !reply.ok,
       }
     } catch (error) {
+      if (signal.aborted) return
       const detail = error instanceof Error ? error.message : 'Connection failed'
       const text = detail === "Use this app's origin to change application state."
         ? 'Set NZBSCOUT_SERVER_BASE_URL (YAML server.base_url) to the URL you open in your browser, then restart nzb-scout.'
@@ -539,12 +584,12 @@
     restartState = next
     await tick()
     if (next === 'idle') restartAction?.focus()
-    else if (!dirty) restartConfirmation?.focus()
+    else if (!restartBlocked) restartConfirmation?.focus()
     else document.getElementById('settings-restart-unsaved')?.focus()
   }
 
   async function restartServer(confirm = false) {
-    if (dirty || restartBusy || restartState === 'restarting') return
+    if (restartBlocked || restartBusy || restartState === 'restarting') return
     restartBusy = true
     restartError = ''
     try {
@@ -570,9 +615,12 @@
       }
       restartState = 'restarting'
       restartRun = null
-      await waitForRestart()
-      await loadConfig()
-      if (saveStatus && view && !view.restartRequired) saveStatus = 'Changes saved.'
+      if (await waitForRestart()) {
+        await loadConfig(pending.signal)
+        abookStatusRevision++
+        await Promise.all([loadConnectionStatus(), connectionSetup?.refreshAfterRestart()])
+        if (saveStatus && view && !view.restartRequired) saveStatus = 'Changes saved.'
+      }
       restartState = 'idle'
     } catch {
       restartError = 'Could not reach the server to request a restart.'
@@ -588,15 +636,18 @@
     // restarted service answers again.
     const deadline = Date.now() + 120_000
     await new Promise((resolve) => setTimeout(resolve, 1500))
-    while (Date.now() < deadline) {
+    while (!pending.signal.aborted && Date.now() < deadline) {
       try {
-        if ((await fetch('/healthz', { cache: 'no-store' })).ok) return
+        if ((await fetch('/healthz', { cache: 'no-store', signal: pending.signal })).ok) return true
       } catch {
         // The service is still down.
       }
+      if (pending.signal.aborted) return false
       await new Promise((resolve) => setTimeout(resolve, 1000))
     }
+    if (pending.signal.aborted) return false
     restartError = 'The server has not come back yet. It may still be restarting, or the deployment has no restart policy.'
+    return false
   }
 </script>
 
@@ -878,7 +929,9 @@
 
 <section class="settings-panel" aria-labelledby="abook-link">
   <h2 id="abook-link" tabindex="-1">abook.link</h2>
-  <AbookConnection setupEnabled={view?.setupEnabled === true} />
+  {#key abookStatusRevision}
+    <AbookConnection setupEnabled={view?.setupEnabled === true} onSetup={openAbookSetup} />
+  {/key}
 </section>
 </div>
 
@@ -921,6 +974,15 @@
 </section>
 {/if}
 
+{#snippet restartDraftWarning()}
+  {#if restartBlocked}
+    <p id="settings-restart-unsaved" tabindex="-1" class="muted">Save or discard your edits before restarting.</p>
+    {#if connectionDirty}
+      <button type="button" class="button-ghost" onclick={reviewConnectionDrafts}>Review connection edits</button>
+    {/if}
+  {/if}
+{/snippet}
+
 {#if showRestartPanel && view}
 <section class="settings-panel" aria-labelledby="settings-server-restart">
   <h2 id="settings-server-restart" tabindex="-1">Server</h2>
@@ -934,18 +996,18 @@
       A header archive run{restartRun?.provider ? ` on ${restartRun.provider}` : ''}{restartRun?.group ? ` for ${restartRun.group}` : ''} is active.
       Restarting cancels it along with any in-flight searches and uploads.
     </p>
-    {#if dirty}<p id="settings-restart-unsaved" tabindex="-1" class="muted">Save or discard your settings edits before restarting.</p>{/if}
+    {@render restartDraftWarning()}
     <div class="form-actions">
       <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => { restartRun = null; void setRestartState('idle') }}>Keep running</button>
-      <button type="button" class="button-action" bind:this={restartConfirmation} disabled={dirty || restartBusy} onclick={() => restartServer(true)}>{restartBusy ? 'Restarting…' : 'Cancel run and restart'}</button>
+      <button type="button" class="button-action" bind:this={restartConfirmation} disabled={restartBlocked || restartBusy} onclick={() => restartServer(true)}>{restartBusy ? 'Restarting…' : 'Cancel run and restart'}</button>
     </div>
   {:else}
     <p class="muted">Restarting applies saved settings that take effect after restart. In-flight archive runs, searches and uploads are cancelled. The deployment must run under a restart policy such as <code>restart: unless-stopped</code> or the service stays stopped.</p>
     {#if restartState === 'confirm'}
-      {#if dirty}<p id="settings-restart-unsaved" tabindex="-1" class="muted">Save or discard your settings edits before restarting.</p>{/if}
+      {@render restartDraftWarning()}
       <div class="form-actions">
         <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => setRestartState('idle')}>Keep running</button>
-        <button type="button" class="button-action" bind:this={restartConfirmation} disabled={dirty || restartBusy} onclick={() => restartServer()}>{restartBusy ? 'Restarting…' : 'Confirm restart'}</button>
+        <button type="button" class="button-action" bind:this={restartConfirmation} disabled={restartBlocked || restartBusy} onclick={() => restartServer()}>{restartBusy ? 'Restarting…' : 'Confirm restart'}</button>
       </div>
     {:else}
       <button type="button" class="button-ghost" bind:this={restartAction} onclick={() => { restartError = ''; void setRestartState('confirm') }}>Restart server</button>

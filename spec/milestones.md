@@ -141,4 +141,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M92 | **UI review fixes** (ui.md, abook-catalogue.md). Preserve Settings drafts, clarify restart and activity, improve narrow layouts, and distinguish applied catalogue filters. | Verify navigation, settings recovery, live History, archive completion with failures, and catalogue pagination. |
 
+| M93 | **UI follow-up fixes** (ui.md). Preserve saved search metadata on replay, refresh connection and archive status, and keep narrow and short-screen actions usable. | Verify replay with an archive password, restart status and draft protection, background archive completion, setup links, mobile availability, and action-level failure feedback. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

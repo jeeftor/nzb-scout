@@ -130,7 +130,7 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   await page.goto('/');
   await expect(guide.getByText('Public search engines')).toBeVisible();
   await expect(guide.getByText('NZBIndex, BinSearch')).toBeVisible();
-  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/settings');
+  await expect(guide.getByRole('link', { name: 'Add a connection' })).toHaveAttribute('href', '/settings?section=connections#connection-setup');
   await expect(header).toBeEditable();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await checkAccessibility(page);
@@ -162,6 +162,18 @@ test('the first-visit guide keeps Search usable and can be reopened from Setting
   expect((await download).suggestedFilename()).toBe('fixture.nzb');
   expect(searches).toHaveLength(1);
   expect(changes).toEqual([]);
+});
+
+test('Getting started takes a phone user straight to connection setup', async ({ page }) => {
+  await mockAPI(page);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/getting-started');
+  await page.getByRole('link', { name: 'Add a connection', exact: true }).click();
+  await expect(page).toHaveURL(/section=connections#connection-setup$/);
+  const instructions = page.getByText('Configure a setup key', { exact: true });
+  await expect(instructions).toBeFocused();
+  await expect(instructions).toBeInViewport();
+  await expect(page.getByText('Set a setup key in your deployment, then restart nzb-scout.')).toBeVisible();
 });
 
 test('the first-visit guide can be dismissed for the current page without browser storage', async ({ page }) => {
@@ -462,7 +474,7 @@ for (const colorScheme of ['dark', 'light'] as const) {
   });
 }
 
-test('History refreshes running searches in place after a status error', async ({ page }) => {
+test('History refreshes running searches despite a stalled SABnzbd status request', async ({ page }) => {
   await mockAPI(page);
   await page.clock.install();
   const running: Job = { ...job, status: 'running', engines: {}, results: [], hit: undefined, finishedAt: undefined };
@@ -477,13 +489,27 @@ test('History refreshes running searches in place after a status error', async (
     if (statusReads === 1) return route.fulfill({ status: 503, json: { error: { message: 'Temporary failure' } } });
     return route.fulfill({ json: job });
   });
+  let downloadReads = 0;
+  let finishDownload = () => {};
+  const downloadReady = new Promise<void>((resolve) => { finishDownload = resolve; });
+  await page.route(`**/api/v1/sab/status/${send.nzoId}`, async (route) => {
+    downloadReads++;
+    await downloadReady;
+    return route.fulfill({ json: { status: 'completed', percent: 100 } });
+  });
   await page.goto('/history');
   const row = page.getByRole('row').filter({ has: page.getByRole('link', { name: job.query.title, exact: true }) });
   await expect(row.getByText('Searching', { exact: true })).toBeVisible();
   await expect.poll(() => statusReads).toBe(1);
-  await page.clock.runFor(3000);
-  await expect(row.getByRole('list', { name: 'Engines that found results' })).toContainText('NZBIndex');
-  await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  await expect.poll(() => downloadReads).toBe(1);
+  try {
+    await page.clock.runFor(3000);
+    await expect(row.getByRole('list', { name: 'Engines that found results' })).toContainText('NZBIndex');
+    await expect(row.getByText('Paused', { exact: true })).toBeVisible();
+  } finally {
+    finishDownload();
+  }
+  await expect(row.getByText('Completed', { exact: true })).toBeVisible();
   await page.clock.runFor(3000);
   expect(statusReads).toBe(2);
   expect(historyReads).toBe(1);
@@ -540,6 +566,63 @@ test('clear history confirms permanent deletion across filters and can retry whi
   await expect(filter).toHaveValue('');
   expect(historyFilters.at(-1)).toBeNull();
   expect(attempts).toBe(2);
+});
+
+test('Search again from a saved result replays the job on the server', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  const replayId = '01ARZ3NDEKTSV4RRFFQ69G5FAA';
+  let replayRequests = 0;
+  await page.route(`**/api/v1/jobs/${jobId}/repeat`, (route) => {
+    replayRequests++;
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    return route.fulfill({ status: 201, json: { ...job, id: replayId, status: 'running', results: [], hit: undefined } });
+  });
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Search again', exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${replayId}$`));
+  await expect(page.getByText('Searching for posts…')).toBeVisible();
+  expect(replayRequests).toBe(1);
+  expect(searches).toEqual([]);
+});
+
+test('short Send drawer keeps Close and the form reachable with a long subject', async ({ page }) => {
+  await mockAPI(page);
+  await page.setViewportSize({ width: 390, height: 390 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const longJob = { ...job, results: [{ ...job.results[0], subject: 'Example Audiobook EXAMPLE123 ' + 'Vol. 1–12 Full Cast Enhanced Edition '.repeat(14) }] };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: longJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(longJob)}\n\n`,
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await expect(dialog.getByRole('button', { name: 'Close' })).toBeInViewport({ ratio: 1 });
+  const name = dialog.getByLabel('Name', { exact: true });
+  await expect(name).toBeInViewport({ ratio: 1 });
+  await name.fill('Revised title');
+  await expect(name).toHaveValue('Revised title');
+  await dialog.getByLabel('Start paused').check();
+  await expect(dialog.getByLabel('Start paused')).toBeChecked();
+});
+
+test('a failed NZB download shows its error in the result row', async ({ page }) => {
+  await mockAPI(page);
+  let downloads = 0;
+  await page.route(`**/api/v1/results/${resultId}/nzb`, (route) => {
+    if (++downloads === 1) return route.fulfill({ status: 502, json: { error: { message: 'NZB source is unavailable.' } } });
+    return route.fulfill({ contentType: 'application/x-nzb', body: '<nzb/>' });
+  });
+  await page.goto(`/jobs/${jobId}`);
+  const row = page.getByRole('row').filter({ has: page.getByRole('button', { name: 'Example Audiobook EXAMPLE123' }) });
+  const download = row.getByRole('button', { name: 'Download NZB', exact: true });
+  await download.click();
+  await expect(row.getByRole('alert')).toContainText('NZB source is unavailable.');
+  const downloaded = page.waitForEvent('download');
+  await download.click();
+  await downloaded;
+  await expect(row.getByRole('alert')).toHaveCount(0);
 });
 
 test('keyboard search queues a paused result and restores focus after closing the drawer', async ({ page }) => {
@@ -1306,6 +1389,68 @@ test('Headers counts skipped and newly failed positions as processed and qualifi
   await expect(page.locator('dl > div').filter({ hasText: 'Positions failed this run' })).toContainText('500');
 });
 
+test('Headers refreshes missed archive completions and blocks competing group starts', async ({ page }) => {
+  await mockAPI(page);
+  await page.clock.install();
+  const first = 'alt.binaries.first';
+  const other = 'alt.binaries.other';
+  const dataset = (group: string, last: number) => ({
+    provider: 'primary', group, chunkCount: 1, coveredPositions: last, storedBytes: last * 10,
+    savedRanges: [{ first: '1', last: String(last) }],
+  });
+  let saved = 0;
+  let inventoryReads = 0;
+  let archive: components['schemas']['GroupArchiveStatus'] = {
+    state: 'idle', targetPositions: 100, scannedPositions: 40, reusedPositions: 0,
+    fetchedHeaders: 40, storedBytes: 400, elapsedMs: 500,
+  };
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    fields: {
+      'engines.directsearch.provider': { value: 'primary' },
+      'engines.directsearch.groups': { value: [first, other] },
+    },
+  } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
+    { name: 'primary', host: 'news.example.net', connections: 4 },
+  ] }));
+  await page.route('**/api/v1/header-archive', (route) => {
+    inventoryReads++;
+    return route.fulfill({ json: {
+      state: 'ready', availableBytes: 1000000,
+      datasets: [dataset(other, 25), ...(saved ? [dataset(first, saved)] : [])],
+    } });
+  });
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => route.fulfill({ json: {
+    estimatedArticles: 100, firstArticle: '1', lastArticle: '100',
+  } }));
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => {
+    const group = new URL(route.request().url()).searchParams.get('group');
+    return route.fulfill({ json: group === first ? archive : {
+      ...archive, state: 'idle', failedRanges: [{ first: 30, last: 40, attempts: 1, lastError: 'Timed out', updatedAt: createdAt }],
+    } });
+  });
+  await page.goto('/headers');
+  const recent = page.getByRole('button', { name: `Archive recent for ${other}` });
+  await expect(recent).toBeEnabled();
+  await expect(page.getByText('0 of 100 positions saved', { exact: true })).toBeVisible();
+  for (const [positions, startedAt] of [[40, '2026-12-10T10:00:00Z'], [70, '2026-12-10T10:01:00Z']] as const) {
+    saved = positions;
+    archive = { ...archive, state: 'complete', startedAt };
+    await page.clock.runFor(5000);
+    await expect(page.getByText(`${positions} of 100 positions saved`, { exact: true })).toBeVisible();
+  }
+  expect(inventoryReads).toBe(3);
+  archive = { ...archive, state: 'running', startedAt: '2026-12-10T10:02:00Z' };
+  await page.clock.runFor(5000);
+  await expect(page.getByRole('button', { name: `Cancel archive for ${first}` })).toBeEnabled();
+  await expect(page.getByText(`Wait for the archive run for ${first} to finish before starting this group.`)).toBeVisible();
+  const actions = ['Archive recent', 'Continue older', 'Archive all', 'Retry failed ranges'];
+  for (const action of actions) await expect(page.getByRole('button', { name: `${action} for ${other}` })).toBeDisabled();
+  archive = { ...archive, state: 'cancelled' };
+  await page.clock.runFor(1500);
+  for (const action of actions) await expect(page.getByRole('button', { name: `${action} for ${other}` })).toBeEnabled();
+});
+
 test('Headers exposes archive actions and progress without expanding the tools', async ({ page }, testInfo) => {
   // The dense coverage grid renders ~10k cells; give the flow room.
   test.setTimeout(90000);
@@ -1958,15 +2103,25 @@ test('Search keeps a strict group limit in edited and repeated searches', async 
   await expect(limit).toBeChecked();
   await expect(page).toHaveURL(/limit_groups=1/);
 
+  const repeated = { ...limitedJob, id: jobId + '-repeat' };
+  let attempts = 0;
+  await page.route(`**/api/v1/jobs/${jobId}/repeat`, (route) => {
+    expect(route.request().method()).toBe('POST');
+    expect(route.request().postData()).toBeNull();
+    if (++attempts === 1) return route.fulfill({ status: 503, json: { error: { message: 'Could not start the repeat.' } } });
+    return route.fulfill({ status: 201, json: repeated });
+  });
+  await page.route(`**/api/v1/jobs/${repeated.id}`, (route) => route.fulfill({ json: repeated }));
   await page.goto('/history');
-  const repeat = page.getByRole('link', { name: 'Search again', exact: true });
-  await expect(repeat).toHaveAttribute('href', /limit_groups=1/);
+  const repeat = page.getByRole('button', { name: 'Search again', exact: true });
   await repeat.click();
-  await expect.poll(() => searches.length).toBe(2);
-  expect(searches[1]).toMatchObject({ limitGroups: true, groups: [group] });
+  await expect(page.getByRole('alert')).toHaveText('Could not start the repeat.');
+  await repeat.click();
+  await expect(page).toHaveURL(new RegExp(`/jobs/${repeated.id}$`));
+  await expect(page.getByText(`Limited to ${group}`)).toBeVisible();
   await page.goto('/search?header=EXAMPLE123&limit_groups=0&limit_groups=1');
   await expect(page.getByText('Set limit_groups to 0 or 1.')).toBeVisible();
-  expect(searches).toHaveLength(2);
+  expect(searches).toHaveLength(1);
 });
 
 for (const date of ['2026-12-08', undefined]) {
@@ -2094,6 +2249,8 @@ test('dated links still support a live Direct search', async ({ page }) => {
 test('sample and full checks show saved per-provider completeness', async ({ page }) => {
   await mockAPI(page);
   await page.setViewportSize({ width: 320, height: 844 });
+  const scoredJob = { ...job, results: [{ ...job.results[0], complete: 100 }] };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: scoredJob }));
   const checkURL = `**/api/v1/results/${resultId}/check`;
   const requests: { full: boolean }[] = [];
   let current: CheckReport;
@@ -2113,12 +2270,14 @@ test('sample and full checks show saved per-provider completeness', async ({ pag
   await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
     contentType: 'text/event-stream', body: [
       'retry: 500\n',
-      `event: snapshot\ndata: ${JSON.stringify(job)}\n\n`,
+      `event: snapshot\ndata: ${JSON.stringify(scoredJob)}\n\n`,
       current ? `event: check\ndata: ${JSON.stringify({ checkId: current.id, resultId, ...current.providers[0] })}\n\n` : '',
     ].join(''),
   }));
   await page.goto(`/jobs/${jobId}`);
   const row = page.getByRole('button', { name: 'Example Audiobook EXAMPLE123' });
+  const indexer = page.getByText('100% from indexer', { exact: true });
+  await expect(indexer.filter({ visible: true })).toHaveCount(1);
   await row.press('c');
   await expect(page.getByRole('button', { name: 'Checking 30%' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Check all segments' })).toBeDisabled();
@@ -2129,6 +2288,8 @@ test('sample and full checks show saved per-provider completeness', async ({ pag
     ],
   };
   await expect(page.getByRole('button', { name: '94.0%', exact: true })).toBeVisible();
+  await expect(indexer).toHaveCount(0);
+  await expect(page.getByText('100% complete', { exact: false })).toHaveCount(0);
   await expect(page.getByText('94.0% · 94 of 100 present')).toBeVisible();
   await expect(page.getByText('Connection failed.', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
@@ -2448,6 +2609,116 @@ test('Settings tells you which origin setting to change when a test is rejected'
   await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
   await page.getByRole('button', { name: 'Test NZBIndex' }).click();
   await expect(page.getByText(/NZBSCOUT_SERVER_BASE_URL \(YAML server\.base_url\)/)).toBeVisible();
+});
+
+test('Settings finder opens and focuses abook.link setup from Downloads', async ({ page }) => {
+  await mockAPI(page);
+  await page.route('**/api/v1/abook/status', (route) => route.fulfill({ json: { configured: false } }));
+  const fields = { 'abook.api_key': { set: false, source: 'default', editable: true } };
+  for (const endpoint of ['config', 'setup']) {
+    await page.route(`**/api/v1/${endpoint}`, (route) =>
+      route.fulfill({ json: { fields, setupEnabled: true, restartRequired: false } }));
+  }
+  await page.goto('/settings?section=downloads');
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('abook.link');
+  await page.getByRole('link', { name: 'connection setup', exact: true }).click();
+  await expect(page).toHaveURL(/section=connections#abook-setup$/);
+  const setup = page.getByRole('region', { name: 'Connection setup', exact: true });
+  const key = setup.getByLabel('Setup key', { exact: true });
+  await expect(key).toBeFocused();
+  await key.fill('fixture-setup-key');
+  await setup.getByRole('button', { name: 'Unlock setup' }).click();
+  const abookKey = setup.getByLabel('abook.link API key', { exact: true });
+  await expect(abookKey).toBeFocused();
+  await abookKey.fill('fixture-developer-key');
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  await page.getByRole('searchbox', { name: 'Find a setting' }).fill('abook.link');
+  await page.getByRole('link', { name: 'connection setup', exact: true }).click();
+  await expect(abookKey).toBeFocused();
+  await expect(abookKey).toHaveValue('fixture-developer-key');
+});
+
+test('Settings protects connection drafts and refreshes connection status after restart', async ({ page }) => {
+  await mockAPI(page);
+  let saved = false;
+  let restarted = false;
+  let restartRequests = 0;
+  const sabURL = 'https://sab.example.net';
+  for (const endpoint of ['config', 'setup']) {
+    await page.route(`**/api/v1/${endpoint}`, (route) => {
+      if (endpoint === 'setup' && route.request().method() === 'PATCH') saved = true;
+      return route.fulfill({ json: {
+        setupEnabled: true,
+        restartRequired: saved && !restarted,
+        fields: {
+          'sabnzbd.url': {
+            value: restarted ? sabURL : '', source: 'file', editable: true,
+            ...saved && !restarted && { pending: sabURL },
+          },
+          'sabnzbd.api_key': {
+            set: restarted, source: 'file', editable: true,
+            ...saved && !restarted && { pendingSet: true },
+          },
+          'providers.primary.name': { value: 'primary', source: 'file', editable: false },
+          'providers.primary.host': { value: 'news.example.net', source: 'file', editable: true },
+        },
+      } });
+    });
+  }
+  await page.route('**/api/v1/capabilities', (route) => route.fulfill({ json: { sabConfigured: restarted } }));
+  await page.route('**/api/v1/providers', (route) => route.fulfill({
+    json: [{ name: 'primary', host: restarted ? 'refreshed.news.example.net' : 'news.example.net', connections: 4 }],
+  }));
+  await page.route('**/api/v1/engines', (route) => route.fulfill({
+    json: [{ name: 'easynews', enabled: restarted, order: 1 }],
+  }));
+  await page.route('**/api/v1/abook/status', (route) => route.fulfill({ json: { configured: restarted } }));
+  await page.route('**/api/v1/server/restart', (route) => {
+    restartRequests++;
+    restarted = true;
+    return route.fulfill({ status: 202, json: { status: 'restarting' } });
+  });
+  await page.route('**/healthz', (route) => route.fulfill({ contentType: 'text/plain', body: 'ok' }));
+
+  await page.goto('/settings?section=connections#sabnzbd-setup');
+  const setup = page.getByRole('region', { name: 'Connection setup', exact: true });
+  await setup.getByLabel('Setup key', { exact: true }).fill('fixture-setup-key');
+  await setup.getByRole('button', { name: 'Unlock setup' }).click();
+  const sab = setup.getByRole('form', { name: 'Connect SABnzbd' });
+  await sab.getByLabel('SABnzbd URL', { exact: true }).fill(sabURL);
+  await sab.getByLabel('SABnzbd API key', { exact: true }).fill('fixture-sab-key');
+  await sab.getByRole('button', { name: 'Save SABnzbd settings' }).click();
+  await expect(sab.getByText('Credential saved for restart')).toBeVisible();
+
+  await setup.getByText('NNTP providers', { exact: true }).click();
+  const host = setup.getByLabel('NNTP host', { exact: true });
+  await host.fill('unsaved.news.example.net');
+  await page.getByRole('button', { name: 'Review restart', exact: true }).click();
+  const server = page.getByRole('region', { name: 'Server', exact: true });
+  await server.getByRole('button', { name: 'Restart server' }).click();
+  const confirm = server.getByRole('button', { name: 'Confirm restart' });
+  await expect(confirm).toBeDisabled();
+  expect(restartRequests).toBe(0);
+  await server.getByRole('button', { name: 'Review connection edits' }).click();
+  await expect(setup.getByRole('heading', { name: 'Connection setup' })).toBeFocused();
+  await expect(host).toHaveValue('unsaved.news.example.net');
+  await host.fill('news.example.net');
+  await page.getByRole('button', { name: 'Review restart', exact: true }).click();
+  await confirm.click();
+  await expect(server.getByRole('button', { name: 'Restart server' })).toBeVisible({ timeout: 15000 });
+  expect(restartRequests).toBe(1);
+
+  await page.getByRole('button', { name: 'Downloads', exact: true }).click();
+  const downloads = page.getByRole('region', { name: 'SABnzbd', exact: true });
+  await expect(downloads.getByText('API key verified')).toBeVisible();
+  await expect(downloads.getByText('2 available categories')).toBeVisible();
+  await page.getByRole('button', { name: 'Search & engines', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Search engines', exact: true }).getByText('On', { exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Connections', exact: true }).click();
+  await expect(page.getByText('refreshed.news.example.net')).toBeVisible();
+  await expect(page.getByText('Developer key configured.')).toBeVisible();
+  await expect(sab.getByText('Credential set')).toBeVisible();
+  await expect(sab.getByText('Credential saved for restart')).toHaveCount(0);
 });
 
 test('Settings restarts the server and confirms an active archive run', async ({ page }) => {
