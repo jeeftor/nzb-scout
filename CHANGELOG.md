@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.2
+
+- Find and reuse matching successful PR checks when GitHub omits them from the status-filtered lookup, avoiding a redundant set of checks and image builds.
+
 ## 0.28.1
 
 - The User Script tab shows an amber dot when a newer script is available. Userscript 1.0.12 reports its installed version on any Scout page.

@@ -75,9 +75,10 @@ def checked_tree(repo: str, release_commit: str, tree: str) -> tuple[int, int] |
         ):
             continue
 
+        # The API success filter can omit completed runs that report success.
         workflow_url = (
             f"{prefix}/actions/workflows/ci.yml/runs"
-            f"?event=pull_request&head_sha={head_sha}&status=success&per_page=10"
+            f"?event=pull_request&head_sha={head_sha}&per_page=10"
         )
         runs = record(json.loads(api(workflow_url))).get("workflow_runs")
         for run in records(runs):
