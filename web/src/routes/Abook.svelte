@@ -18,8 +18,33 @@
   let error = $state('')
   let searched = $state(false)
   const lifetime = new AbortController()
+  const sessionTTL = 10 * 60 * 1000
+  let userscriptConnected = $state(false)
+  let session = $state<'signed-in' | 'signed-out'>()
+  let sessionExpiry: ReturnType<typeof setTimeout>
+
+  function receiveSession(event: Event) {
+    if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return
+    try {
+      const value: unknown = JSON.parse(event.detail)
+      userscriptConnected = true
+      clearTimeout(sessionExpiry)
+      session = undefined
+      if (!value || typeof value !== 'object' || !('state' in value) || !('at' in value)) return
+      const { state, at } = value
+      if ((state !== 'signed-in' && state !== 'signed-out') || typeof at !== 'number' || !Number.isFinite(at)) return
+      const age = Date.now() - at
+      if (age < 0 || age >= sessionTTL) return
+      session = state
+      sessionExpiry = setTimeout(() => { session = undefined }, sessionTTL - age)
+    } catch {
+      // Ignore invalid reports from the page.
+    }
+  }
 
   onMount(() => {
+    window.addEventListener('nzb-scout:abook-session', receiveSession, { signal: lifetime.signal })
+    window.dispatchEvent(new Event('nzb-scout:request-abook-session'))
     const params = new URLSearchParams(location.search)
     for (const name of filterNames) {
       const value = params.get(name)?.trim()
@@ -34,7 +59,10 @@
       .catch(() => {
         if (!lifetime.signal.aborted) connectionError = 'Could not load the abook.link connection status.'
       })
-    return () => lifetime.abort()
+    return () => {
+      lifetime.abort()
+      clearTimeout(sessionExpiry)
+    }
   })
 
   const draftFilters = $derived.by(() => {
@@ -108,10 +136,22 @@
       <a href="/settings#abook-link">Open connection settings</a>
     </div>
   {:else}
-    <p class="sign-in-note">
-      <strong><a href="https://abook.link/" target="_blank" rel="noopener noreferrer">Sign in to abook.link</a> before opening results.</strong>
-      Use this browser profile. Discussion links can show a page-not-found error when you’re signed out.
-    </p>
+    <div class="sign-in-note">
+      <p role="status">
+        {#if session === 'signed-in'}
+          <strong>Recently signed in to abook.link.</strong>
+        {:else if session === 'signed-out'}
+          <strong>Sign in to abook.link</strong> before opening discussions.
+        {:else}
+          <strong>Forum sign-in is unverified.</strong>
+          Discussion links require a signed-in browser.
+        {/if}
+      </p>
+      <a href="https://abook.link/?nzb_scout_check=1" target="_blank" rel="noopener noreferrer">Check sign-in</a>
+      {#if !userscriptConnected}
+        <a href="/user-script">Install or update the userscript</a>
+      {/if}
+    </div>
     <form class="catalogue-panel" aria-label="Search abook.link" onsubmit={search}>
       <div class="filters">
         <label>Title<input bind:value={draft.title} maxlength="120" type="search" /></label>
@@ -200,6 +240,8 @@
   .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
   .optional { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-block: .75rem .375rem; }
   button { justify-self: start; }
+  .sign-in-note p { margin: 0 0 .375rem; }
+  .sign-in-note a + a { margin-inline-start: .75rem; }
   .pagination { display: grid; gap: .5rem; }
   summary { cursor: pointer; }
   ul { list-style: none; padding: 0; margin: 0; }

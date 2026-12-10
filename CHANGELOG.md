@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.24.0
+
+- The abook.link catalogue shows the recent browser sign-in state reported by the updated userscript and provides a Check sign-in link.
+
 ## 0.23.8
 
 - History preserves archive passwords when repeating a search. A slow SABnzbd status request no longer delays search updates.

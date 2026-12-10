@@ -143,4 +143,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M93 | **UI follow-up fixes** (ui.md). Preserve saved search metadata on replay, refresh connection and archive status, and keep narrow and short-screen actions usable. | Verify replay with an archive password, restart status and draft protection, background archive completion, setup links, mobile availability, and action-level failure feedback. |
 
+| M94 | **abook.link browser sign-in status** (abook-catalogue.md). Show the latest forum session observation beside catalogue search. | Verify signed-in, signed-out, unknown, stale, and missing-script states, and preserve catalogue filters while checking. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

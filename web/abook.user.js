@@ -1,12 +1,14 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.10
+// @version      1.0.11
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
 // @run-at       document-idle
-// @grant        none
+// @grant        GM_getValue
+// @grant        GM_setValue
+// @grant        GM_addValueChangeListener
 // @updateURL    __NZB_SCOUT_SCRIPT_URL__
 // @downloadURL  __NZB_SCOUT_SCRIPT_URL__
 // ==/UserScript==
@@ -15,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.10';
+  const USER_SCRIPT_VERSION = '1.0.11';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -223,15 +225,60 @@
     return row;
   }
 
+  const sessionKey = 'abook-session:' + scoutOrigin;
+  const sessionEvent = 'nzb-scout:abook-session';
+  const sessionRequest = 'nzb-scout:request-abook-session';
+
+  function forumSession(page) {
+    try {
+      const session = JSON.parse(page.querySelector('#flarum-json-payload')?.textContent ?? '{}').session;
+      if (session && Object.hasOwn(session, 'userId')) {
+        const id = session.userId;
+        if (id === 0 || id === '0' || id === null) return 'signed-out';
+        if ((Number.isSafeInteger(id) && id > 0) ||
+            (typeof id === 'string' && /^[1-9][0-9]*$/.test(id))) return 'signed-in';
+      }
+    } catch { /* fall back to the forum navigation */ }
+    if (page.querySelector('.abook-nav--guest, .abook-guest-btn')) return 'signed-out';
+    if (page.querySelector('.abook-nav--member')) return 'signed-in';
+    return null;
+  }
+
+  async function fetchForumSession() {
+    try {
+      const response = await fetch('/', { credentials: 'same-origin', cache: 'no-store' });
+      if (!response.ok) return null;
+      const page = new DOMParser().parseFromString(await response.text(), 'text/html');
+      return forumSession(page);
+    } catch {
+      return null;
+    }
+  }
+
+  function saveForumSession(state) {
+    if (typeof GM_setValue !== 'function') return;
+    try {
+      GM_setValue(sessionKey, state ? { state, at: Date.now() } : null);
+    } catch { /* storage unavailable */ }
+  }
+
+  function watchCatalogueSession() {
+    if (typeof GM_getValue !== 'function') return;
+    function report() {
+      try {
+        const status = GM_getValue(sessionKey, null);
+        const detail = status ? { state: status.state, at: status.at } : null;
+        window.dispatchEvent(new CustomEvent(sessionEvent, { detail: JSON.stringify(detail) }));
+      } catch { /* storage unavailable */ }
+    }
+    window.addEventListener(sessionRequest, report);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) report(); });
+    if (typeof GM_addValueChangeListener === 'function') GM_addValueChangeListener(sessionKey, report);
+    report();
+  }
+
   const returnKey = 'nzb-scout:return-to';
   const returnTTL = 15 * 60 * 1000;
-
-  function fetchGuest() {
-    return fetch('/', { credentials: 'include', cache: 'no-store' })
-      .then(response => response.text())
-      .then(html => html.includes('abook-nav--guest') || html.includes('abook-guest-btn'))
-      .catch(() => false);
-  }
 
   function missingDiscussion() {
     if (!/^\/d\/[1-9][0-9]{0,19}(?:[-/]|$)/.test(location.pathname)) return false;
@@ -265,8 +312,9 @@
   function maybeSignInCard() {
     if (signInPath === location.pathname) return;
     signInPath = location.pathname;
-    fetchGuest().then(guest => {
-      if (guest && missingDiscussion()) signInCard();
+    fetchForumSession().then(session => {
+      if (session) saveForumSession(session);
+      if (session === 'signed-out' && missingDiscussion()) signInCard();
       else document.querySelector('[data-nzb-scout-signin]')?.remove();
     });
   }
@@ -284,8 +332,9 @@
       let saved;
       try { saved = JSON.parse(localStorage.getItem(returnKey) ?? 'null'); } catch { saved = null; }
       if (!saved || Date.now() - saved.at >= returnTTL) { clearInterval(timer); return; }
-      fetchGuest().then(guest => {
-        if (guest) return;
+      fetchForumSession().then(session => {
+        if (session !== 'signed-in') return;
+        saveForumSession(session);
         clearInterval(timer);
         clear();
         location.replace(saved.url);
@@ -358,6 +407,20 @@
     }
   }
 
+  if (location.origin === scoutOrigin) {
+    if (location.pathname === '/abook') watchCatalogueSession();
+    else reportInstall();
+    return;
+  }
+  if (location.origin !== 'https://abook.link') return;
+
+  if (new URLSearchParams(location.search).get('nzb_scout_check') === '1') {
+    void fetchForumSession().then(saveForumSession);
+  } else {
+    const session = forumSession(document);
+    if (session) saveForumSession(session);
+  }
+
   let scanQueued = false;
   function queueScan() {
     if (scanQueued) return;
@@ -387,8 +450,6 @@
     const delays = [300, 1000, 2500];
     if (attempt < delays.length) setTimeout(() => reportInstall(attempt + 1), delays[attempt]);
   }
-  reportInstall();
-
   watchReturn();
   scan();
 })();

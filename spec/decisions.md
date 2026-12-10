@@ -86,3 +86,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 80 | 2026-12-10 | Give in-app action and status colors consistent roles | Use violet for actions, amber for attention, blue for work and coverage, green for confirmation, and red for failure. Use solid warning fills and neutral light surfaces to keep their colors distinct. |
 | 81 | 2026-12-10 | Preserve Settings drafts and use applied filters as the shareable catalogue query | Keep unsaved edits in the page and keep the URL aligned with the results and pagination. |
 | 82 | 2026-12-10 | Replay History searches using the stored request | Reuse the original options and archive metadata without extending the public History representation. |
+| 83 | 2026-12-10 | Report forum sign-in locally through the userscript | Share only the observed state and timestamp with the configured catalogue and expire the display after ten minutes. |

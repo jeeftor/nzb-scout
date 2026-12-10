@@ -28,3 +28,7 @@
 - **1.0 acceptance:** verify the published candidate on an isolated copy of a real deployment, including [upgrade, resume, send, and rollback](testing.md#10-upgrade-and-rollback). Confirm the quick start explains the private or authenticated deployment boundary. SABnzbd is the supported download client for 1.0.
 - **Release cadence:** do not tag per milestone. Publish in batches when a coherent set of verified milestones lands on `master` or when requested, choosing the SemVer bump by content. The final pull request of a release batch carries its own `CHANGELOG.md` entry so the tagged tree matches the CI-tested tree and the fast path applies.
 - **Spec version:** tracks the milestone scope (spec/README.md).
+
+## 2.0 roadmap
+
+NZBGet joins SABnzbd as a supported download client in 2.0. Track the integration in [issue #76](https://github.com/jeeftor/nzb-scout/issues/76).
