@@ -8,6 +8,7 @@ import zlib
 from datetime import UTC, datetime
 from email.utils import format_datetime
 from pathlib import Path
+from time import monotonic, sleep
 from xml.etree import ElementTree as ET
 
 GROUP = "alt.binaries.fixture"
@@ -140,13 +141,20 @@ class NewsHandler(socketserver.StreamRequestHandler):
                 return
         if not self.selected_group:
             self.write_line("412 No newsgroup selected")
-        elif not includes_article(argument):
+            return
+        if not includes_article(argument):
             self.write_line("423 No articles in range")
-        elif argument == f"{ARTICLE_POSITION}-{ARTICLE_POSITION}" and not self.server.resume_marker.exists():
-            # Coverage probes a wider window. Hold only the last archive batch
-            # until Scout cancels its session and the test allows it to resume.
-            self.rfile.read(1)
-        elif field:
+            return
+        if argument == f"{ARTICLE_POSITION}-{ARTICLE_POSITION}":
+            # Coverage probes a wider window. For the final archive request,
+            # wait for the test to acknowledge cancellation before replying.
+            deadline = monotonic() + 20
+            while not self.server.resume_marker.exists():
+                if monotonic() >= deadline:
+                    self.write_line("400 Fixture timed out waiting for archive cancellation")
+                    return
+                sleep(0.05)
+        if field:
             value = OVERVIEW_FIELDS[field]
             self.write_multiline("221 Header follows", f"{ARTICLE_POSITION} {value}".encode("ascii"))
         else:

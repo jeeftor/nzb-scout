@@ -838,7 +838,7 @@ func TestArchiveRunSubdivideBoundMarksFailedAtCurrentSize(t *testing.T) {
 	recorder := &progressRecorder{}
 	err = runFetchPool(t.Context(), dataset, provider, "fixture", group,
 		[]bounds{{First: 1, Last: 8}}, RunOptions{Workers: 1, index: index},
-		&Progress{}, recorder.update, nil, time.Now())
+		&Progress{TargetPositions: 8}, recorder.update, nil, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -106,7 +106,13 @@ test('set up connections, discover a provider, and download an archived post', a
     await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();
     const progress = page.getByRole('progressbar', { name: `Archive progress for ${group}` });
     await expect(progress).toHaveAttribute('value', '10000', { timeout: 15_000 });
-    await page.getByRole('button', { name: `Cancel archive for ${group}` }).click();
+    const [cancellation] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'DELETE' &&
+        new URL(response.url()).pathname === archivePath),
+      page.getByRole('button', { name: `Cancel archive for ${group}` }).click(),
+    ]);
+    expect(cancellation.ok()).toBe(true);
+    await writeFile(resolve(directory, 'resume-overview'), '');
     await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
     await capture('05a-archive-cancelled');
 
@@ -114,7 +120,6 @@ test('set up connections, discover a provider, and download an archived post', a
     await startScout();
     await page.goto('/headers');
     await expect(fetchHeaders).toHaveText('Fetch 1 missing positions');
-    await writeFile(resolve(directory, 'resume-overview'), '');
     await page.getByLabel(`Archive tools for ${group}`, { exact: true }).click();
     await page.getByRole('button', { name: `Archive all for ${group}`, exact: true }).click();
     await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();

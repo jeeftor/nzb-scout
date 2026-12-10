@@ -1288,12 +1288,14 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 	mu.Lock()
 	deferred = nil
 	deferredPositions = 0
-	drained := cursor >= len(tasks) && len(pending) == 0 && inflight == 0
+	// Cancellation can release a claimed batch without saving it.
+	processed := progress.ScannedPositions + progress.ReusedPositions + progress.SkippedFailedPositions + progress.FailedPositions
+	complete := processed == progress.TargetPositions
 	mu.Unlock()
 	emit()
 
 	if cause := context.Cause(runCtx); cause != nil {
-		if drained && (errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded)) {
+		if complete && (errors.Is(cause, context.Canceled) || errors.Is(cause, context.DeadlineExceeded)) {
 			return nil
 		}
 		return cause
