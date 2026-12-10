@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.0
+
+- Archive runs now subdivide batches that exhaust their retry budget: an exhausted chunk splits into halves that re-enter the fetch queue, recursing down to single-article batches, so scattered dead articles mark failed precisely while neighboring live positions still save. Subdivision is bounded per run and provider-outage aborts still apply.
+- Settings → Advanced gains a **Restart server** action: saved changes that need a restart can be applied from the UI. The service drains and exits so the container restart policy brings it back; an active archive run requires confirmation before it is cancelled.
+
 ## 0.22.0
 
 - Archive runs no longer stall or die on dead article ranges: a batch that hits transient NNTP failures moves to a deferred queue and the worker keeps fetching later batches, revisiting deferred work when its backoff elapses. Batches that exhaust their retry budget are marked failed and the run continues; consecutive failures or session-level outages still abort the run so a sick provider cannot poison the index. Deferred batches show in the activity feed and a "Batches deferred" total.
