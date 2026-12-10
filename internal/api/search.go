@@ -59,6 +59,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	if options.Config != nil {
 		mountSettingsOperations(routes, handlers)
 	}
+	mountServer(routes, handlers)
 	mux.Handle("/api/v1/", authenticate(routes))
 }
 

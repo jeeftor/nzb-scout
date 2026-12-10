@@ -312,6 +312,38 @@ paths:
               schema: {$ref: '#/components/schemas/ErrorReply'}
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/server/restart:
+    post:
+      operationId: restartServer
+      summary: Restart the server to apply saved settings
+      description: >-
+        Ask the process to shut down cleanly so a container restart policy
+        (restart: unless-stopped or equivalent) brings it back with the saved
+        configuration active. The response is sent before shutdown begins;
+        poll a health endpoint until the service returns. While a header
+        archive run is active the request returns 409 with the run state unless
+        the JSON body carries {"confirm": true}, which cancels the run before
+        shutdown proceeds. In-flight searches are cancelled during shutdown.
+        Deployments without a restart policy leave the service stopped.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                confirm:
+                  type: boolean
+                  description: Cancel the active header archive run and restart anyway.
+      responses:
+        '202': {$ref: '#/components/responses/RestartAccepted'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/RestartConflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/setup:
     get:
       operationId: getSetup
@@ -1111,6 +1143,16 @@ components:
       content:
         application/json:
           schema: {$ref: '#/components/schemas/Problem'}
+    RestartAccepted:
+      description: The server is shutting down and will return after the container restart policy restarts it.
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RestartStatus'}
+    RestartConflict:
+      description: 'A header archive run is active; resubmit with {"confirm": true} to cancel it and restart.'
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/RestartConflict'}
     InvalidRequest:
       description: Invalid request body or parameters.
       content:
@@ -1675,6 +1717,25 @@ components:
       required: [error]
       properties:
         error: {$ref: '#/components/schemas/Problem'}
+    RestartStatus:
+      type: object
+      required: [status]
+      properties:
+        status: {type: string, example: restarting}
+    RestartRun:
+      type: object
+      required: [provider, group, state, elapsedMs]
+      properties:
+        provider: {type: string}
+        group: {type: string}
+        state: {type: string}
+        elapsedMs: {type: integer, format: int64}
+    RestartConflict:
+      type: object
+      required: [error, run]
+      properties:
+        error: {$ref: '#/components/schemas/Problem'}
+        run: {$ref: '#/components/schemas/RestartRun'}
     Readiness:
       type: object
       required: [status]

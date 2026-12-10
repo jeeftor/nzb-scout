@@ -73,6 +73,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | DELETE | `/history` | | `204` after permanently deleting finished jobs. Return `409 history_busy` while search or result work is active. |
 | GET | `/config` | | Redacted effective settings, sources, editability and any saved changes awaiting restart |
 | PATCH | `/config` | [Partial config](config.md#settings-api) | Updated settings and restart status. `409` for a locked field or read-only config. `400` for an invalid edit. |
+| POST | `/server/restart` | optional `{ confirm }` | `202` before shutdown begins; poll a health endpoint until the service returns. `409` with the active run's state while a header archive run is active unless `confirm` is true, which cancels the run first. In-flight searches are cancelled during shutdown. |
 | GET, PATCH | `/setup` | `X-NZB-Scout-Setup-Key` and optional partial config on PATCH | Active settings, sources, locks and pending changes. PATCH supports connection destinations and write-only credentials. |
 | POST | `/setup/sab/probe` | `X-NZB-Scout-Setup-Key` and `{ url }` | Verify that the selected address serves a SABnzbd version response without sending an API key. |
 | POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` and optional `{ url?, apiKey? }` | Verify category access using saved settings or permitted draft values. Require a freshly entered key for a different destination. |
