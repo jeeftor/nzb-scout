@@ -420,6 +420,79 @@ test('userscript leaves the not-found page alone for members', async ({ page }) 
   await expect(page.locator('[data-nzb-scout-signin]')).toHaveCount(0);
 });
 
+test('catalogue shows only recent browser sign-in state from the userscript', async ({ page, context, baseURL }) => {
+  if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
+  const origin = new URL(baseURL).origin;
+  const key = `abook-session:${origin}`;
+  type SessionReport = { state: string; at: number } | null;
+  let saved: SessionReport = null;
+  let sessionID: number | undefined = 0;
+  await context.route(`${forum}/**`, (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><script id="flarum-json-payload" type="application/json">${JSON.stringify({
+      session: { userId: sessionID, csrfToken: 'fixture-forum-csrf' },
+    })}</script><main>Forum</main>`,
+  }));
+  await page.route(`${origin}/api/**`, (route) => route.fulfill({ json: {} }));
+  await page.route(`${origin}/api/v1/abook/status`, (route) => route.fulfill({ json: { configured: true } }));
+  await page.route(`${origin}/version`, (route) => route.fulfill({ json: { version: 'dev' } }));
+  await page.clock.install();
+  await page.goto('/abook');
+  await expect(page.getByText('Forum sign-in is unverified.')).toBeVisible();
+  const install = page.getByRole('link', { name: 'Install or update the userscript' });
+  await expect(install).toBeVisible();
+  await page.getByLabel('Title', { exact: true }).fill('Example title');
+
+  // Simulate a userscript manager's storage in each page execution context.
+  await page.evaluate(() => {
+    let report: unknown = null;
+    let listener: (() => void) | undefined;
+    Object.assign(window, {
+      GM_getValue: () => report,
+      GM_addValueChangeListener: (_key: string, next: () => void) => { listener = next; },
+      fixtureSession: (next: unknown) => { report = next; listener?.(); },
+    });
+  });
+  await installFixture(page, origin);
+  await expect(install).toHaveCount(0);
+  const opened = context.waitForEvent('page');
+  await page.getByRole('link', { name: 'Check sign-in' }).click();
+  const forumPage = await opened;
+  await forumPage.waitForURL(`${forum}/?nzb_scout_check=1`);
+  await forumPage.exposeFunction('fixtureSaveSession', (storageKey: string, value: SessionReport) => {
+    expect(storageKey).toBe(key);
+    saved = value;
+  });
+  await forumPage.addInitScript(() => {
+    const fixture = window as unknown as { fixtureSaveSession: (key: string, value: unknown) => void };
+    Object.assign(window, { GM_setValue: fixture.fixtureSaveSession });
+  });
+  await forumPage.reload();
+  await installFixture(forumPage, origin);
+  await expect.poll(() => saved).toEqual({ state: 'signed-out', at: expect.any(Number) });
+  const apply = (report: SessionReport) => page.evaluate((value) => {
+    (window as unknown as { fixtureSession: (data: unknown) => void }).fixtureSession(value);
+  }, report);
+  await apply({ state: 'signed-out', at: await page.evaluate(() => Date.now()) });
+  await expect(page.getByText('Sign in to abook.link', { exact: true })).toBeVisible();
+
+  sessionID = 42;
+  await forumPage.reload();
+  await installFixture(forumPage, origin);
+  await expect.poll(() => saved).toEqual({ state: 'signed-in', at: expect.any(Number) });
+  await apply({ state: 'signed-in', at: await page.evaluate(() => Date.now()) });
+  await expect(page.getByText('Recently signed in to abook.link.')).toBeVisible();
+  await expect(page.getByLabel('Title', { exact: true })).toHaveValue('Example title');
+  await page.clock.fastForward(10 * 60_000 + 1);
+  await expect(page.getByText('Forum sign-in is unverified.')).toBeVisible();
+
+  sessionID = undefined;
+  await forumPage.reload();
+  await installFixture(forumPage, origin);
+  await expect.poll(() => saved).toBeNull();
+  await forumPage.close();
+});
+
 async function scriptVersion() {
   const source = await readFile(new URL('../abook.user.js', import.meta.url), 'utf8');
   const version = /const USER_SCRIPT_VERSION = '([^']+)'/.exec(source)?.[1];

@@ -7,7 +7,7 @@ Let users search the abook.link release catalogue from nzb-scout and open a matc
 ## User flow
 
 1. An administrator configures a read-only developer key, if their forum account has catalogue access. Settings includes [the forum’s key-creation guide](https://abook.link/d/112498-making-an-api-key). In **Settings → Connections**, show availability and provide an explicit connection check.
-2. Users open the **abook.link** tab. Above the search form, link to the forum and remind users to sign in before opening a discussion. They enter one or more filters. Title, author, narrator, series, and board each work on their own. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
+2. Users open the **abook.link** tab. Above the search form, show whether the userscript recently saw a signed-in or signed-out forum session and offer a check in a new abook.link tab. They enter one or more filters. Title, author, narrator, series, and board each work on their own. Show the release title, author, available metadata, and forum link. Use **Load more** when the server returns another page.
 3. **Open discussion** opens the canonical HTTPS forum link in a new tab. From the forum, the user can thank the post and start a Usenet search using the installed script. Catalogue browsing creates no Usenet search jobs.
 
 Catalogue search is optional. Without a key, the tab explains the requirement and links to Settings and the Usenet search and userscript remain available. Metadata can be missing on older posts. Explain that narrator filtering covers structured releases.
@@ -48,3 +48,9 @@ The browser calls `GET /api/v1/abook/status` for the configured state, `GET /api
 ## Board filter
 
 The catalogue board filter accepts a manually entered board slug, using the slug from the board's forum URL. Scout does not store or fetch forum credentials; discussion access stays with the browser's own sign-in session.
+
+## Browser sign-in status
+
+Use the installed userscript to read the forum's session state on abook.link. Store only the last observed signed-in or signed-out state and its timestamp in the userscript manager, scoped to the configured Scout origin. The script passes only those fields to the catalogue UI. The developer key continues to authorize catalogue queries independently.
+
+Show the result as a recent observation for up to ten minutes. Missing, stale, unrecognized, and failed checks have an unknown state. **Check sign-in** opens abook.link in a new tab with a fresh browser session check. When the script reports a changed result, the catalogue updates without losing filters or results. Without a compatible script, show a link to installation and leave the forum links usable. The feature makes no authenticated cross-origin calls and keeps session cookies, tokens, credentials and identifiers on the forum.

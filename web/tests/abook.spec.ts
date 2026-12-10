@@ -39,11 +39,11 @@ test('searches abook.link and retries a page without losing results or submitted
 
   await page.goto('/abook');
   await expect(page.getByRole('navigation').getByRole('link', { name: 'abook.link' })).toHaveAttribute('aria-current', 'page');
-  const signIn = page.getByRole('link', { name: 'Sign in to abook.link', exact: true });
+  const signIn = page.getByRole('link', { name: 'Check sign-in', exact: true });
   await expect(signIn).toBeVisible();
-  await expect(signIn).toHaveAttribute('href', 'https://abook.link/');
+  await expect(signIn).toHaveAttribute('href', 'https://abook.link/?nzb_scout_check=1');
   await expect(signIn).toHaveAttribute('target', '_blank');
-  await expect(page.getByText(/page-not-found error/)).toBeVisible();
+  await expect(page.getByText('Forum sign-in is unverified.')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Search catalogue' })).toBeDisabled();
   await page.getByLabel('Title', { exact: true }).fill('Glass Meridian');
   await expect(page).toHaveURL(/\/abook$/);
