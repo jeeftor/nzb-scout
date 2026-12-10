@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.28.1
+
+- The User Script tab shows an amber dot when a newer script is available. Userscript 1.0.12 reports its installed version on any Scout page.
+
 ## 0.28.0
 
 - Headers leads with the missing-position count and one fetch action. Small newest-only gaps use catch-up, and historical backfills ask for confirmation.

@@ -3,6 +3,9 @@
   import unlockedImage from '../../../docs/images/02-unlocked.webp';
   import resultsImage from '../../../docs/images/03-results.webp';
   import sendImage from '../../../docs/images/04-send.webp';
+  import { bundledUserscriptVersion, userscriptUpdateAvailable } from '../lib/userscript';
+
+  let { onInstalledVersion }: { onInstalledVersion: (version: string) => void } = $props();
   const title = 'User Script';
   const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
     || window.location.origin;
@@ -17,29 +20,20 @@
   }
 
   const browser = browserName(navigator.userAgent);
-  const scriptVersion: string = import.meta.env.NZBSCOUT_USERSCRIPT_VERSION;
   let installStatus = $state<HTMLElement>();
   let installedVersion = $state<string>();
-  const updateAvailable = $derived(installedVersion ? isNewerVersion(scriptVersion, installedVersion) : false);
-
-  function isNewerVersion(available: string, installed: string) {
-    if (!available) return false;
-    const installedParts = installed.split('.').map(Number);
-    const availableParts = available.split('.').map(Number);
-    for (let index = 0; index < availableParts.length; index++) {
-      if (availableParts[index] !== installedParts[index]) return availableParts[index] > installedParts[index];
-    }
-    return false;
-  }
+  const updateAvailable = $derived(userscriptUpdateAvailable(installedVersion));
 
   // Older installed scripts report by updating this element's text.
   $effect(() => {
     const status = installStatus;
     if (!status) return;
     const readVersion = () => {
-      installedVersion = status.dataset.userscriptState === 'installed'
+      const reportedVersion = status.dataset.userscriptState === 'installed'
         ? /v(\d+\.\d+\.\d+)$/.exec(status.textContent?.trim() ?? '')?.[1]
         : undefined;
+      installedVersion = reportedVersion;
+      if (reportedVersion) onInstalledVersion(reportedVersion);
     };
     const observer = new MutationObserver(readVersion);
     observer.observe(status, { attributes: true, attributeFilter: ['data-userscript-state'], childList: true, characterData: true, subtree: true });
@@ -97,7 +91,7 @@
     {#if updateAvailable}
       <div class="install-status" role="status">
         <h3 class="warning-title">Userscript update available</h3>
-        <p>You have v{installedVersion}. This server offers v{scriptVersion}.</p>
+        <p>You have v{installedVersion}. This server offers v{bundledUserscriptVersion}.</p>
       </div>
     {/if}
     <div class="install-status" bind:this={installStatus} hidden={updateAvailable} data-userscript-status data-userscript-state="missing" role="status">
