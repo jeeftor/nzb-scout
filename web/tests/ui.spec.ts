@@ -1741,9 +1741,9 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(page.locator('dl > div').filter({ hasText: 'Batches deferred' })).toContainText('1');
   expect(starts).toEqual([{ positions: 1000000, workers: 4 }]);
   await expect(page.getByText('22.5 s', { exact: true })).toBeVisible();
-  const rate = page.locator('dl > div').filter({ hasText: 'Headers/min' });
+  const rate = page.locator('dl > div').filter({ has: page.getByText('Average headers/min', { exact: true }) });
   const estimate = page.locator('dl > div').filter({ hasText: 'Estimated time left' });
-  await expect(rate).toHaveText('Headers/min5,000');
+  await expect(rate).toHaveText('Average headers/min5,000');
   await expect(estimate).toHaveText('Estimated time left20 min');
   await expect(estimate).toBeInViewport();
   // Hovering a fetching cell scrolls the grid into view, so check the
@@ -1763,7 +1763,8 @@ test('Headers exposes archive actions and progress without expanding the tools',
   await expect(chips.getByText('Running', { exact: true })).toHaveCount(0);
   await expect(fetchingCells).toHaveCount(0);
   await expect(workerStrip).toHaveCount(0);
-  await expect(chips.getByText('20,000 saved', { exact: true })).toBeVisible();
+  const stats = page.getByLabel(`Archive and index statistics for ${group}`);
+  await expect(stats.locator('div').filter({ hasText: 'Saved positions' }).locator('dd')).toHaveText('20,000');
   await expect(chips.getByText('70% of retention', { exact: true })).toBeVisible();
   await expect(chips.getByText('2 failed ranges', { exact: true })).toBeVisible();
   const failedStrip = page.locator('.failed-strip');
@@ -1959,8 +1960,9 @@ test('Headers imports saved batches and searches individual indexed articles wit
   await page.getByText('Archive tools', { exact: true }).click();
   const index = page.getByRole('region', { name: 'SQLite header index' });
   await index.getByRole('button', { name: 'Import saved headers', exact: true }).press('Enter');
-  await expect(index.getByText('1,000,000', { exact: true })).toBeVisible();
-  await expect(index.getByText('140 MB', { exact: true })).toBeVisible();
+  const stats = page.getByLabel('Archive and index statistics for alt.binaries.mp3.abooks');
+  await expect(stats.getByText('1,000,000', { exact: true })).toBeVisible();
+  await expect(stats.getByText('140 MB', { exact: true })).toBeVisible();
   await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
   await index.getByRole('button', { name: 'Search index', exact: true }).press('Enter');
   await expect(index.getByRole('list', { name: 'Matching articles' }).getByRole('listitem')).toHaveCount(2);
@@ -2006,7 +2008,7 @@ test('Headers offers a legacy rebuild and keeps preview search enabled', async (
   await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
   await index.getByRole('button', { name: 'Search index', exact: true }).click();
   await expect(index.getByText('Compact index ready', { exact: false })).toBeVisible();
-  await expect(index.getByText('80 MB', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('Archive and index statistics for alt.binaries.mp3.abooks').getByText('80 MB', { exact: true })).toBeVisible();
   await expect(index.getByRole('button', { name: 'Rebuild compact index' })).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.26.0
+
+- Headers shows saved and indexed counts, estimated batches awaiting import, SQLite size, and archive throughput together.
+
 ## 0.25.0
 
 - Getting started now checks SABnzbd, Easynews, NNTP, and header archiving and links to the relevant setup or test control.

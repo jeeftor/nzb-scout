@@ -147,4 +147,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M95 | **Guided connection setup.** Show each optional connection task and direct users to the relevant setup controls (onboarding.md). | Verify task permissions, pending restart state, direct links, and the Search shortcut. |
 
+| M96 | **Archive and SQLite stats.** Show archive coverage and SQLite index progress together (header-index-pilot.md). | Verify saved positions and indexed headers stay distinct and pending counts and speed refresh during a run. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
