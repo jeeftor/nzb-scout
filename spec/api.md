@@ -46,7 +46,7 @@ One-shot response fields:
 - `202`: the job is still running. The `Location` header points to `/api/v1/jobs/{id}`. A timeout or client disconnect does not cancel the job. `wait=0` returns immediately when the job is still running.
 - `409`: the job was cancelled while the one-shot caller was waiting.
 - `502`: an upstream failure prevented the search, NZB fetch, or send from completing. The response includes the job and the error.
-- `503`: no requested engine is available or the active-job limit is reached.
+- `503`: no requested engine is available or the active-job limit is reached, or a job state update could not be saved. If the error reports an unknown send outcome, check the SABnzbd queue before submitting again.
 
 For `send=1`, poll the original job URL after `202`. The job carries a `send` outcome with `pending`, `sending`, `sent`, `failed`, `unknown`, or `skipped` status. A successful outcome includes the send record with its SABnzbd ID. An unknown outcome means SABnzbd may already have accepted the upload. Check its queue before sending again. Each new one-shot GET creates a new job. An interrupted send is never retried automatically.
 
@@ -57,6 +57,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 |---|---|---|---|
 | POST | `/jobs` | `Query`, or a standalone `{ "nzblnk": "…" }` (M3) | `201 Job` |
 | GET | `/jobs/{id}` | | `Job` |
+| GET | `/jobs/{id}/sends` | | Confirmed `SendRecord[]` for this job, newest first. Returns an empty list for an existing job without sends. |
 | POST | `/jobs/{id}/repeat` | | `201 Job`. Start a new search with the stored query, including archive metadata. Return a new job location. This action never repeats an upload. |
 | DELETE | `/jobs/{id}` | | Request cancellation, `204`. Return `409` if the SABnzbd upload already started. |
 | GET | `/jobs/{id}/events` | | SSE (below) |
@@ -88,6 +89,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | GET | `/openapi.json` | | the spec |
 
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
+- **Archive failures:** failure ranges preserve numeric `first`/`last` for existing clients and provide exact decimal `firstPosition`/`lastPosition` for browser clients. When failed marks cannot be read, archive status includes `failedRangesError`.
 - **Limits:** request bodies are capped at 1 MiB.
 - **SABnzbd setup:** changing a saved address with an existing key requires an explicit replacement or empty key in the same PATCH.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.

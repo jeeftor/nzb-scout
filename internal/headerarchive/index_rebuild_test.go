@@ -284,3 +284,70 @@ func TestPublishCompactIndexDoesNotReplaceDestination(t *testing.T) {
 		t.Fatalf("publication changed the destination: %q, %v", data, err)
 	}
 }
+
+func TestCompactRebuildSwitchesLiveArchiveLedger(t *testing.T) {
+	fixture, dataset := timelineFixture(t)
+	ctx := t.Context()
+	dataDir := t.TempDir()
+	pilot := NewPilot(ctx, fixture.root, dataDir, nil)
+	index := NewIndexPilot(ctx, fixture.root, dataDir, nil)
+	index.CoordinateArchive(pilot)
+	seedLegacyIndex(t, index.index, ctx)
+	writeTimelineChunk(t, dataset, bounds{1, 1}, indexArticle(1, time.Now().UTC(), "retained"))
+
+	ledger, err := pilot.rangeIndex(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = ledger.Close() })
+	mark := func(batch bounds) {
+		t.Helper()
+		if err := ledger.MarkFailed(ctx, indexTestProvider, indexTestGroup, batch, errors.New("fixture retry exhausted")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mark(bounds{2, 2})
+	if err := index.index.Rebuild(ctx, func(progress RebuildProgress) {
+		if progress.RebuildBatches == 1 {
+			mark(bounds{3, 3})
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	cleared, err := pilot.ClearFailed(indexTestProvider, indexTestGroup)
+	if err != nil || cleared != 2 {
+		t.Fatalf("clear after rebuild = %d, %v, want 2", cleared, err)
+	}
+	mark(bounds{4, 4})
+
+	restarted := NewPilot(ctx, fixture.root, dataDir, nil)
+	t.Cleanup(func() { _ = restarted.index.Close() })
+	status := restarted.Status(indexTestProvider, indexTestGroup)
+	if status.FailedRangesError != "" || len(status.FailedRanges) != 1 || status.FailedRanges[0].First != 4 {
+		t.Fatalf("restarted archive must only see the new mark: %+v", status)
+	}
+}
+
+func TestArchiveStatusRetriesUnavailableLedger(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "data")
+	if err := os.WriteFile(dataDir, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pilot := NewPilot(t.Context(), t.TempDir(), dataDir, nil)
+	t.Cleanup(func() { _ = pilot.index.Close() })
+	if got := pilot.Status(indexTestProvider, indexTestGroup); got.FailedRangesError == "" {
+		t.Fatalf("status silently hid the ledger failure: %+v", got)
+	}
+	if err := os.Remove(dataDir); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(dataDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if got := pilot.Status(indexTestProvider, indexTestGroup); got.FailedRangesError != "" {
+		t.Fatalf("status could not recover from the path failure: %+v", got)
+	}
+	if _, err := pilot.ClearFailed(indexTestProvider, indexTestGroup); err != nil {
+		t.Fatalf("ledger still unavailable after path recovery: %v", err)
+	}
+}

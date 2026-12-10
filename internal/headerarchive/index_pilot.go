@@ -42,6 +42,11 @@ func NewIndexPilot(ctx context.Context, archiveRoot, dataDir string, logger *slo
 	}
 }
 
+// CoordinateArchive switches the archive to the compact ledger on publication.
+func (p *IndexPilot) CoordinateArchive(archive *Pilot) {
+	p.index.archiveRanges = archive.index
+}
+
 // Status reads the latest job state for the requested group.
 func (p *IndexPilot) Status(ctx context.Context, provider, group string) (IndexStatus, error) {
 	dataset := indexDataset{provider, group}

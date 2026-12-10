@@ -64,8 +64,8 @@ curl -i 'http://127.0.0.1:8080/api/v1/jobs' \
   -d '{"nzblnk":"nzblnk:?h=KNOWN_TEST_HEADER&t=Example"}'
 ```
 
-Append `/events` to the job's `Location` URL and use `curl -N` to confirm the stream starts with a snapshot and stays open for later sends. Verify the job and its sends are visible in `/api/v1/history`, including when following a returned `nextCursor` with the `limit` and `q` filters.
+Append `/events` to the job's `Location` URL and use `curl -N` to confirm the stream starts with a snapshot and stays open for later sends. Verify that `GET /api/v1/jobs/{id}/sends` returns only that job's sends. Verify the same job and its sends appear in `/api/v1/history`, including when following a returned `nextCursor` with the `limit` and `q` filters.
 
 ### Direct search and availability
 
-Configure an NNTP provider and use **Test connection** in Settings. Enter a known header, newsgroup, and post date in Search and choose **Direct search** under **Search engine options**. Verify progress, download the generated NZB, and check the reported availability for sample and full checks. If enabled, verify NZBKing separately using a known header.
+Configure an NNTP provider and use **Test connection** in Settings. Archive and index a known header, then enter it in **NZB Search**. Select only **Direct search** under **Search engine options** and search without a date. To test live Direct search separately, open `/search?header=KNOWN_TEST_HEADER&group=alt.binaries.mp3.abooks&date=YYYY-MM-DD&engines=directsearch` with the test header, group, and date. Verify progress, download the generated NZB, and run both sample and full availability checks. If enabled, verify NZBKing separately using a known header.

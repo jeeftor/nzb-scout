@@ -1,6 +1,6 @@
 # nzb-scout user guide
 
-[Deploy with Docker Compose](#deploy-with-docker-compose) · [Search and send](#search-and-send) · [Install the abook.link userscript](#install-the-abooklink-userscript) · [Update and troubleshoot](#update-and-troubleshoot)
+[Deploy with Docker Compose](#deploy-with-docker-compose) · [Search and send](#search-and-send) · [Archive headers](#archive-headers) · [Install the abook.link userscript](#install-the-abooklink-userscript) · [Update and troubleshoot](#update-and-troubleshoot)
 
 Use nzb-scout to find a Usenet post by its header, download an NZB, or send it to SABnzbd. The header is the search string supplied with the release. The optional title names the job in SABnzbd, and the optional archive password lets SABnzbd unpack it.
 
@@ -10,21 +10,17 @@ Use nzb-scout to find a Usenet post by its header, download an NZB, or send it t
 
 You need Docker with Compose and a browser. You can search public indexers and download NZBs as soon as the app starts.
 
-1. Create a deployment directory and download the Compose file from the release you want to run.
+1. Create a new deployment directory, then use one version for the Compose file and image. Set `version` to the release you want to run. [Releases](https://github.com/jeeftor/nzb-scout/releases)
 
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.23.4/compose.yaml -o compose.yaml
+   version=0.29.0
+   curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
+   printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
 
-2. Create a `.env` file to pin the image version.
-
-   ```dotenv
-   NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:0.23.4
-   ```
-
-3. Start the service and confirm the version. Docker creates the config and data volumes on first start.
+2. Start the service and confirm the version. Docker creates the config and data volumes on first start.
 
    ```sh
    docker compose config --quiet
@@ -38,13 +34,14 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 
 ### Connect optional services
 
-Open **Getting started** from Settings to review SABnzbd, Easynews, NNTP, and header archive setup. You can search before or after connecting any of them. To enable browser setup, download the override and create a separate secret for administrators. The setup key unlocks connection settings. Keep it separate from your SABnzbd API key.
+From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/jeeftor/nzb-scout/v0.23.4/compose.setup.yaml -o compose.setup.yaml
+version=0.29.0
+curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
-(umask 077 && openssl rand -hex 24 > secrets/setup_key)
+(umask 077 && set -C && openssl rand -hex 24 > secrets/setup_key)
 chmod 0444 secrets/setup_key
 docker compose -f compose.yaml -f compose.setup.yaml up -d
 ```
@@ -74,7 +71,7 @@ The first time you open Search, **Get started** explains how to search and links
 
 1. Open **Search**, enter a known header, and optionally add a title and archive password. Pasting an NZBLNK into **Header** fills the form and starts searching. Open **Search from a URL** under **Search shortcuts** for examples. Use `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching, `%20` for a space, and `%2B` for a literal plus sign.
 2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
-3. Select **Download NZB** to export the result. If you connected SABnzbd, you can select **Send to SABnzbd** and confirm the name, archive password and category. For your first test, select **Start paused** and check the queue in SABnzbd.
+3. Select **Download NZB** to export the result. If you connected SABnzbd, select **Send to SABnzbd** and review the name, archive password, and category. On your first send, select **Start paused**, confirm the send, then check the job name, category, and paused state in SABnzbd. Resume the job there when you’re ready.
 
 To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
 
@@ -98,7 +95,14 @@ Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 rece
 
 ### Archive headers
 
-To enable the header archive, point `NZBSCOUT_HEADER_ARCHIVE_DIR` at an existing archive mount, for example `/header-archive`. View its active value in **Settings → Advanced → Storage**. On that filesystem, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Restart nzb-scout, then open **Headers** to see mount status, available space, and saved ranges. Use **Fetch missing headers** to catch up or review a backfill. Open **Archive tools** to select a manual run size and fetch speed. Use **Archive recent** to save the latest positions or **Continue older** to extend the saved range toward the provider’s retention limit. You can cancel a run and continue later. Completed batches stay on disk and are reused after restarting nzb-scout. For a full backfill, choose **Archive all** and confirm. It works from the oldest to the newest position reported by the provider at the start. A full run may take hours and use significant space. Choose **Fetch missing headers** again to resume using your saved batches. The run shows elapsed time, progress, headers saved per minute, and estimated time remaining. The rate and estimate come from newly processed batches. Storage totals and the retention timeline refresh while batches are saved and again when the run stops. The run-size selector applies to Archive recent and Continue older. Each saved batch covers up to 10,000 positions. The **Article position coverage** loads automatically and shows where batches cover the provider’s retained range, with newest positions on the left and oldest on the right. Choose **Show monthly counts** to see a calendar and table of saved headers by month. Open **Archive tools** to sample headers or manage the SQLite index. **Search saved subjects** shows matching indexed articles without a date. Keep `data_dir` on local storage. [Header archive setup and storage layout](../spec/header-archive-pilot.md)
+1. Mount a writable archive directory in the container, such as `/header-archive`, and set `NZBSCOUT_HEADER_ARCHIVE_DIR` to that path. At the mount root, create `.nzb-scout-header-archive` containing `nzb-scout-header-archive-v1`. Keep the local SQLite data in `data_dir`. [Archive mount layout and behavior](../spec/header-archive-pilot.md)
+2. Restart Scout and open **Headers**. Check **Archive storage** for the mount status and available space. For a configured Direct search group, choose **Fetch … missing positions**. Scout can fetch a small gap at the newest end immediately. A first archive or historical backfill asks you to confirm. A full backfill may take hours and use significant disk space.
+3. Use **Cancel** to stop a run. Completed batches stay on disk. Run the same action again after a restart and check **Positions reused**. Progress shows elapsed time, fetch rate, and estimated time remaining once enough new work has completed. Scout imports saved batches into SQLite automatically unless you’ve disabled automatic import.
+4. In **NZB Search → Search engine options**, choose **Direct search** to search archived headers without a post date. Use **Check availability** on the result before sending the NZB.
+
+![A resumed archive run shows 10,000 positions reused](screenshots/archive-reused.webp)
+
+**Archive tools** contains the manual run size, fetch speed, **Archive recent**, **Continue older**, **Archive all**, header samples, and index tools. **Archive all** works from the oldest to the newest position reported by the provider when the run starts. Each completed batch covers up to 10,000 positions. The **Article position coverage** bar refreshes during and after a run, with newer positions on the left. Choose **Load monthly counts** for the calendar and monthly table. **Search saved subjects** previews the local index.
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
@@ -135,8 +139,6 @@ Sign in to abook.link in the same browser profile before opening results. With u
 
 ## Install the abook.link userscript
 
-![The User Script tab shows the configured destination and installer](screenshots/user-script.webp)
-
 1. Install [Violentmonkey](https://violentmonkey.github.io/get-it/) or [Tampermonkey](https://www.tampermonkey.net/) in the browser you use for abook.link. Open the **User Script** tab on the nzb-scout address you plan to use and choose **Install abook.link script**. Reload the page to see the installed version. The warning names your browser when nzb-scout can identify it. Safari setup is unverified.
 2. In an abook.link discussion, click **Say thanks** to reveal the release details. Click the amber **Search in nzb-scout** button beside **Unlocked** or beside a specific search key when the block contains several books. When the post has a single release, the showcase rail swaps the **Thanked ✓** marker for a matching button (userscript 1.0.7 or later). The search will have an **Original post** link in **History** when launched with userscript 1.0.5 or later. Userscript 1.0.6 adds a separate forum link when it can read the assigned board. Search shows the original post and board links when the script provides them. If you open a member-only discussion while signed out, abook.link shows a not-found page; userscript 1.0.8 or later replaces it with a sign-in prompt that brings you back to the discussion after you log in.
 3. nzb-scout starts the search in a new tab using the post's search string, release metadata and archive password when available.
@@ -144,7 +146,13 @@ Sign in to abook.link in the same browser profile before opening results. With u
 
 [See the four steps with screenshots](../README.md#use-the-abooklink-userscript).
 
-Open **How updates work** on the **User Script** tab for update details. The userscript manager checks the original installation URL. After deploying a newer nzb-scout image, use the manager's update check or reopen the installer from the same tab. If you move to a different server address, install the script from that address so its search and update links point to the right server.
+### Update the userscript
+
+An amber dot on **User Script** means this server offers a newer script than the browser last reported. Open the tab, choose **Update script**, and approve the update in your userscript manager. Reload Scout to check that the dot clears. Scripts older than v1.0.12 first report their installed version when you open the **User Script** tab.
+
+![The User Script tab shows an update from v1.0.11 to v1.0.12 and an Update script button](screenshots/user-script.webp)
+
+The manager checks the original installation URL. If your server address changes, install the script from the new address so its search and update links reach the right server.
 
 ## Update and troubleshoot
 

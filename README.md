@@ -36,22 +36,31 @@ docker run -d --name nzb-scout --read-only \
   -p 127.0.0.1:8080:8080 \
   -v nzb-scout-config:/config \
   -v nzb-scout-data:/data \
-  ghcr.io/jeeftor/nzb-scout:latest
+  ghcr.io/jeeftor/nzb-scout:0.29.0
 ```
 
-Open `http://127.0.0.1:8080/`, enter a Usenet header, and choose **Search**. Use a versioned image tag when you want to pin a specific release. For existing deployments, [back up your mounts before upgrading](docs/user-guide.md#back-up-before-upgrading). [Releases](https://github.com/jeeftor/nzb-scout/releases)
+1. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) on the Docker host. Select **Start searching** if shown, then enter a known Usenet header or paste an NZBLNK. Choose **Search** if the search has not already started.
+2. Select **Download NZB** on a result. To send from nzb-scout, first connect SABnzbd, then select **Send to SABnzbd**. For a first send, select **Start paused** and confirm the job reaches the expected SABnzbd queue and category before resuming it. [Connect SABnzbd](docs/user-guide.md#connect-optional-services)
+
+The command pins a release. To upgrade an existing deployment, keep its mounts and [back them up first](docs/user-guide.md#back-up-before-upgrading). [Releases](https://github.com/jeeftor/nzb-scout/releases)
 
 ## Screenshots
 
-Both screenshots use sample data.
+The screenshots use synthetic fixture data.
 
-**Search results and engine progress**
+**Search and send**
 
-![Search results with an NZBIndex hit and a paused SABnzbd download](docs/screenshots/search-results.webp)
+![A Direct search result with 100% article availability and the Paused SABnzbd status](docs/screenshots/search-results.webp)
 
-**abook.link script setup**
+**Getting started**
 
-![User Script tab with the prefilled server address and Install abook.link script link](docs/screenshots/user-script.webp)
+![The first-visit guide with optional setup for SABnzbd, Easynews, a Usenet provider, and header archiving](docs/screenshots/getting-started.webp)
+
+**Resume an archive**
+
+![Headers shows a completed archive run with 10,000 saved positions reused after restart](docs/screenshots/archive-reused.webp)
+
+See the user guide for the [userscript update prompt](docs/user-guide.md#update-the-userscript).
 
 ## Run with Docker Compose
 
@@ -59,7 +68,7 @@ Follow the [Docker Compose guide](docs/user-guide.md#deploy-with-docker-compose)
 
 ### Set up connections
 
-The [optional Compose setup file](compose.setup.yaml) mounts a separate key for **Settings → Connection setup**. With setup unlocked, you can check a SABnzbd address and test credentials before saving. Restart nzb-scout to activate your changes. You can also import NNTP connection details from SABnzbd and enter provider credentials separately. Settings shows the exact variable names for fields managed by the deployment.
+The [optional Compose setup file](compose.setup.yaml) mounts a separate key for **Settings → Connections → Connection setup**. With setup unlocked, you can check a SABnzbd address and test credentials before saving. Restart nzb-scout to activate your changes. You can also import NNTP connection details from SABnzbd and enter provider credentials separately. Settings shows the exact variable names for fields managed by the deployment.
 
 Behind a reverse proxy, set `NZBSCOUT_SERVER_BASE_URL` (YAML `server.base_url`) to the URL you open in the browser, such as `https://nzb.example.net`, and restart nzb-scout. The app uses this origin for Settings saves, tests, sends, and the generated userscript. Configure your proxy logs to omit query strings. Search URLs may contain a header, title, and archive password.
 

@@ -13,6 +13,7 @@ All calls go to `{sabnzbd.url}/api` with `output=json`. Calls that require the k
 | Status | `mode=queue&nzo_ids=<id>`; if the job isn't in the queue, `mode=history&nzo_ids=<id>` |
 
 - **Send success:** `status: true` and a non-empty `nzo_ids`. Preserve the first returned ID for this single-file upload. A definite rejection returns an error. A lost response after sending, an upstream 5xx, or an unreadable success response leaves acceptance unknown. Never retry an uncertain upload automatically. Redact keys and passwords from upstream errors.
+- **Receipt storage:** After an upload, retry only the local receipt write using the original receipt ID. If the receipt cannot be saved, show an unknown outcome and ask the user to check the SABnzbd queue before sending again. Upload diagnostics identify the result and SABnzbd queue ID.
 - **Priority:**
   - `-100`: SAB default
   - `-2`: paused (also set by `paused: true`)

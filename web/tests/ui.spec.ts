@@ -91,6 +91,7 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
         return route.fulfill({ status: 201, headers: { Location: `/api/v1/jobs/${jobId}` }, json: activeJob });
       }
       case `/api/v1/jobs/${jobId}`: return route.fulfill({ json: activeJob });
+      case `/api/v1/jobs/${jobId}/sends`: return route.fulfill({ json: [send] });
       case `/api/v1/jobs/${jobId}/events`: return route.fulfill({
         contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(activeJob)}\n\n`,
       });
@@ -618,6 +619,61 @@ for (const colorScheme of ['dark', 'light'] as const) {
   });
 }
 
+test('Opening a saved search connects events while its exact send records load', async ({ page }) => {
+  await mockAPI(page);
+  let releaseSends = () => {};
+  const sendReady = new Promise<void>((resolve) => { releaseSends = resolve; });
+  await page.route(`**/api/v1/jobs/${jobId}/sends`, async (route) => {
+    await sendReady;
+    return route.fulfill({ json: [
+      { ...send, id: 'new-send', status: 'completed', sentAt: '2026-11-18T18:20:00.123Z' },
+      send,
+    ] });
+  });
+  let historyReads = 0;
+  await page.route('**/api/v1/history?*', (route) => {
+    historyReads++;
+    return route.fulfill({ json: { items: [] } });
+  });
+  const events = page.waitForRequest((request) => request.url().endsWith(`/api/v1/jobs/${jobId}/events`));
+  const sends = page.waitForRequest((request) => request.url().endsWith(`/api/v1/jobs/${jobId}/sends`));
+  try {
+    await page.goto(`/jobs/${jobId}`);
+    await expect(page.getByText('1 post found', { exact: true })).toBeVisible();
+    await Promise.all([events, sends]);
+    await expect(page.locator('.result-actions').getByText('Completed', { exact: true })).toHaveCount(0);
+  } finally {
+    releaseSends();
+  }
+  await expect(page.locator('.result-actions').getByText('Completed', { exact: true })).toBeVisible();
+  expect(historyReads).toBe(0);
+});
+
+test('The coverage grid shows an exact one-position failure in a large group', async ({ page }) => {
+  await mockAPI(page);
+  const first = 9007199254741000n;
+  const last = first + 149999999n;
+  const failed = first + 12499n;
+  await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [{ name: 'primary', host: 'news.example.net', connections: 4 }] }));
+  await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
+  await page.route('**/api/v1/providers/primary/groups/coverage', (route) => route.fulfill({ json: {
+    estimatedArticles: 150000000, firstArticle: String(first), lastArticle: String(last),
+  } }));
+  await page.route('**/api/v1/providers/primary/groups/archive?*', (route) => route.fulfill({ json: {
+    state: 'idle', scannedPositions: 0, targetPositions: 0, fetchedHeaders: 0, reusedPositions: 0, storedBytes: 0, elapsedMs: 0,
+    failedRanges: [{ first: Number(failed), last: Number(failed), firstPosition: String(failed), lastPosition: String(failed), attempts: 3, lastError: 'Fixture failed to fetch', updatedAt: createdAt }],
+  } }));
+  await page.goto('/headers');
+  const grid = page.getByRole('region', { name: 'Article position coverage grid' });
+  await grid.getByText('Coverage grid', { exact: true }).click();
+  const failedCell = grid.locator('.cell-failed');
+  await expect(failedCell).toHaveCount(1);
+  await failedCell.hover();
+  await expect(grid.locator('.grid-detail')).toContainText('Positions 9,007,199,254,741,000–9,007,199,254,753,499');
+  await expect(grid.locator('.grid-detail')).toContainText('Failed · <0.1% of bucket failed');
+  await expect(grid.locator('.grid-detail')).toContainText('Fixture failed to fetch');
+});
+
 test('History refreshes running searches despite a stalled SABnzbd status request', async ({ page }) => {
   await mockAPI(page);
   await page.clock.install();
@@ -657,6 +713,37 @@ test('History refreshes running searches despite a stalled SABnzbd status reques
   await page.clock.runFor(3000);
   expect(statusReads).toBe(2);
   expect(historyReads).toBe(1);
+});
+
+test('History caps concurrent SABnzbd requests and backs off old unknown sends', async ({ page }) => {
+  await mockAPI(page);
+  const now = new Date('2026-11-20T18:20:00Z');
+  await page.clock.install({ time: now });
+  const sends = Array.from({ length: 6 }, (_, index) => ({
+    ...send, id: `send-${index}`, nzoId: `download-${index}`, name: `Fixture ${index}`,
+  }));
+  await page.route('**/api/v1/history?*', (route) => route.fulfill({ json: { items: [{ job, sends }] } }));
+  const reads: string[] = [];
+  let releaseRequests = () => {};
+  const ready = new Promise<void>((resolve) => { releaseRequests = resolve; });
+  await page.route('**/api/v1/sab/status/*', async (route) => {
+    reads.push(new URL(route.request().url()).pathname.split('/').at(-1)!);
+    await ready;
+    return route.fulfill({ json: { status: 'unknown' } });
+  });
+  try {
+    await page.goto('/history');
+    await expect.poll(() => reads).toHaveLength(4);
+    await page.clock.runFor(6000);
+    expect(reads).toHaveLength(4);
+  } finally {
+    releaseRequests();
+  }
+  await expect(page.getByText('Unknown', { exact: true })).toHaveCount(4);
+  await page.clock.runFor(3000);
+  await expect(page.getByText('Unknown', { exact: true })).toHaveCount(6);
+  await page.clock.runFor(30000);
+  expect(reads).toHaveLength(6);
 });
 
 test('clear history confirms permanent deletion across filters and can retry while work is active', async ({ page }) => {
@@ -2017,6 +2104,7 @@ test('Headers imports saved batches and searches individual indexed articles wit
 
 test('Headers offers a legacy rebuild and keeps preview search enabled', async ({ page }) => {
   await mockAPI(page);
+  await page.clock.install();
   await page.route('**/api/v1/header-archive', (route) => route.fulfill({ json: { state: 'ready', datasets: [] } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
     { name: 'primary', host: 'news.example.net', connections: 4 },
@@ -2024,8 +2112,12 @@ test('Headers offers a legacy rebuild and keeps preview search enabled', async (
   const totals = { indexedHeaders: 1000000, indexedBatches: 100, databaseBytes: 140000000, walBytes: 0, elapsedMs: 6200 };
   let rebuild = false;
   let searched = false;
-  await page.route('**/api/v1/providers/primary/groups/index?*', (route) => {
+  let indexReads = 0;
+  let releaseStatus = () => {};
+  const statusReady = new Promise<void>((resolve) => { releaseStatus = resolve; });
+  await page.route('**/api/v1/providers/primary/groups/index?*', async (route) => {
     if (!rebuild) {
+      if (++indexReads === 2) await statusReady;
       return route.fulfill({ json: { ...totals, state: 'idle', formatVersion: 1 } });
     }
     if (!searched) {
@@ -2048,11 +2140,22 @@ test('Headers offers a legacy rebuild and keeps preview search enabled', async (
   await page.getByText('Archive tools', { exact: true }).click();
   const index = page.getByRole('region', { name: 'SQLite header index' });
   await expect(index.getByText('Original', { exact: true })).toBeVisible();
-  await index.getByRole('button', { name: 'Rebuild compact index' }).click();
+  const rebuildButton = index.getByRole('button', { name: 'Rebuild compact index' });
+  await expect(rebuildButton).toBeEnabled();
+  try {
+    await page.clock.runFor(5000);
+    await expect.poll(() => indexReads).toBe(2);
+    await expect(rebuildButton).toBeDisabled();
+    await expect(index.getByRole('button', { name: 'Import saved headers' })).toBeDisabled();
+  } finally {
+    releaseStatus();
+  }
+  await rebuildButton.click();
   await expect(index.getByText('40 of 100 batches verified', { exact: false })).toBeVisible();
   await expect(index.getByRole('button', { name: 'Import saved headers' })).toBeDisabled();
   await index.getByRole('searchbox', { name: 'Search saved subjects' }).fill('demo-token');
   await index.getByRole('button', { name: 'Search index', exact: true }).click();
+  await page.clock.runFor(1000);
   await expect(index.getByText('Compact index ready', { exact: false })).toBeVisible();
   await expect(page.getByLabel('Archive and index statistics for alt.binaries.mp3.abooks').getByText('80 MB', { exact: true })).toBeVisible();
   await expect(index.getByRole('button', { name: 'Rebuild compact index' })).toHaveCount(0);

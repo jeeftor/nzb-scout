@@ -104,9 +104,10 @@ var ErrIndexBusy = errors.New("a header index import is already active")
 
 // ArchiveIndex imports saved records into a local SQLite database.
 type ArchiveIndex struct {
-	archiveRoot string
-	dataDir     string
-	importMu    sync.Mutex
+	archiveRoot   string
+	dataDir       string
+	importMu      sync.Mutex
+	archiveRanges *RangeIndex
 }
 
 // IndexStats reports committed records by group and the size of the whole index.
@@ -179,12 +180,19 @@ ORDER BY posted_at DESC, number DESC
 LIMIT ?`
 	if db.format == compactIndexFormat {
 		query = `
+WITH matches AS MATERIALIZED (
+	SELECT h.dataset_id, h.number, h.posted_at
+	FROM indexed_headers h
+	WHERE h.dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)
+	AND instr(COALESCE(h.subject_normalized, h.subject), ?) > 0
+	ORDER BY h.posted_at DESC, h.number DESC
+	LIMIT ?
+)
 SELECT h.number, h.subject, h.posted_at, p.name
-FROM indexed_headers h JOIN index_posters p ON p.id = h.poster_id
-WHERE h.dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)
-AND instr(COALESCE(h.subject_normalized, h.subject), ?) > 0
-ORDER BY h.posted_at DESC, h.number DESC
-LIMIT ?`
+FROM matches m
+JOIN indexed_headers h ON h.dataset_id = m.dataset_id AND h.number = m.number
+JOIN index_posters p ON p.id = h.poster_id
+ORDER BY m.posted_at DESC, m.number DESC`
 	}
 	rows, err := db.QueryContext(ctx, query, provider, group, needle, indexMatchLimit+1)
 	if err != nil {

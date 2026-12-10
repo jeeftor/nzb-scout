@@ -91,11 +91,6 @@ func (i *ArchiveIndex) Rebuild(ctx context.Context, progress func(RebuildProgres
 			return err
 		}
 	}
-	// Carry the range ledger into the compact index so failed marks and
-	// validation state survive the migration.
-	if err := preserveRangeLedger(ctx, old, compact); err != nil {
-		return err
-	}
 	var check string
 	if err := compact.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&check); err != nil {
 		return fmt.Errorf("check compact header index: %w", err)
@@ -103,14 +98,22 @@ func (i *ArchiveIndex) Rebuild(ctx context.Context, progress func(RebuildProgres
 	if check != "ok" {
 		return fmt.Errorf("compact header index integrity check: %s", check)
 	}
-	if err := compact.Close(); err != nil {
-		return fmt.Errorf("close compact header index: %w", err)
-	}
 
 	// Check the archive once more before publishing. New batches are fine and
 	// will be picked up by the next import, but the snapshot cannot lose files.
 	if err := validateRebuildSnapshot(ctx, i.archiveRoot, archive, plan); err != nil {
 		return err
+	}
+	// Keep the copy and publication serialized with live ledger operations.
+	if i.archiveRanges != nil {
+		i.archiveRanges.mu.Lock()
+		defer i.archiveRanges.mu.Unlock()
+	}
+	if err := preserveRangeLedger(ctx, old, compact); err != nil {
+		return err
+	}
+	if err := compact.Close(); err != nil {
+		return fmt.Errorf("close compact header index: %w", err)
 	}
 	return publishCompactIndex(ctx, staged, i.dataDir)
 }

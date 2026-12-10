@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { failedRangePositions } from '../lib/archive-position'
   import type { components } from '../lib/schema'
 
   type Coverage = components['schemas']['GroupCoverage']
@@ -84,7 +85,7 @@
       first, last,
     )
     const failed = clipRanges(
-      failedRanges.map((range) => ({ first: BigInt(range.first), last: BigInt(range.last), lastError: range.lastError })),
+      failedRanges.map((range) => ({ ...failedRangePositions(range), lastError: range.lastError })),
       first, last,
     )
 
@@ -100,10 +101,10 @@
       const cellFirst = first + BigInt(index) * bucket
       const cellLast = cellFirst + bucket - 1n > last ? last : cellFirst + bucket - 1n
       const size = cellLast - cellFirst + 1n
-      const savedShare = Math.min(1, Number(savedCover.cover[index] * 10000n / size) / 10000)
-      const failedShare = Math.min(1, Number(failedCover.cover[index] * 10000n / size) / 10000)
+      const savedShare = Math.min(1, Number(savedCover.cover[index]) / Number(size))
+      const failedShare = Math.min(1, Number(failedCover.cover[index]) / Number(size))
       // Failed ranges win where they overlap saved coverage.
-      const state: CellState = failedShare > 0 ? 'failed' : savedShare > 0 ? 'saved' : 'empty'
+      const state: CellState = failedCover.cover[index] > 0n ? 'failed' : savedCover.cover[index] > 0n ? 'saved' : 'empty'
       result.push({
         first: cellFirst,
         last: cellLast,
@@ -149,10 +150,10 @@
     if (!cell) return 'Hover or use the arrow keys to inspect a position bucket.'
     const parts = [`Positions ${number.format(cell.first)}–${number.format(cell.last)}`]
     if (cell.state === 'failed') {
-      parts.push(`Failed · ${percentage.format(cell.failed)} of bucket failed`)
+      parts.push(`Failed · ${cell.failed < 0.001 ? '<0.1%' : percentage.format(cell.failed)} of bucket failed`)
       if (cell.error) parts.push(`last error: ${cell.error}`)
     } else if (cell.state === 'saved') {
-      parts.push(`Saved · ${percentage.format(cell.saved)} of bucket saved`)
+      parts.push(`Saved · ${cell.saved < 0.001 ? '<0.1%' : percentage.format(cell.saved)} of bucket saved`)
     } else {
       parts.push('Not yet archived')
     }

@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.29.0
+
+- Preserve failed header ranges when switching to the compact index. Show small coverage gaps and background import failures on Headers.
+- Close interrupted search and availability jobs when their state cannot be saved. Record uncertain SABnzbd uploads without resending them.
+- Restore SABnzbd sends for the exact search and share status polling across saved sends.
+- Expire history and clean up unused NZB cache files while the server is running.
+- Require both the main CI suite and the synthetic Usenet-to-SABnzbd test for the exact release tree.
+- Update the installation and upgrade guide with screenshots of onboarding, paused sends, archive resume, and userscript updates.
+
 ## 0.28.3
 
 - Report an archive run as cancelled if its last in-flight batch was interrupted before it could be saved.

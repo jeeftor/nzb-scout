@@ -3,6 +3,7 @@ package headerarchive
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -10,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -63,11 +65,23 @@ type FailedRange struct {
 	UpdatedAt time.Time `json:"updatedAt"`
 }
 
+// MarshalJSON includes decimal positions for consumers with limited integer precision.
+func (r FailedRange) MarshalJSON() ([]byte, error) {
+	type failedRange FailedRange
+	return json.Marshal(struct {
+		failedRange
+		FirstPosition int64 `json:"firstPosition,string"`
+		LastPosition  int64 `json:"lastPosition,string"`
+	}{failedRange(r), r.First, r.Last})
+}
+
 // RangeIndex is a derived cache of saved and failed article ranges. Chunk files
 // remain the source of truth; Reconcile syncs the index with a dataset listing.
 type RangeIndex struct {
-	db   *sql.DB
-	path string
+	mu      sync.Mutex
+	db      *sql.DB
+	path    string
+	dataDir string
 }
 
 // OpenRangeIndex opens the range ledger inside the local header-index
@@ -78,21 +92,70 @@ func OpenRangeIndex(ctx context.Context, dataDir string) (*RangeIndex, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return openRangeIndex(ctx, rangeIndexLocation(dataDir))
+	path, err := rangeIndexLocation(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	return openRangeIndex(ctx, path)
 }
 
 // rangeIndexLocation picks the header-index file the ledger lives in, matching
 // ArchiveIndex's preference for the compact format.
-func rangeIndexLocation(dataDir string) string {
-	compact := filepath.Join(dataDir, compactIndexFilename)
+func rangeIndexLocation(dataDir string) (string, error) {
+	absolute, err := filepath.Abs(dataDir)
+	if err != nil {
+		return "", fmt.Errorf("resolve archive index directory: %w", err)
+	}
+	compact := filepath.Join(absolute, compactIndexFilename)
 	if _, err := os.Stat(compact); err == nil {
-		return compact
+		return compact, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("stat compact archive index: %w", err)
 	}
-	legacy := filepath.Join(dataDir, legacyIndexFilename)
+	legacy := filepath.Join(absolute, legacyIndexFilename)
 	if _, err := os.Stat(legacy); err == nil {
-		return legacy
+		return legacy, nil
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", fmt.Errorf("stat legacy archive index: %w", err)
 	}
-	return compact
+	return compact, nil
+}
+
+func (r *RangeIndex) acquireDB(ctx context.Context) (*sql.DB, func(), error) {
+	r.mu.Lock()
+	db, err := r.activeDB(ctx)
+	if err != nil {
+		r.mu.Unlock()
+		return nil, nil, err
+	}
+	return db, r.mu.Unlock, nil
+}
+
+// The caller holds mu through the database operation so publication cannot
+// copy and switch the ledger between resolution and a write.
+func (r *RangeIndex) activeDB(ctx context.Context) (*sql.DB, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if r.dataDir == "" {
+		return r.db, nil
+	}
+	path, err := rangeIndexLocation(r.dataDir)
+	if err != nil {
+		return nil, err
+	}
+	if r.db != nil && r.path == path {
+		return r.db, nil
+	}
+	opened, err := openRangeIndex(ctx, path)
+	if err != nil {
+		return nil, err
+	}
+	if r.db != nil {
+		_ = r.db.Close()
+	}
+	r.db, r.path = opened.db, opened.path
+	return r.db, nil
 }
 
 func openRangeIndex(ctx context.Context, path string) (*RangeIndex, error) {
@@ -192,6 +255,11 @@ func preserveRangeLedger(ctx context.Context, source, target *indexDatabase) err
 
 // Close releases the index database.
 func (r *RangeIndex) Close() error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.db == nil {
+		return nil
+	}
 	return r.db.Close()
 }
 
@@ -200,7 +268,12 @@ func (r *RangeIndex) Close() error {
 // disappeared are removed. Failed rows survive unless a saved chunk now covers
 // the same range.
 func (r *RangeIndex) Reconcile(ctx context.Context, provider, group string, files []ChunkFile) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin archive index reconcile: %w", err)
 	}
@@ -293,7 +366,12 @@ type indexedChunk struct {
 
 // SavedRanges returns saved chunks overlapping target, ordered by first position.
 func (r *RangeIndex) SavedRanges(ctx context.Context, provider, group string, target bounds) ([]indexedChunk, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	rows, err := db.QueryContext(ctx, `
 SELECT first_pos, last_pos, chunk_file, validated FROM archive_ranges
 WHERE provider = ? AND group_name = ? AND state = 'saved'
 	AND last_pos >= ? AND first_pos <= ?
@@ -320,7 +398,12 @@ ORDER BY first_pos`, provider, group, target.First, target.Last)
 
 // FailedRanges returns failed ranges overlapping target, ordered by first position.
 func (r *RangeIndex) FailedRanges(ctx context.Context, provider, group string, target bounds) ([]bounds, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	rows, err := db.QueryContext(ctx, `
 SELECT first_pos, last_pos FROM archive_ranges
 WHERE provider = ? AND group_name = ? AND state = 'failed'
 	AND last_pos >= ? AND first_pos <= ?
@@ -345,7 +428,12 @@ ORDER BY first_pos`, provider, group, target.First, target.Last)
 
 // ListFailed returns every failed range for a dataset for status reporting.
 func (r *RangeIndex) ListFailed(ctx context.Context, provider, group string) ([]FailedRange, error) {
-	rows, err := r.db.QueryContext(ctx, `
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer release()
+	rows, err := db.QueryContext(ctx, `
 SELECT first_pos, last_pos, attempts, last_error, updated_at FROM archive_ranges
 WHERE provider = ? AND group_name = ? AND state = 'failed'
 ORDER BY first_pos`, provider, group)
@@ -404,7 +492,12 @@ WHERE provider = ? AND group_name = ? AND state = 'failed'
 }
 
 func (r *RangeIndex) resolveFailed(ctx context.Context, provider, group string, batch bounds) error {
-	tx, err := r.db.BeginTx(ctx, nil)
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin failure reconciliation: %w", err)
 	}
@@ -428,18 +521,22 @@ func (r *RangeIndex) MarkSaved(ctx context.Context, provider, group string, batc
 }
 
 func (r *RangeIndex) markSaved(ctx context.Context, provider, group string, batch bounds, size, modifiedNs int64, retry bool) error {
-	var writer rangeWriter = r.db
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	var writer rangeWriter = db
 	var tx *sql.Tx
 	if retry {
-		var err error
-		tx, err = r.db.BeginTx(ctx, nil)
+		tx, err = db.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin saved range update: %w", err)
 		}
 		defer tx.Rollback()
 		writer = tx
 	}
-	_, err := writer.ExecContext(ctx, `
+	_, err = writer.ExecContext(ctx, `
 INSERT INTO archive_ranges
 	(provider, group_name, first_pos, last_pos, chunk_file, state, size, modified_ns, validated, attempts, last_error, updated_at)
 VALUES (?, ?, ?, ?, ?, 'saved', ?, ?, 1, 0, '', ?)
@@ -469,7 +566,12 @@ ON CONFLICT (provider, group_name, first_pos, last_pos) DO UPDATE SET
 
 // MarkValidated records that a saved chunk passed checksum validation.
 func (r *RangeIndex) MarkValidated(ctx context.Context, provider, group string, batch bounds) error {
-	_, err := r.db.ExecContext(ctx, `
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	_, err = db.ExecContext(ctx, `
 UPDATE archive_ranges SET validated = 1
 WHERE provider = ? AND group_name = ? AND first_pos = ? AND last_pos = ? AND state = 'saved'`,
 		provider, group, batch.First, batch.Last)
@@ -487,11 +589,15 @@ func (r *RangeIndex) MarkFailed(ctx context.Context, provider, group string, bat
 }
 
 func (r *RangeIndex) markFailed(ctx context.Context, provider, group string, batch bounds, cause error, retry bool) error {
-	var writer rangeWriter = r.db
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	var writer rangeWriter = db
 	var tx *sql.Tx
 	if retry {
-		var err error
-		tx, err = r.db.BeginTx(ctx, nil)
+		tx, err = db.BeginTx(ctx, nil)
 		if err != nil {
 			return fmt.Errorf("begin failed range update: %w", err)
 		}
@@ -506,7 +612,7 @@ func (r *RangeIndex) markFailed(ctx context.Context, provider, group string, bat
 	if len(message) > limit {
 		message = message[:limit]
 	}
-	_, err := writer.ExecContext(ctx, `
+	_, err = writer.ExecContext(ctx, `
 INSERT INTO archive_ranges
 	(provider, group_name, first_pos, last_pos, chunk_file, state, attempts, last_error, updated_at)
 VALUES (?, ?, ?, ?, '', 'failed', 1, ?, ?)
@@ -532,7 +638,12 @@ WHERE archive_ranges.state <> 'saved'`,
 // ClearFailed removes failed marks so later runs retry those ranges.
 // It returns the number of cleared ranges.
 func (r *RangeIndex) ClearFailed(ctx context.Context, provider, group string) (int64, error) {
-	result, err := r.db.ExecContext(ctx, `
+	db, release, err := r.acquireDB(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer release()
+	result, err := db.ExecContext(ctx, `
 DELETE FROM archive_ranges
 WHERE provider = ? AND group_name = ? AND state = 'failed'`, provider, group)
 	if err != nil {

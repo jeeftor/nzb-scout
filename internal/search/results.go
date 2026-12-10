@@ -47,16 +47,16 @@ func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*do
 	if err != nil {
 		return nil, SendProblem(err)
 	}
-	saveCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
 	s.changes.Lock()
-	err = s.database.RecordSend(saveCtx, record)
+	err = retryStateWrite(func(saveCtx context.Context) error {
+		return s.database.RecordSend(saveCtx, record)
+	})
 	if err == nil {
 		s.events.publish(result.JobID, Event{Name: "sent", Data: *record})
 	}
 	s.changes.Unlock()
 	if err != nil {
-		s.options.Logger.Error("Could not save SABnzbd send", "resultId", result.ID, "error", err)
+		s.options.Logger.Error("Could not save SABnzbd send", "resultId", result.ID, "nzoId", record.NzoID, "error", err)
 		return nil, &domain.Problem{Code: sab.CodeSendUnknown, Message: "The upload record could not be saved. Check the SABnzbd queue before sending again."}
 	}
 	return record, nil
@@ -206,7 +206,7 @@ func (s *Service) upload(ctx context.Context, id string, query domain.Query, nor
 		ID: ulid.Make().String(), ResultID: id, NzoID: nzoID, Category: category, Name: name, User: options.User,
 		Priority: priority, Paused: priority == -2, SentAt: time.Now().UTC(), Status: status,
 	}
-	s.options.Logger.Info("NZB sent to SABnzbd", "resultId", id, "user", record.User, "name", name, "category", category)
+	s.options.Logger.Info("NZB sent to SABnzbd", "resultId", id, "nzoId", record.NzoID)
 	return record, nil
 }
 

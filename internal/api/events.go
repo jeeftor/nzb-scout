@@ -95,7 +95,7 @@ func (h searchHandlers) history(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, invalidQuery("The history filter is invalid."))
 		return
 	}
-	page, err := h.database.History(r.Context(), limit, cursor, query)
+	page, err := h.service.History(r.Context(), limit, cursor, query)
 	if err != nil {
 		h.failure(w, err)
 		return

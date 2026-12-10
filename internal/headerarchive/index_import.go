@@ -86,7 +86,7 @@ func (i *ArchiveIndex) importBatches(ctx context.Context, provider, group string
 		return nil
 	}
 	defer db.Close()
-	indexed, err := indexedChunkStamps(ctx, db, provider, group)
+	indexed, err := indexedChunkStamps(ctx, db, provider, group, chunks, selection == nil)
 	if err != nil {
 		return err
 	}
@@ -177,30 +177,51 @@ func listIndexChunks(ctx context.Context, dataset *os.Root) ([]indexChunk, error
 	return chunks, nil
 }
 
-func indexedChunkStamps(ctx context.Context, db *indexDatabase, provider, group string) (map[string]chunkStamp, error) {
+func indexedChunkStamps(ctx context.Context, db *indexDatabase, provider, group string, chunks []indexChunk, reconcile bool) (map[string]chunkStamp, error) {
 	query := `SELECT filename, size, modified_ns FROM indexed_chunks WHERE provider = ? AND newsgroup = ?`
 	if db.format == compactIndexFormat {
 		query = `SELECT filename, size, modified_ns FROM indexed_chunks
 WHERE dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)`
 	}
-	rows, err := db.QueryContext(ctx, query, provider, group)
+	indexed := make(map[string]chunkStamp, len(chunks))
+	if reconcile {
+		err := readChunkStamps(ctx, db, indexed, query, provider, group)
+		return indexed, err
+	}
+	// Keep lookup work proportional to the live batch selection and bound
+	// the number of parameters after a long-running rebuild or import.
+	for batch := range slices.Chunk(chunks, 500) {
+		args := make([]any, 0, len(batch)+2)
+		args = append(args, provider, group)
+		for _, chunk := range batch {
+			args = append(args, chunk.name)
+		}
+		where := " AND filename IN (?" + strings.Repeat(", ?", len(batch)-1) + ")"
+		if err := readChunkStamps(ctx, db, indexed, query+where, args...); err != nil {
+			return nil, err
+		}
+	}
+	return indexed, nil
+}
+
+func readChunkStamps(ctx context.Context, db *indexDatabase, indexed map[string]chunkStamp, query string, args ...any) error {
+	rows, err := db.QueryContext(ctx, query, args...)
 	if err != nil {
-		return nil, fmt.Errorf("load indexed chunks: %w", err)
+		return fmt.Errorf("load indexed chunks: %w", err)
 	}
 	defer rows.Close()
-	indexed := make(map[string]chunkStamp)
 	for rows.Next() {
 		var name string
 		var stamp chunkStamp
 		if err := rows.Scan(&name, &stamp.size, &stamp.modifiedNS); err != nil {
-			return nil, fmt.Errorf("read indexed chunk: %w", err)
+			return fmt.Errorf("read indexed chunk: %w", err)
 		}
 		indexed[name] = stamp
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("read indexed chunks: %w", err)
+		return fmt.Errorf("read indexed chunks: %w", err)
 	}
-	return indexed, nil
+	return nil
 }
 
 func pendingIndexChunks(chunks []indexChunk, indexed map[string]chunkStamp, reconcile bool) ([]indexChunk, error) {

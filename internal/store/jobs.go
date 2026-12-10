@@ -162,6 +162,20 @@ func (s *Store) SaveJob(ctx context.Context, job *domain.Job) error {
 	return nil
 }
 
+// FailJob records a terminal error without rewriting previously saved results.
+func (s *Store) FailJob(ctx context.Context, job *domain.Job) error {
+	engines, outcome, err := encodeJobState(job)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.ExecContext(ctx, `UPDATE jobs SET status = 'failed', engines_json = ?, finished_at = ?, outcome_json = ?
+		WHERE id = ? AND status = 'running'`, engines, nullableTime(job.FinishedAt), outcome, job.ID)
+	if err != nil {
+		return fmt.Errorf("save terminal job error: %w", err)
+	}
+	return nil
+}
+
 // RecoverJobs marks unfinished jobs after a restart, preserving any confirmed send.
 func (s *Store) RecoverJobs(ctx context.Context) error {
 	const interrupted = `{"code":"interrupted_by_restart","message":"interrupted by restart"}`

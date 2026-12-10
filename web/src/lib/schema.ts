@@ -115,6 +115,25 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{id}/sends": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /** List a saved job's confirmed sends */
+        get: operations["listJobSends"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{id}/repeat": {
         parameters: {
             query?: never;
@@ -1129,6 +1148,8 @@ export interface components {
             events?: components["schemas"]["ArchiveRunEvent"][];
             /** @description Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared. */
             failedRanges?: components["schemas"]["ArchiveFailedRange"][];
+            /** @description Why the failed range records could not be read. */
+            failedRangesError?: string;
             error?: string;
         };
         ArchiveFetchRange: {
@@ -1230,6 +1251,10 @@ export interface components {
              * @description Last article position of the failed range.
              */
             last: number;
+            /** @description Exact first article position as a decimal string. */
+            firstPosition?: string;
+            /** @description Exact last article position as a decimal string. */
+            lastPosition?: string;
             /** @description How many runs exhausted their retry budget on this range. */
             attempts: number;
             /** @description The last NNTP error recorded for the range. */
@@ -1752,6 +1777,30 @@ export interface operations {
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    listJobSends: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Confirmed sends, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendRecord"][];
+                };
+            };
+            404: components["responses"]["NotFound"];
             default: components["responses"]["UnexpectedError"];
         };
     };

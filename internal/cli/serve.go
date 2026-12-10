@@ -51,16 +51,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if err := database.RecoverChecks(ctx); err != nil {
 		return fmt.Errorf("recover interrupted completeness checks: %w", err)
 	}
-	expired, err := database.PruneHistory(ctx, time.Now().Add(-cfg.History.Retention))
-	if err != nil {
-		return fmt.Errorf("prune expired history: %w", err)
-	}
 	cache := nzb.OpenCache(cfg.DataDir)
-	for _, hash := range expired {
-		if err := cache.Remove(hash); err != nil {
-			logger.Warn("Could not remove an expired NZB", "error", err)
-		}
-	}
 	downloader, err := sab.New(cfg.SABnzbd.URL, cfg.SABnzbd.APIKey, cfg.SABnzbd.Timeout)
 	if err != nil {
 		return err
@@ -70,6 +61,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	if cfg.HeaderArchiveDir != "" {
 		archive = headerarchive.NewPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
 		index = headerarchive.NewIndexPilot(ctx, cfg.HeaderArchiveDir, cfg.DataDir, logger)
+		index.CoordinateArchive(archive)
 	}
 	var adapters []search.Registration
 	var directGroups []string
@@ -115,10 +107,24 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		Check: cfg.Check, CheckProviders: providers, DefaultGroups: directGroups,
 	})
 
+	if _, err := jobs.MaintainHistory(ctx, cfg.History.Retention); err != nil {
+		logger.Warn("Could not maintain history and NZB cache", "error", err)
+	}
+
 	listener, err := net.Listen("tcp", cfg.Server.Listen)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", cfg.Server.Listen, err)
 	}
+	maintenanceCtx, stopMaintenance := context.WithCancel(ctx)
+	maintenanceDone := make(chan struct{})
+	go func() {
+		defer close(maintenanceDone)
+		jobs.RunHistoryMaintenance(maintenanceCtx, cfg.History.Retention)
+	}()
+	defer func() {
+		stopMaintenance()
+		<-maintenanceDone
+	}()
 	startAutomaticHeaderIndex(cfg, archive, index, logger)
 	startArchiveSchedule(cfg, archive, providers, logger)
 	restart := make(chan struct{}, 1)
@@ -150,6 +156,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		logger.Info("Restart requested through the API; shutting down")
 	case <-ctx.Done():
 	}
+	stopMaintenance()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	jobShutdown := make(chan error, 1)

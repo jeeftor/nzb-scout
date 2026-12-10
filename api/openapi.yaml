@@ -199,6 +199,22 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs/{id}/sends:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: listJobSends
+      summary: List a saved job's confirmed sends
+      responses:
+        '200':
+          description: Confirmed sends, newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: '#/components/schemas/SendRecord'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/jobs/{id}/repeat:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -1572,6 +1588,7 @@ components:
           type: array
           description: Ranges whose fetches exhausted the retry budget. Later runs skip them until the marks are cleared.
           items: {$ref: '#/components/schemas/ArchiveFailedRange'}
+        failedRangesError: {type: string, description: Why the failed range records could not be read.}
         error: {type: string}
     ArchiveFetchRange:
       type: object
@@ -1629,6 +1646,8 @@ components:
       properties:
         first: {type: integer, format: int64, description: First article position of the failed range.}
         last: {type: integer, format: int64, description: Last article position of the failed range.}
+        firstPosition: {type: string, pattern: '^[1-9][0-9]*$', description: Exact first article position as a decimal string.}
+        lastPosition: {type: string, pattern: '^[1-9][0-9]*$', description: Exact last article position as a decimal string.}
         attempts: {type: integer, minimum: 0, description: How many runs exhausted their retry budget on this range.}
         lastError: {type: string, description: The last NNTP error recorded for the range.}
         updatedAt: {type: string, format: date-time}
