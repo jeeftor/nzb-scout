@@ -457,6 +457,12 @@
     return total ? `${Math.round(100 * rows.reduce((sum, row) => sum + row.checked, 0) / total)}%` : ''
   }
 
+  function availabilityTone(percent: number | undefined) {
+    if (percent === undefined) return undefined
+    if (percent >= 99.5) return 'completed'
+    return percent >= 90 ? 'degraded' : 'incomplete'
+  }
+
   function providerSummary(row: ProviderCheck) {
     if (row.error) return row.error
     if (row.percent !== undefined) return `${row.percent.toFixed(1)}% · ${row.present} of ${row.total} present`
@@ -648,7 +654,7 @@
   {@const report = currentCheck(result.id)}
   {@const running = !!(startingChecks[result.id] || activeChecks[result.id])}
   {@const percent = completeness(result)}
-  {@const tone = report && !running ? report.status === 'failed' ? 'incomplete' : percent === undefined ? undefined : percent >= 99.5 ? 'completed' : percent >= 90 ? 'degraded' : 'incomplete' : undefined}
+  {@const tone = report && !running ? report.status === 'failed' ? 'incomplete' : availabilityTone(percent) : undefined}
   {#if checksAvailable || running || report}
     <button
       type="button"
@@ -971,7 +977,7 @@
                             {#each report.providers as row (row.provider)}
                               <li>
                                 <strong>{row.provider}</strong>
-                                <progress max={row.total || undefined} value={row.total ? (row.done && !row.error ? row.present : row.checked) : undefined} aria-label={row.done && !row.error ? `Available articles on ${row.provider}` : `Articles checked on ${row.provider}`}></progress>
+                                <progress data-tone={row.error ? 'incomplete' : row.done ? availabilityTone(row.percent) : undefined} max={row.total || undefined} value={row.total ? (row.done && !row.error ? row.present : row.checked) : undefined} aria-label={row.done && !row.error ? `Available articles on ${row.provider}` : `Articles checked on ${row.provider}`}></progress>
                                 <span class:check-failed={!!row.error}>{providerSummary(row)}</span>
                               </li>
                             {/each}
@@ -1057,6 +1063,7 @@
   .search-form { border-block-start: .22rem solid var(--action); }
   .search-shortcuts { min-inline-size: 0; padding: 1rem; border: 1px solid var(--line); border-radius: var(--panel-radius); background: linear-gradient(155deg, color-mix(in oklch, var(--action) 9%, var(--petrol-raised)), var(--petrol-raised) 75%); }
   .search-shortcuts h2 { margin: 0 0 .75rem; }
+  :global(:root[data-theme="light"]) .search-shortcuts { background: var(--petrol-raised); }
   .shortcut-link { display: grid; gap: .25rem; padding: .625rem .75rem; border: 1px solid var(--line); border-radius: .5rem; background: var(--action-wash); text-decoration: none; }
   .shortcut-link strong { color: var(--action); text-decoration: underline; text-underline-offset: .2em; }
   .shortcut-link span, .connection-hint { color: var(--lichen); font-size: var(--t-small); }
@@ -1113,10 +1120,10 @@
   .result-table { width: 100%; border-collapse: collapse; }
   .result-table thead th { background: var(--surface-subtle); }
   .result-table td, .result-table th { text-align: left; padding: .625rem clamp(.5rem, 1.5vw, 1.25rem); border-top: 1px solid var(--line); border-bottom: 0; }
-  .result-table tbody tr:not(.result-details):focus-within { background: var(--sodium-wash); }
+  .result-table tbody tr:not(.result-details):focus-within { background: var(--action-wash); }
   .result-table .desktop-result-meta { white-space: nowrap; }
   .result-subject { text-align: left; border: 0; background: transparent; padding-inline: 0; overflow-wrap: anywhere; white-space: normal; }
-  .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--sodium); text-underline-offset: .2em; }
+  .result-subject mark { background: transparent; color: inherit; text-decoration: underline var(--action); text-underline-offset: .2em; }
   .result-sources { margin-block-end: .25rem; }
   .merged-result { margin: .25rem 0 0; font-size: var(--t-small); }
   .result-details { background: var(--surface-subtle); }
@@ -1125,7 +1132,10 @@
   .result-check p { margin: .5rem 0; }
   .provider-checks { list-style: none; padding: 0; margin: 0 0 .5rem; }
   .provider-checks li { display: flex; align-items: center; flex-wrap: wrap; gap: .25rem .75rem; margin-block: .25rem; overflow-wrap: anywhere; }
-  .provider-checks progress { accent-color: var(--verdigris); max-width: 100%; }
+  .provider-checks progress { accent-color: var(--timeline); max-width: 100%; }
+  .provider-checks progress[data-tone="completed"] { accent-color: var(--verdigris); }
+  .provider-checks progress[data-tone="degraded"] { accent-color: var(--sodium); }
+  .provider-checks progress[data-tone="incomplete"] { accent-color: var(--signal); }
   .check-failed, .check-badge[data-tone="incomplete"] { color: var(--signal-text); }
   .check-badge[data-tone="degraded"] { border: 1px dashed currentColor; color: var(--sodium-text); }
   .check-badge[data-tone="completed"] { color: var(--verdigris); }
@@ -1135,7 +1145,6 @@
   .result-actions button { margin-block: .125rem; }
   .result-actions span { margin-block-start: .375rem; }
   .status-pill { display: inline-block; padding: .15rem .6rem; border: 1px solid var(--line); border-radius: 2rem; white-space: nowrap; }
-  .status-pill[data-status="completed"] { color: var(--verdigris); }
   .status-pill[data-status="failed"] { border-color: var(--signal); }
   .mobile-result-meta { display: none; }
   .search-error { margin-block: .75rem; padding: .5rem .75rem; border-inline-start: .2rem solid var(--signal); }

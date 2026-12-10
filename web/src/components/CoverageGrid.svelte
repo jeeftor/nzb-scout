@@ -260,7 +260,7 @@
   /* The fetching mark overlays the cell's saved/failed color instead of
      replacing it, so coverage state stays visible while a run is in flight. */
   .cell-fetching {
-    outline: 1px solid var(--action);
+    outline: 1px solid var(--timeline);
     outline-offset: 0;
     animation: fetching-pulse 1.4s ease-in-out infinite;
   }

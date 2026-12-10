@@ -176,7 +176,7 @@
     inset: 0;
     content: '';
     border-radius: 50%;
-    background: conic-gradient(var(--sodium-text) var(--header-archive-progress), var(--line) 0);
+    background: conic-gradient(var(--timeline) var(--header-archive-progress), var(--line) 0);
     mask: radial-gradient(farthest-side, transparent calc(100% - 2px), black 0);
   }
   @media (max-width: 47rem) {

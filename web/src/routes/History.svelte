@@ -335,13 +335,12 @@
   .history-sends { color: var(--lichen); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
   .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
-  .outcome-badge[data-outcome='failed'] { --outcome-color: light-dark(#b4232d, #ff99a2); }
+  .outcome-badge[data-outcome='failed'] { --outcome-color: var(--signal-text); }
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
   .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
   .history-sends .status-pill { background: color-mix(in oklch, currentColor 9%, var(--petrol-raised)); white-space: normal; }
-  .history-sends .status-pill:is([data-status='queued'], [data-status='downloading']) { color: var(--timeline); }
-  .history-sends .status-pill[data-status='paused'] { color: var(--sodium-text); }
+  .history-sends .status-pill[data-status='paused'] { background: var(--sodium-wash); }
   .history-actions .row-actions { align-items: stretch; }
   .history-actions a { white-space: nowrap; }
   .load-more { margin-top: 16px; }
