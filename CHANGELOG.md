@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.4
+
+- The Headers activity badge recovers after a temporary connection error, even when the first status check fails.
+- Search the abook.link catalogue by board, series, or narrator without entering a title or author.
+- Document how to back up, upgrade, and restore an existing deployment.
+
 ## 0.23.3
 
 - The User Script page names your browser in a prominent warning when the userscript is undetected. Safari gets its own setup guidance, and the page shows a green confirmation once the installed script reports its version.

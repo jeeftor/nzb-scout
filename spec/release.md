@@ -23,5 +23,8 @@
 
 ## Versioning
 - **Semver, pre-1.0:** minor versions may break config or API, as long as the release notes say so. The query-string entry points (api.md) are kept backward compatible even before 1.0.
+- **Starting with 1.0:** preserve documented configuration keys, environment variables, secret-file conventions, and their precedence in 1.x releases. Keep the documented `/api/v1` contracts, browser search links, NZBLNK entry point, and userscript installation URL backward compatible. New optional settings and response fields may be added.
+- **Persisted state:** supported upgrades must read or migrate saved configuration, job history, and the header archive without asking operators to discard them. The SQLite schema and derived indexes are internal. Document required migrations and any rebuilds in the release notes. Restore a pre-upgrade backup when rolling back an on-disk migration.
+- **1.0 acceptance:** verify the published candidate on an isolated copy of a real deployment, including [upgrade, resume, send, and rollback](testing.md#10-upgrade-and-rollback). Confirm the quick start explains the private or authenticated deployment boundary. SABnzbd is the supported download client for 1.0.
 - **Release cadence:** do not tag per milestone. Publish in batches when a coherent set of verified milestones lands on `master` or when requested, choosing the SemVer bump by content. The final pull request of a release batch carries its own `CHANGELOG.md` entry so the tagged tree matches the CI-tested tree and the fast path applies.
 - **Spec version:** tracks the milestone scope (spec/README.md).

@@ -36,33 +36,32 @@
     return () => lifetime.abort()
   })
 
-  function activeFilters() {
+  const activeFilters = $derived.by(() => {
     const filters = new URLSearchParams()
-    for (const [name, value] of Object.entries(draft)) {
-      if (value.trim()) filters.set(name, value.trim())
+    for (const name of filterNames) {
+      const value = draft[name].trim()
+      if (value) filters.set(name, value)
     }
     return filters
-  }
+  })
 
   function syncURL() {
     queueMicrotask(() => {
-      const filters = activeFilters()
-      const address = filters.size ? `/abook?${filters}` : '/abook'
+      const address = activeFilters.size ? `/abook?${activeFilters}` : '/abook'
       if (location.pathname + location.search !== address) history.replaceState(null, '', address)
     })
   }
 
   function search(event?: SubmitEvent) {
     event?.preventDefault()
-    if (loading || (!draft.title.trim() && !draft.author.trim())) return
+    if (loading || !activeFilters.size) return
 
-    const filters = activeFilters()
-    history.replaceState(null, '', `/abook?${filters}`)
-    submitted = filters.toString()
+    history.replaceState(null, '', `/abook?${activeFilters}`)
+    submitted = activeFilters.toString()
     items = []
     nextBefore = null
     searched = false
-    void load(filters)
+    void load(activeFilters)
   }
 
   function loadMore() {
@@ -125,7 +124,7 @@
         </div>
         <p class="muted" id="abook-narrator-note">Narrator matches releases that include narrator metadata.</p>
       </details>
-      <button class="button-action" type="submit" disabled={loading || (!draft.title.trim() && !draft.author.trim())}>Search catalogue</button>
+      <button class="button-action" type="submit" disabled={loading || !activeFilters.size}>Search catalogue</button>
     </form>
 
     {#if error}<p role="alert">{error}</p>{/if}

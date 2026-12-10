@@ -1606,11 +1606,19 @@ test('Headers navigation shows accessible progress for an active archive', async
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   let progress: { processedPositions: number; targetPositions: number } | undefined;
   let running = true;
-  await page.route('**/api/v1/header-archive/activity', (route) => route.fulfill({
-    json: { enabled: true, running, progress },
-  }));
+  let activityRequests = 0;
+  await page.route('**/api/v1/header-archive/activity', (route) => {
+    activityRequests++;
+    if (activityRequests === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { enabled: true, running, progress } });
+  });
+  const firstStatus = page.waitForResponse((response) =>
+    response.url().endsWith('/api/v1/header-archive/activity') && response.status() === 503);
   await page.goto('/history');
+  await firstStatus;
   const tab = page.getByRole('link', { name: 'Headers', exact: true });
+  await expect(tab).not.toHaveAttribute('aria-describedby');
+  await page.clock.runFor(6000);
   await expect(tab).toHaveAccessibleDescription('Archiving headers');
   const spinner = tab.getByTitle('Archiving headers');
   await expect(spinner).toBeVisible();
