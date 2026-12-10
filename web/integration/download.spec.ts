@@ -47,8 +47,14 @@ test('set up connections, discover a provider, and download an archived post', a
     await startScout();
     await page.goto('/getting-started');
     await expect(page.getByRole('heading', { name: 'Get started' })).toBeVisible();
+    const checklist = page.getByRole('region', { name: 'Optional setup' });
+    const sabTask = checklist.getByRole('listitem').filter({
+      has: page.getByRole('heading', { name: 'Send to SABnzbd', exact: true }),
+    });
+    const setupLink = sabTask.getByRole('link', { name: 'Open connection setup' });
+    await expect(setupLink).toBeVisible();
     await capture('01-getting-started');
-    await page.getByRole('link', { name: 'Add a connection' }).click();
+    await setupLink.click();
 
     const setup = page.getByRole('region', { name: 'Connection setup' });
     await setup.getByLabel('Setup key', { exact: true }).fill('fixture-setup-key');
