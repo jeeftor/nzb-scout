@@ -91,21 +91,23 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		if !item.Enabled || item.DisabledReason != "" {
 			continue
 		}
+		registration := search.Registration{Timeout: item.Timeout, Stage: item.StageOrder()}
 		switch item.Name {
 		case "nzbindex":
-			adapters = append(adapters, search.Registration{Engine: engines.NewNZBIndex(userAgent), Timeout: item.Timeout, Stage: 0})
+			registration.Engine = engines.NewNZBIndex(userAgent)
 		case "binsearch":
-			adapters = append(adapters, search.Registration{Engine: engines.NewBinSearch(userAgent), Timeout: item.Timeout, Stage: 0})
+			registration.Engine = engines.NewBinSearch(userAgent)
 		case "nzbking":
-			adapters = append(adapters, search.Registration{Engine: engines.NewNZBKing(userAgent), Timeout: item.Timeout, Stage: 0})
+			registration.Engine = engines.NewNZBKing(userAgent)
 		case "easynews":
-			adapter := engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
-			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 1})
+			registration.Engine = engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
 		case "directsearch":
 			item.Provider = providerNames[strings.ToLower(item.Provider)]
-			adapter := engines.NewDirect(providers[item.Provider], item, cache, index)
-			adapters = append(adapters, search.Registration{Engine: adapter, Timeout: item.Timeout, Stage: 2})
+			registration.Engine = engines.NewDirect(providers[item.Provider], item, cache, index)
+		default:
+			continue
 		}
+		adapters = append(adapters, registration)
 	}
 	jobs := search.New(database, adapters, downloader, search.Options{
 		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,

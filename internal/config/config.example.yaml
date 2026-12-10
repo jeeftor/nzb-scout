@@ -41,11 +41,11 @@ providers:                      # NNTP: directsearch + completeness check
     connections: 20
 
 engines:                        # list order within each search stage
-  - { name: nzbindex,     enabled: true,  timeout: 30s }
-  - { name: binsearch,    enabled: true,  timeout: 30s }
-  - { name: nzbking,      enabled: false, timeout: 30s }
-  - { name: easynews,     enabled: true,  timeout: 30s }
-  - { name: directsearch, enabled: true,  timeout: 10m,
+  - { name: nzbindex,     enabled: true,  stage: first, timeout: 30s }
+  - { name: binsearch,    enabled: true,  stage: first, timeout: 30s }
+  - { name: nzbking,      enabled: false, stage: first, timeout: 30s }
+  - { name: easynews,     enabled: true,  stage: next, timeout: 30s }
+  - { name: directsearch, enabled: true,  stage: last, timeout: 10m,
       provider: primary, groups: [alt.binaries.mp3.abooks], hours_back: 12, hours_forward: 12,
       step: 20000, connections: 20, first_group_only: false }
 

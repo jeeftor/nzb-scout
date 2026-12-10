@@ -132,6 +132,7 @@ func (cfg *Config) validate() error {
 		check(!seen[engine.Name], "duplicate engine name %q", engine.Name)
 		seen[engine.Name] = true
 		check(engine.Timeout > 0, "engine %q timeout must be positive", engine.Name)
+		check(engine.Stage == "first" || engine.Stage == "next" || engine.Stage == "last", "engines.%s.stage must be first, next, or last", engine.Name)
 		var hint string
 		switch engine.Name {
 		case "nzbindex", "binsearch", "nzbking":

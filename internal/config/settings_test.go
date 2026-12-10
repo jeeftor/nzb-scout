@@ -32,6 +32,67 @@ func readEditorFile(t *testing.T, editor *Editor) []byte {
 	return data
 }
 
+func TestEngineStagesUseDefaultsAndSaveExplicitPriority(t *testing.T) {
+	editor := newTestEditor(t, `engines:
+  - name: directsearch
+    enabled: false
+  - name: easynews
+  - name: nzbindex
+`, Options{})
+	view, err := editor.View()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, stage := range map[string]string{"nzbindex": "first", "easynews": "next", "directsearch": "last"} {
+		if field := view.Fields["engines."+name+".stage"]; field.Value != stage || field.Source != "default" || !field.Editable {
+			t.Fatalf("%s stage = %+v, want editable default %s", name, field, stage)
+		}
+	}
+	patch := func(stage string) map[string]any {
+		return map[string]any{"engines": []any{
+			map[string]any{"name": "directsearch", "stage": stage},
+			map[string]any{"name": "easynews", "stage": stage},
+		}}
+	}
+	before := readEditorFile(t, editor)
+	if _, err := editor.Patch(patch("urgent")); err == nil || !strings.Contains(err.Error(), "stage must be first, next, or last") {
+		t.Fatalf("invalid stage returned %v", err)
+	}
+	if !bytes.Equal(before, readEditorFile(t, editor)) {
+		t.Fatal("invalid stage changed the config file")
+	}
+	view, err = editor.Patch(patch("first"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !view.RestartRequired || view.Fields["engines.directsearch.stage"].Pending != "first" ||
+		view.Fields["engines.easynews.stage"].Pending != "first" || view.Fields["engines.directsearch.enabled"].Value != false {
+		t.Fatalf("unexpected saved stages: %+v", view)
+	}
+	cfg, err := Load(editor.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, engine := range cfg.Engines {
+		if engine.Stage != "first" || engine.StageOrder() != 0 {
+			t.Fatalf("engine did not reload in stage first: %+v", engine)
+		}
+	}
+
+	t.Setenv("NZBSCOUT_ENGINES_NZBINDEX_STAGE", "last")
+	cfg, err = Load(editor.options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err = NewEditor(cfg, editor.options).View()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if field := view.Fields["engines.nzbindex.stage"]; field.Value != "last" || field.Editable || field.Source != "env" {
+		t.Fatalf("stage environment override: %+v", field)
+	}
+}
+
 func TestSettingsPersistsOnlySubmittedFieldsAndShowsPending(t *testing.T) {
 	t.Setenv("NZBSCOUT_PROVIDERS_PRIMARY_TLS", "false")
 	t.Setenv("NZBSCOUT_PROVIDERS_BACKUP_HOST", "backup.example.invalid")

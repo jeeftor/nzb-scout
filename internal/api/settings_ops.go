@@ -49,7 +49,7 @@ func (h searchHandlers) listEngines(w http.ResponseWriter, _ *http.Request) {
 	if h.options.Config != nil {
 		engines := slices.Clone(h.options.Config.Engines)
 		slices.SortStableFunc(engines, func(left, right config.Engine) int {
-			return cmp.Compare(engineStage(left.Name), engineStage(right.Name))
+			return cmp.Compare(left.StageOrder(), right.StageOrder())
 		})
 		for i, engine := range engines {
 			status := h.engineStatus(engine)
@@ -75,17 +75,6 @@ func (h searchHandlers) engineStatus(engine config.Engine) engineMetadata {
 		status.EngineHealth = health
 	}
 	return status
-}
-
-func engineStage(name string) int {
-	switch name {
-	case "easynews":
-		return 1
-	case "directsearch":
-		return 2
-	default:
-		return 0
-	}
 }
 
 func (h searchHandlers) testEngine(w http.ResponseWriter, r *http.Request) {
