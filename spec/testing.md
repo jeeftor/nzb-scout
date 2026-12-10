@@ -35,7 +35,7 @@ Run these on the deployed test host with its existing secret configuration.
 5. Send the known result to the SABnzbd test category with **Start paused**. Verify the title, category, and paused state in SABnzbd before resuming it if download completion is part of the check.
 6. Stop the rehearsal deployment. Restore the pre-upgrade backup to separate paths or volumes and boot the original image. Check readiness, history, saved coverage, and the known Direct search hit again. Record the image versions and pass or fail for each check. Keep deployment credentials and private example searches out of the report.
 
-The synthetic integration test verifies search, indexing and download with fixture data. Use the deployed rehearsal to verify the real provider and existing production-shaped data.
+The [synthetic integration test](integration.md) verifies archive recovery after a process restart, automatic indexing, Search, and a paused SABnzbd send followed by a completed download. Use the deployed rehearsal to verify the real provider and existing production-shaped data.
 
 ### Search and send to SABnzbd
 

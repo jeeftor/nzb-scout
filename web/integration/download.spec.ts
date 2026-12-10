@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { createWriteStream } from 'node:fs';
-import { readFile, readdir } from 'node:fs/promises';
+import { readFile, readdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 
 const sabURL = 'http://127.0.0.1:18081';
@@ -9,6 +9,14 @@ const sabKey = '0123456789abcdef0123456789abcdef';
 const group = 'alt.binaries.fixture';
 const bookTitle = "Alice's Adventures in Wonderland";
 const bookFile = 'alice-wonderland-1865.txt';
+const archivePath = '/api/v1/providers/primary/groups/archive';
+
+type SabQueueJob = {
+  nzo_id: string;
+  filename: string;
+  cat: string;
+  status: string;
+};
 
 test('set up connections, discover a provider, and download an archived post', async ({ page, request }, testInfo) => {
   const directory = process.env.SCOUT_INTEGRATION_DIR;
@@ -96,12 +104,38 @@ test('set up connections, discover a provider, and download an archived post', a
     await capture('05-headers-ready');
     await fetchHeaders.click();
     await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();
+    const progress = page.getByRole('progressbar', { name: `Archive progress for ${group}` });
+    await expect(progress).toHaveAttribute('value', '10000', { timeout: 15_000 });
+    const [cancellation] = await Promise.all([
+      page.waitForResponse((response) => response.request().method() === 'DELETE' &&
+        new URL(response.url()).pathname === archivePath),
+      page.getByRole('button', { name: `Cancel archive for ${group}` }).click(),
+    ]);
+    expect(cancellation.ok()).toBe(true);
+    await writeFile(resolve(directory, 'resume-overview'), '');
+    await expect(page.getByText('Archive run cancelled. Completed batches remain available.')).toBeVisible();
+    await capture('05a-archive-cancelled');
+
+    await stopScout();
+    await startScout();
+    await page.goto('/headers');
+    await expect(fetchHeaders).toHaveText('Fetch 1 missing positions');
+    await page.getByLabel(`Archive tools for ${group}`, { exact: true }).click();
+    await page.getByRole('button', { name: `Archive all for ${group}`, exact: true }).click();
+    await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();
     await expect(page.getByText('Archive run complete.')).toBeVisible({ timeout: 15_000 });
+    const report = await request.get(archivePath, { params: { group } });
+    expect(report.ok()).toBe(true);
+    expect(await report.json()).toMatchObject({
+      state: 'complete', reusedPositions: 10000, scannedPositions: 1, fetchedHeaders: 1, targetPositions: 10001,
+    });
+    await capture('05b-archive-resumed');
     await expect.poll(async () => {
       const response = await request.get('/api/v1/providers/primary/groups/index', { params: { group } });
       expect(response.ok()).toBe(true);
-      return (await response.json()).indexedHeaders;
-    }, { timeout: 35_000, message: 'Scout automatically indexed the saved header' }).toBe(1);
+      return response.json();
+    }, { timeout: 35_000, message: 'Scout automatically indexed the resumed archive' })
+      .toMatchObject({ indexedBatches: 2, indexedHeaders: 1 });
     await page.getByRole('button', { name: 'Refresh archive status' }).click();
     await capture('06-archived-header');
 
@@ -125,9 +159,30 @@ test('set up connections, discover a provider, and download an archived post', a
     await page.getByRole('button', { name: 'Send to SABnzbd' }).click();
     const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
     await drawer.getByLabel('Category').selectOption('fixture');
+    await drawer.getByRole('checkbox', { name: 'Start paused' }).check();
     await capture('10-send-to-sabnzbd');
     await drawer.getByRole('button', { name: 'Send to SABnzbd' }).click();
     await expect(drawer).toBeHidden();
+    async function readQueue(): Promise<SabQueueJob[]> {
+      const response = await request.get(sabURL + '/api', {
+        params: { mode: 'queue', output: 'json', apikey: sabKey },
+      });
+      expect(response.ok()).toBe(true);
+      return (await response.json()).queue.slots;
+    }
+    await expect.poll(readQueue, { message: 'SABnzbd queued exactly one paused job in the fixture category' })
+      .toEqual([expect.objectContaining({
+        nzo_id: expect.any(String), filename: bookTitle, cat: 'fixture', status: 'Paused',
+      })]);
+    const [job] = await readQueue();
+    await expect(page.getByText('Paused', { exact: true }).first()).toBeVisible({ timeout: 15_000 });
+    await capture('10a-paused-in-sabnzbd');
+
+    const resumed = await request.get(sabURL + '/api', {
+      params: { mode: 'queue', name: 'resume', value: job.nzo_id, output: 'json', apikey: sabKey },
+    });
+    expect(resumed.ok()).toBe(true);
+    expect(await resumed.json()).toMatchObject({ status: true });
     await expect.poll(async () => {
       const response = await request.get(sabURL + '/api', {
         params: { mode: 'history', output: 'json', apikey: sabKey },

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.28.3
+
+- Report an archive run as cancelled if its last in-flight batch was interrupted before it could be saved.
+- Verify archive restart and paused SABnzbd sends in the synthetic integration workflow.
+
 ## 0.28.2
 
 - Find and reuse matching successful PR checks when GitHub omits them from the status-filtered lookup, avoiding a redundant set of checks and image builds.
