@@ -26,14 +26,16 @@ The UI fixture suite captures Search, History, Headers, Settings, User Script, a
 
 Run these on the deployed test host with its existing secret configuration.
 
-### 1.0 upgrade and rollback
+### 1.0 deployed acceptance
 
 1. Use a separate deployment on the Docker test host. Record the original image version, one existing history job, and the archived and indexed counts for a configured group. Pick a known indexed test release you are authorized to download. Save a consistent copy of configuration, app data, and the archive. See [backup and upgrade](../docs/user-guide.md#back-up-before-upgrading).
 2. Boot the original image against copies or writable clones of the backup. Use a private test port and point to the intended test SABnzbd queue. Keep the production instance and archive out of the rehearsal.
 3. Upgrade the isolated deployment to the candidate tag. Verify `/version`, `/readyz`, the existing history job, the saved archive coverage, and the indexed counts. Search for the known header without a date with only Direct search selected. Verify it returns an NZB.
 4. Start a bounded archive run that overlaps saved positions and has an unsaved range. Stop it after at least one new batch is saved. Restart the container, run the same archive action, and check that completed work is reused and remaining positions are fetched. Confirm the SQLite index catches up.
 5. Send the known result to the SABnzbd test category with **Start paused**. Verify the title, category, and paused state in SABnzbd before resuming it if download completion is part of the check.
-6. Stop the rehearsal deployment. Restore the pre-upgrade backup to separate paths or volumes and boot the original image. Check readiness, history, saved coverage, and the known Direct search hit again. Record the image versions and pass or fail for each check. Keep deployment credentials and private example searches out of the report.
+6. Record the image versions and a pass or fail for each check. Keep deployment credentials and private example searches out of the report.
+
+Rollback is optional. Record it as untested if skipped. To exercise it, stop the rehearsal deployment, restore the pre-upgrade backup to separate paths or volumes, and boot the original image. Check readiness, history, saved coverage, and the known Direct search hit.
 
 The [synthetic integration test](integration.md) verifies archive recovery after a process restart, automatic indexing, Search, and a paused SABnzbd send followed by a completed download. Use the deployed rehearsal to verify the real provider and existing production-shaped data.
 

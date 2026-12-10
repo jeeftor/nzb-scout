@@ -17,7 +17,7 @@ cleanup() {
 }
 
 start() {
-    if ! compose "$@" up --detach --pull never --wait --wait-timeout 60; then
+    if ! compose "$@" -f "$fixture/healthcheck.yaml" up --detach --pull never --wait --wait-timeout 60; then
         compose "$@" logs >&2
         exit 1
     fi
@@ -33,6 +33,12 @@ get() {
 export NZBSCOUT_IMAGE="$image"
 cp "$repo/compose.yaml" "$repo/compose.setup.yaml" "$repo/compose.example.yaml" "$fixture/"
 trap cleanup EXIT
+cat > "$fixture/healthcheck.yaml" <<'YAML'
+services:
+  nzb-scout:
+    healthcheck:
+      interval: 2s
+YAML
 
 start -f "$fixture/compose.yaml"
 container=$(compose -f "$fixture/compose.yaml" ps --quiet nzb-scout)
