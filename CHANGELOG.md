@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.23.1
+## 0.23.2
 
 - The User Script page now shows a prominent warning when the abook.link userscript isn't installed — plain-language setup steps including a note that Safari can't run userscripts — which collapses to a compact installed-version line once the script (v1.0.10) reports in.
 
