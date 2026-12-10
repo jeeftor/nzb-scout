@@ -777,8 +777,9 @@ test('reduced motion keeps the sweep and send drawer static', async ({ page }) =
 test('the userscript walkthrough has install links and accessible screenshot previews', async ({ page }, testInfo) => {
   await mockAPI(page);
   await page.goto('/user-script');
-  await expect(page.getByRole('link', { name: 'Violentmonkey' })).toHaveAttribute('href', 'https://violentmonkey.github.io/get-it/');
-  await expect(page.getByRole('link', { name: 'Tampermonkey' })).toHaveAttribute('href', 'https://www.tampermonkey.net/');
+  const warning = page.locator('.install-status');
+  await expect(warning.getByRole('link', { name: 'Violentmonkey' })).toHaveAttribute('href', 'https://violentmonkey.github.io/get-it/');
+  await expect(warning.getByRole('link', { name: 'Tampermonkey' })).toHaveAttribute('href', 'https://www.tampermonkey.net/');
 
   const screenshots = page.getByRole('link', { name: /^Open screenshot of / });
   await expect(screenshots).toHaveCount(4);
