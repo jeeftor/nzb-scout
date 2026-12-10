@@ -15,7 +15,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.9';
+  const USER_SCRIPT_VERSION = '1.0.10';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
