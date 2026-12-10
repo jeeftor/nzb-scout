@@ -13,7 +13,12 @@
     reading?: boolean
   }
 
-  let { provider, group, automatic = false }: { provider: string; group: string; automatic?: boolean } = $props()
+  let { provider, group, automatic = false, onStatusChange }: {
+    provider: string
+    group: string
+    automatic?: boolean
+    onStatusChange?: (status: IndexStatus | undefined) => void
+  } = $props()
 
   const number = new Intl.NumberFormat()
   const decimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 })
@@ -43,7 +48,10 @@
     searchError = ''
     results = undefined
     loading = true
-    untrack(() => { void readStatus(current) })
+    untrack(() => {
+      onStatusChange?.(undefined)
+      void readStatus(current)
+    })
 
     const updateVisibility = () => {
       clearTimeout(current.poll)
@@ -65,17 +73,25 @@
     }
   }
 
+  function applyStatus(result: IndexStatus) {
+    status = result
+    if (result.state !== 'running' || (result.operation !== 'rebuild' && result.formatVersion)) {
+      onStatusChange?.(result)
+    }
+  }
+
   async function readStatus(current: Session) {
     if (current.signal.aborted || current.reading || importing) return
     current.reading = true
     try {
       const result = await request<IndexStatus>(current.url, { signal: current.signal })
       if (current.signal.aborted) return
-      status = result
+      applyStatus(result)
       statusError = ''
     } catch (cause) {
       if (!current.signal.aborted) {
         statusError = cause instanceof Error ? cause.message : 'Could not read the index status.'
+        onStatusChange?.(undefined)
       }
     } finally {
       current.reading = false
@@ -95,7 +111,7 @@
       const url = new URL(current.url, window.location.origin)
       if (rebuild) url.pathname += '/rebuild'
       const result = await request<IndexStatus>(url.pathname + url.search, { method: 'POST', signal: current.signal })
-      if (!current.signal.aborted) status = result
+      if (!current.signal.aborted) applyStatus(result)
     } catch (cause) {
       if (!current.signal.aborted) {
         statusError = cause instanceof Error ? cause.message : 'Could not start importing the saved headers.'
@@ -193,9 +209,6 @@
   {#if status && !(status.operation === 'rebuild' && status.state === 'running')}
     <dl class="index-stats">
       {#if status.formatVersion}<div><dt>Index format</dt><dd>{status.formatVersion === 2 ? 'Compact' : 'Original'}</dd></div>{/if}
-      <div><dt>Indexed headers</dt><dd>{number.format(status.indexedHeaders)}</dd></div>
-      <div><dt>Indexed batches</dt><dd>{number.format(status.indexedBatches)}</dd></div>
-      <div><dt>Database size (all groups)</dt><dd>{size(status.databaseBytes)}</dd></div>
       <div><dt>Write-ahead log size (all groups)</dt><dd>{size(status.walBytes)}</dd></div>
     </dl>
   {/if}

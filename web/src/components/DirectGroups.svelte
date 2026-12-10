@@ -17,6 +17,8 @@
   type Sample = { state: 'sampling' } | { state: 'ready'; result: HeaderSample } | { state: 'failed'; message: string }
 
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
+  type IndexStatus = components['schemas']['GroupIndexStatus']
+  type ArchiveSample = { at: number; headers: number }
   type ArchiveEvent = NonNullable<ArchiveProgress['events']>[number]
   type ArchiveWorker = NonNullable<ArchiveProgress['workerStates']>[number]
   type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'retryFailed' | 'speed'
@@ -61,7 +63,8 @@
   // between polls.
   let archiveReceivedAt = $state<Record<string, number>>({})
   let workerNow = $state(Date.now())
-  let archiveSamples = $state<Record<string, { at: number; headers: number }[]>>({})
+  let archiveSamples = $state<Record<string, ArchiveSample[]>>({})
+  let indexStatuses = $state<Record<string, IndexStatus | undefined>>({})
   let archiveSizesByGroup = $state<Record<string, number>>({})
   let archiveSpeedsByGroup = $state<Record<string, string>>({})
   let timelineRefreshes = $state<Record<string, number>>({})
@@ -463,14 +466,19 @@
     return hours > 0 ? `${hours}:${pad(minutes)}:${pad(seconds)}` : `${minutes}:${pad(seconds)}`
   }
 
+  function sampleRate(earlier: ArchiveSample | undefined, later: ArchiveSample | undefined) {
+    if (!earlier || !later || earlier.at >= later.at) return
+    return (later.headers - earlier.headers) * 60_000 / (later.at - earlier.at)
+  }
+
   // Headers-per-minute between consecutive status polls, plotted as a chart
   // with labeled axes. viewBox is 640x140; the SVG scales to the card width.
-  function throughputGraph(samples: { at: number; headers: number }[]) {
+  function throughputGraph(samples: ArchiveSample[]) {
     const rates: { x0: number; x: number; y: number }[] = []
     for (let index = 1; index < samples.length; index++) {
-      const elapsed = samples[index].at - samples[index - 1].at
-      if (elapsed <= 0) continue
-      rates.push({ x0: samples[index - 1].at, x: samples[index].at, y: (samples[index].headers - samples[index - 1].headers) * 60_000 / elapsed })
+      const rate = sampleRate(samples[index - 1], samples[index])
+      if (rate === undefined) continue
+      rates.push({ x0: samples[index - 1].at, x: samples[index].at, y: rate })
     }
     if (rates.length < 2) return
     const start = rates[0].x
@@ -614,9 +622,6 @@
               {@const retention = retentionShare(check?.state === 'ready' ? check.coverage : undefined, archiveDataset?.savedRanges ?? [])}
               {@const failedCount = archive?.failedRanges?.length ?? 0}
               <div class="group-chips" role="group" aria-label={`Archive status for ${name}`}>
-                {#if archiveDataset}
-                  <span class="chip">{articleCount.format(archiveDataset.coveredPositions)} saved</span>
-                {/if}
                 {#if retention !== undefined}
                   <span class="chip">{runPercentage.format(retention)} of retention</span>
                 {/if}
@@ -877,7 +882,7 @@
                     <div><dt>Bytes saved</dt><dd>{formatSampleSize(archive.storedBytes)}</dd></div>
                     <div><dt>Elapsed time</dt><dd>{formatArchiveElapsed(archive.elapsedMs)}</dd></div>
                     {#if hasRate}
-                      <div><dt>Headers/min</dt><dd>{articleCount.format(Math.round(archive.fetchedHeaders * 60_000 / fetchElapsed))}</dd></div>
+                      <div><dt>Average headers/min</dt><dd>{articleCount.format(Math.round(archive.fetchedHeaders * 60_000 / fetchElapsed))}</dd></div>
                       {#if archive.state === 'running' && remaining > 0}
                         <div><dt>Estimated time left</dt><dd>{formatArchiveEstimate(remaining * fetchElapsed / archive.scannedPositions)}</dd></div>
                       {/if}
@@ -968,6 +973,23 @@
               {/if}
             </section>
           {/if}
+          {#if workspace && provider && (archiveAvailable || indexAvailable)}
+            {@const indexStatus = indexStatuses[providerGroup]}
+            {@const savedBatches = archiveAvailable ? archiveDataset?.chunkCount ?? 0 : undefined}
+            {@const pendingBatches = savedBatches !== undefined && indexStatus && indexStatus.state !== 'failed' && indexStatus.indexedBatches <= savedBatches
+              ? savedBatches - indexStatus.indexedBatches : undefined}
+            {@const samples = archiveSamples[providerGroup]}
+            {@const rate = archive?.state === 'running' ? sampleRate(samples?.at(-2), samples?.at(-1)) : undefined}
+            <dl class="archive-stats" aria-label={`Archive and index statistics for ${name}`}>
+              <div><dt>Saved positions</dt><dd>{archiveAvailable ? articleCount.format(archiveDataset?.coveredPositions ?? 0) : 'Unavailable'}</dd></div>
+              <div><dt>Saved batches</dt><dd>{savedBatches === undefined ? 'Unavailable' : articleCount.format(savedBatches)}</dd></div>
+              <div><dt>Indexed headers</dt><dd>{indexStatus ? articleCount.format(indexStatus.indexedHeaders) : 'Unavailable'}</dd></div>
+              <div><dt>Indexed batches</dt><dd>{indexStatus ? articleCount.format(indexStatus.indexedBatches) : 'Unavailable'}</dd></div>
+              <div><dt>Estimated pending batches</dt><dd>{pendingBatches === undefined ? 'Unavailable' : articleCount.format(pendingBatches)}</dd></div>
+              <div><dt>SQLite database (all groups)</dt><dd>{indexStatus ? formatSampleSize(indexStatus.databaseBytes) : 'Unavailable'}</dd></div>
+              <div><dt>Current archive speed</dt><dd>{rate !== undefined ? articleCount.format(Math.round(rate)) + ' headers/min' : archive?.state === 'running' ? 'Measuring…' : archive ? 'Idle' : 'Unavailable'}</dd></div>
+            </dl>
+          {/if}
           {#if check}
             <div class="check-result" aria-live="polite">
               {#if check.state === 'checking'}
@@ -1026,7 +1048,8 @@
                 {@render sampleControls(name, providerGroup, sample, positions)}
               </div>
               {#if indexAvailable && provider}
-                <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex} />
+                <ArchiveIndex provider={provider.name} group={name} automatic={autoIndex}
+                  onStatusChange={(status) => { indexStatuses[providerGroup] = status }} />
               {/if}
             </details>
           {:else}
@@ -1114,6 +1137,19 @@
   .sample-controls label { display: grid; gap: .25rem; font-size: inherit; }
   .sample-controls button { font-size: inherit; }
   .check-result progress { display: block; inline-size: 100%; margin-block: .375rem; accent-color: var(--timeline); }
+  .archive-stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(6rem, 100%), 1fr));
+    gap: .5rem .875rem;
+    margin: .625rem 0 0;
+    padding: .625rem .75rem;
+    border: 1px solid var(--line);
+    border-radius: .5rem;
+    background: var(--surface-subtle);
+    font-size: var(--t-small);
+  }
+  .archive-stats dt { color: var(--lichen); }
+  .archive-stats dd { margin: 0; font-weight: 650; font-variant-numeric: tabular-nums; }
   .throughput-figure { margin: .25rem 0 .5rem; }
   .throughput-graph { display: block; inline-size: 100%; block-size: auto; }
   .throughput-graph .throughput-grid { stroke: var(--line); stroke-width: 1; }
