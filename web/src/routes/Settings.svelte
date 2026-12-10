@@ -253,8 +253,7 @@
 
   onMount(() => {
     origin = window.location.origin
-    const signal = pending.signal
-    void loadConfig(signal).then(() => { if (!signal.aborted) void focusURLTarget() })
+    void loadConfigForPage()
     void loadConnectionStatus()
     const onHistoryChange = () => {
       section = sectionFromURL()
@@ -324,6 +323,12 @@
         ? error.message
         : 'Could not check the SABnzbd connection.'
     }
+  }
+
+  async function loadConfigForPage() {
+    const { signal } = pending
+    await loadConfig(signal)
+    if (!signal.aborted && view && !configError) await focusURLTarget()
   }
 
   async function loadConfig(signal?: AbortSignal) {
@@ -883,7 +888,7 @@
   <h2 id="settings-engines">Search engines</h2>
   {#if engines?.length}
     {#if engines.some((engine) => view?.fields[`engines.${engine.name}.stage`])}
-      <p id="engine-stage-help" class="field-note">Engines in the same stage can search together. Later stages wait for earlier ones to finish. Stop at first hit skips later stages when a result is found. Save and restart to apply changes.</p>
+      <p id="engine-stage-help" class="field-note">Engines in the same stage can search together. Later stages wait for earlier ones to finish. Stop at first hit stops other running engines and skips engines still waiting. Save and restart to apply changes.</p>
     {/if}
     <ul class="summary-list">
       {#each engines as engine (engine.name)}
@@ -1089,7 +1094,7 @@
       </fieldset>
     </form>
   {:else if configError}
-    <button type="button" class="button-ghost" onclick={() => loadConfig()}>Try again</button>
+    <button type="button" class="button-ghost" onclick={loadConfigForPage}>Try again</button>
   {:else}
     <p class="muted" role="status">Loading configuration…</p>
   {/if}

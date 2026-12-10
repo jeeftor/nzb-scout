@@ -6,6 +6,8 @@ test('Headers shows saved positions, index backlog, and live speed together', as
   await page.clock.install();
   const group = 'alt.binaries.fixture';
   let fetchedHeaders = 0;
+  let mountAvailable = true;
+  let runStatusAvailable = true;
   let archiveReads = 0;
   let indexReads = 0;
   let indexStatus: components['schemas']['GroupIndexStatus'] = {
@@ -25,16 +27,19 @@ test('Headers shows saved positions, index backlog, and live speed together', as
       case '/api/v1/providers':
         return route.fulfill({ json: [{ name: 'primary', host: 'news.example.net', connections: 4 }] });
       case '/api/v1/header-archive':
-        return route.fulfill({ json: { state: 'ready', datasets: [{
+        return route.fulfill({ json: { state: mountAvailable ? 'ready' : 'unavailable', datasets: mountAvailable ? [{
           provider: 'primary', group, chunkCount: 6, coveredPositions: 60000, storedBytes: 96000,
           savedRanges: [{ first: '41001', last: '101000' }],
-        }] } });
+        }] : [] } });
       case '/api/v1/header-archive/activity':
         return route.fulfill({ json: { enabled: true, running: false } });
       case '/api/v1/providers/primary/groups/coverage':
         return route.fulfill({ json: { firstArticle: '1', lastArticle: '101000', estimatedArticles: 101000 } });
       case '/api/v1/providers/primary/groups/archive':
         archiveReads++;
+        if (!runStatusAvailable) {
+          return route.fulfill({ status: 503, json: { error: { message: 'Archive status temporarily unavailable.' } } });
+        }
         return route.fulfill({ json: {
           state: 'running', startedAt: '2026-12-10T10:00:00Z', targetPositions: 70000, scannedPositions: fetchedHeaders,
           fetchedHeaders, reusedPositions: 60000, storedBytes: 0, elapsedMs: 1500, fetchElapsedMs: 1500,
@@ -82,4 +87,20 @@ test('Headers shows saved positions, index backlog, and live speed together', as
   await page.clock.runFor(5000);
   await expect(value('Indexed batches')).toHaveText('8');
   await expect(value('Estimated pending batches')).toHaveText('Unavailable');
+
+  runStatusAvailable = false;
+  await page.clock.runFor(1500);
+  await expect(page.getByText('Archive status temporarily unavailable.')).toBeVisible();
+  await expect(page.getByRole('img', { name: `Archive throughput for ${group}:`, exact: false })).toHaveCount(0);
+  await expect(value('Current archive speed')).toHaveText('Unavailable');
+  runStatusAvailable = true;
+  fetchedHeaders = 90;
+  await page.clock.runFor(1500);
+  await expect(value('Current archive speed')).toHaveText(/^[1-9][\d,]* headers\/min$/);
+
+  mountAvailable = false;
+  await page.getByRole('button', { name: 'Refresh archive status' }).click();
+  await expect(page.getByText('Archive unavailable', { exact: true })).toBeVisible();
+  await expect(value('Current archive speed')).toHaveText('Unavailable');
+  await expect(value('Indexed headers')).toHaveText('1,450');
 });

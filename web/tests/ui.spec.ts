@@ -269,6 +269,39 @@ test('Getting started reports deployment ownership and unknown status without gu
   await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeEditable();
 });
 
+test('Getting started explains hidden credential changes alongside a known pending change', async ({ page }) => {
+  await mockAPI(page, { sabConfigured: false, checksAvailable: false });
+  await page.route('**/api/v1/config', (route) => route.fulfill({ json: {
+    restartRequired: true, setupEnabled: true, fields: {
+      'sabnzbd.url': { value: '', pending: 'https://sab.example.net', source: 'file', editable: false },
+      'easynews.username': { set: false, source: 'file', editable: false },
+      'easynews.password': { set: false, source: 'file', editable: false },
+    },
+  } }));
+  await page.goto('/getting-started');
+  const checklist = page.getByRole('region', { name: 'Optional setup' });
+  await expect(checklist.getByText('Saved SABnzbd changes take effect after restart.')).toBeVisible();
+  const easynews = checklist.getByRole('listitem').filter({ has: page.getByRole('heading', { name: 'Search Easynews' }) });
+  await expect(easynews.getByText('Setup key required')).toBeVisible();
+  await expect(checklist.getByText(/Saved credential changes may also be waiting for restart/)).toBeVisible();
+});
+
+test('Settings configuration retry restores focus to the linked setup control', async ({ page }) => {
+  await mockAPI(page);
+  let configReads = 0;
+  await page.route('**/api/v1/config', (route) => {
+    if (++configReads === 1) return route.fulfill({ status: 503, json: {} });
+    return route.fulfill({ json: { fields: {}, setupEnabled: true, restartRequired: false } });
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/settings?section=connections#easynews-setup');
+  const key = page.getByLabel('Setup key', { exact: true });
+  await expect(key).toHaveCount(0);
+  await page.getByRole('button', { name: 'Try again', exact: true }).click();
+  await expect(key).toBeFocused();
+  expect(configReads).toBe(2);
+});
+
 test('Getting started requires a provider and group before marking a mounted archive configured', async ({ page }) => {
   await mockAPI(page);
   let groups: string[] = [];

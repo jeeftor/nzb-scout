@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.1
+
+- Search activity distinguishes engines stopped by a first hit from engines that never started.
+- Onboarding explains pending connection changes more clearly, and retrying a Settings load returns you to the linked control.
+- Headers stops showing the last measured archive speed when storage becomes unavailable.
+
 ## 0.27.0
 
 - Assign each search engine to Search first, Search next, or Search last in Settings. Engines in the same stage can run together.
