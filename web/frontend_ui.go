@@ -81,7 +81,7 @@ func Frontend(baseURL string) (http.Handler, error) {
 			http.ServeContent(w, r, "index.html", time.Time{}, bytes.NewReader(page))
 			return
 		}
-		if strings.HasPrefix(r.URL.Path, "/assets/") {
+		if r.URL.Path == "/favicon.svg" || strings.HasPrefix(r.URL.Path, "/assets/") {
 			asset, err := fs.Stat(dist, strings.TrimPrefix(r.URL.Path, "/"))
 			if err == nil && asset.Mode().IsRegular() {
 				staticFiles.ServeHTTP(w, r)

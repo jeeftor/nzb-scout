@@ -71,6 +71,10 @@ func (p *Pilot) Status(provider, group string) Status {
 		status = p.snapshot()
 	}
 	p.mu.Unlock()
+	return p.withFailedRanges(provider, group, status)
+}
+
+func (p *Pilot) withFailedRanges(provider, group string, status Status) Status {
 	if index, err := p.rangeIndex(); err == nil && index != nil {
 		if failed, err := index.ListFailed(p.ctx, provider, group); err == nil {
 			status.FailedRanges = failed
@@ -95,6 +99,9 @@ func (p *Pilot) ClearFailed(provider, group string) (int64, error) {
 // Start begins an archive run unless another is active.
 func (p *Pilot) Start(name, group string, options RunOptions, provider *nntp.Provider) (Status, bool) {
 	status, _, started := p.start(name, group, options, provider)
+	if started && options.RetryFailed {
+		status = p.withFailedRanges(name, group, status)
+	}
 	return status, started
 }
 
@@ -106,7 +113,7 @@ func (p *Pilot) start(name, group string, options RunOptions, provider *nntp.Pro
 	}
 	var ctx context.Context
 	var cancel context.CancelFunc
-	if options.All {
+	if options.All || options.RetryFailed {
 		ctx, cancel = context.WithCancel(p.ctx)
 	} else {
 		ctx, cancel = context.WithTimeout(p.ctx, time.Hour)
@@ -153,6 +160,9 @@ func (p *Pilot) run(ctx context.Context, name, group string, options RunOptions,
 		p.status.State = "complete"
 	case errors.Is(ctx.Err(), context.Canceled):
 		p.status.State = "cancelled"
+	case errors.Is(err, errNoFailedPositions):
+		p.status.State = "complete"
+		p.status.Note = "No failed positions are within the provider’s current retention."
 	case options.catchup && errors.Is(err, errNoSavedRange):
 		p.status.State = "complete"
 		p.status.Note = "Save a batch with Archive recent to start scheduled catch-up."

@@ -113,11 +113,12 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, pilot.Cancel(name, group))
 	case http.MethodPost:
 		var input struct {
-			Positions *int `json:"positions"`
-			Older     bool `json:"older"`
-			All       bool `json:"all"`
-			Workers   *int `json:"workers"`
-			Auto      bool `json:"auto"`
+			Positions   *int `json:"positions"`
+			Older       bool `json:"older"`
+			All         bool `json:"all"`
+			RetryFailed bool `json:"retryFailed"`
+			Workers     *int `json:"workers"`
+			Auto        bool `json:"auto"`
 		}
 		if err := decodeJSON(w, r, &input, false); err != nil {
 			h.failure(w, err)
@@ -125,6 +126,10 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 		}
 		if input.All && input.Positions != nil {
 			h.failure(w, invalidQuery("Choose either Archive all or a bounded archive run."))
+			return
+		}
+		if input.RetryFailed && input.Positions != nil {
+			h.failure(w, invalidQuery("Choose Retry failed ranges without another archive run mode."))
 			return
 		}
 		if input.Auto && input.Workers != nil {
@@ -135,7 +140,7 @@ func (h searchHandlers) groupArchive(w http.ResponseWriter, r *http.Request) {
 			h.failure(w, invalidQuery("Choose a fixed fetch speed from 1 to 8 workers."))
 			return
 		}
-		options := headerarchive.RunOptions{Older: input.Older, All: input.All}
+		options := headerarchive.RunOptions{Older: input.Older, All: input.All, RetryFailed: input.RetryFailed}
 		if input.Positions != nil {
 			options.Positions = *input.Positions
 		}

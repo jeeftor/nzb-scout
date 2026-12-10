@@ -32,6 +32,15 @@ func TestFrontendServesAppRoutesAndOnlyExistingAssets(t *testing.T) {
 			t.Errorf("%s fell back to the SPA: status %d", path, response.Code)
 		}
 	}
+	for _, method := range []string{http.MethodGet, http.MethodHead} {
+		icon := httptest.NewRecorder()
+		frontend.ServeHTTP(icon, httptest.NewRequest(method, "/favicon.svg", nil))
+		if icon.Code != http.StatusOK || icon.Header().Get("Content-Type") != "image/svg+xml" ||
+			(method == http.MethodGet && !strings.Contains(icon.Body.String(), "<svg")) ||
+			(method == http.MethodHead && icon.Body.Len() != 0) {
+			t.Errorf("%s /favicon.svg did not serve the bundled radar icon: status %d", method, icon.Code)
+		}
+	}
 	files, err := fs.Glob(frontendFiles, "dist/assets/*.js")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no built JavaScript asset: %v", err)

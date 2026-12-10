@@ -369,9 +369,77 @@ ORDER BY first_pos`, provider, group)
 	return failed, nil
 }
 
+// removeFailedCoverage preserves the portions of each failed mark outside
+// batch. The caller owns the transaction with the corresponding state change.
+func removeFailedCoverage(ctx context.Context, tx *sql.Tx, provider, group string, batch bounds, keepExact bool) error {
+	if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO archive_ranges
+	(provider, group_name, first_pos, last_pos, state, attempts, last_error, updated_at)
+SELECT provider, group_name, first_pos, ?, 'failed', attempts, last_error, updated_at
+FROM archive_ranges
+WHERE provider = ? AND group_name = ? AND state = 'failed'
+	AND first_pos < ? AND last_pos >= ?`,
+		batch.First-1, provider, group, batch.First, batch.First); err != nil {
+		return fmt.Errorf("preserve failed positions before %d: %w", batch.First, err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+INSERT OR IGNORE INTO archive_ranges
+	(provider, group_name, first_pos, last_pos, state, attempts, last_error, updated_at)
+SELECT provider, group_name, ?, last_pos, 'failed', attempts, last_error, updated_at
+FROM archive_ranges
+WHERE provider = ? AND group_name = ? AND state = 'failed'
+	AND first_pos <= ? AND last_pos > ?`,
+		batch.Last+1, provider, group, batch.Last, batch.Last); err != nil {
+		return fmt.Errorf("preserve failed positions after %d: %w", batch.Last, err)
+	}
+	if _, err := tx.ExecContext(ctx, `
+DELETE FROM archive_ranges
+WHERE provider = ? AND group_name = ? AND state = 'failed'
+	AND last_pos >= ? AND first_pos <= ?
+	AND (NOT ? OR first_pos <> ? OR last_pos <> ?)`,
+		provider, group, batch.First, batch.Last, keepExact, batch.First, batch.Last); err != nil {
+		return fmt.Errorf("remove overlapping failure marks: %w", err)
+	}
+	return nil
+}
+
+func (r *RangeIndex) resolveFailed(ctx context.Context, provider, group string, batch bounds) error {
+	tx, err := r.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin failure reconciliation: %w", err)
+	}
+	defer tx.Rollback()
+	if err := removeFailedCoverage(ctx, tx, provider, group, batch, false); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit failure reconciliation: %w", err)
+	}
+	return nil
+}
+
+type rangeWriter interface {
+	ExecContext(context.Context, string, ...any) (sql.Result, error)
+}
+
 // MarkSaved records a freshly published chunk as verified saved state.
 func (r *RangeIndex) MarkSaved(ctx context.Context, provider, group string, batch bounds, size, modifiedNs int64) error {
-	_, err := r.db.ExecContext(ctx, `
+	return r.markSaved(ctx, provider, group, batch, size, modifiedNs, false)
+}
+
+func (r *RangeIndex) markSaved(ctx context.Context, provider, group string, batch bounds, size, modifiedNs int64, retry bool) error {
+	var writer rangeWriter = r.db
+	var tx *sql.Tx
+	if retry {
+		var err error
+		tx, err = r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin saved range update: %w", err)
+		}
+		defer tx.Rollback()
+		writer = tx
+	}
+	_, err := writer.ExecContext(ctx, `
 INSERT INTO archive_ranges
 	(provider, group_name, first_pos, last_pos, chunk_file, state, size, modified_ns, validated, attempts, last_error, updated_at)
 VALUES (?, ?, ?, ?, ?, 'saved', ?, ?, 1, 0, '', ?)
@@ -387,6 +455,14 @@ ON CONFLICT (provider, group_name, first_pos, last_pos) DO UPDATE SET
 		provider, group, batch.First, batch.Last, chunkName(batch), size, modifiedNs, time.Now().UnixNano())
 	if err != nil {
 		return fmt.Errorf("record saved archive range %d-%d: %w", batch.First, batch.Last, err)
+	}
+	if tx != nil {
+		if err := removeFailedCoverage(ctx, tx, provider, group, batch, false); err != nil {
+			return err
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit saved range update: %w", err)
+		}
 	}
 	return nil
 }
@@ -407,12 +483,30 @@ WHERE provider = ? AND group_name = ? AND first_pos = ? AND last_pos = ? AND sta
 // The attempt count grows on each exhaustion; a later saved chunk replaces the
 // mark through the shared primary key.
 func (r *RangeIndex) MarkFailed(ctx context.Context, provider, group string, batch bounds, cause error) error {
+	return r.markFailed(ctx, provider, group, batch, cause, false)
+}
+
+func (r *RangeIndex) markFailed(ctx context.Context, provider, group string, batch bounds, cause error, retry bool) error {
+	var writer rangeWriter = r.db
+	var tx *sql.Tx
+	if retry {
+		var err error
+		tx, err = r.db.BeginTx(ctx, nil)
+		if err != nil {
+			return fmt.Errorf("begin failed range update: %w", err)
+		}
+		defer tx.Rollback()
+		if err := removeFailedCoverage(ctx, tx, provider, group, batch, true); err != nil {
+			return err
+		}
+		writer = tx
+	}
 	message := cause.Error()
 	const limit = 500
 	if len(message) > limit {
 		message = message[:limit]
 	}
-	_, err := r.db.ExecContext(ctx, `
+	_, err := writer.ExecContext(ctx, `
 INSERT INTO archive_ranges
 	(provider, group_name, first_pos, last_pos, chunk_file, state, attempts, last_error, updated_at)
 VALUES (?, ?, ?, ?, '', 'failed', 1, ?, ?)
@@ -426,6 +520,11 @@ WHERE archive_ranges.state <> 'saved'`,
 		provider, group, batch.First, batch.Last, message, time.Now().UnixNano())
 	if err != nil {
 		return fmt.Errorf("record failed archive range %d-%d: %w", batch.First, batch.Last, err)
+	}
+	if tx != nil {
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit failed range update: %w", err)
+		}
 	}
 	return nil
 }

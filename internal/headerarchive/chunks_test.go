@@ -598,6 +598,113 @@ func TestArchiveRunRemembersFailedRangesAndSkipsThem(t *testing.T) {
 	}
 }
 
+func TestArchiveRetryDownloadsOnlyRetainedFailedPositions(t *testing.T) {
+	const providerName, group = "fixture", "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	index, _ := openTestRangeIndex(t)
+	groupBounds := exchange{"GROUP " + group, "211 51 50 100 " + group + "\r\n"}
+	provider := testProvider(t, []exchange{
+		groupBounds,
+		{"OVER 80-80", "423 empty\r\n"},
+		{"OVER 80-100", "423 empty\r\n"},
+	})
+	if err := Run(t.Context(), root, providerName, group, RunOptions{Positions: 21, index: index}, provider, nil); err != nil {
+		t.Fatal(err)
+	}
+	cause := errors.New("NNTP unavailable")
+	for _, batch := range []bounds{{10, 60}, {55, 65}, {75, 90}, {110, 120}} {
+		if err := index.MarkFailed(t.Context(), providerName, group, batch, cause); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	provider = testProvider(t, []exchange{
+		groupBounds,
+		{"OVER 50-50", "423 empty\r\n"},
+		{"OVER 50-65", "423 empty\r\n"},
+		{"OVER 75-79", "423 empty\r\n"},
+	})
+	var progress Progress
+	options := RunOptions{RetryFailed: true, Workers: 1, index: index}
+	if err := Run(t.Context(), root, providerName, group, options, provider, func(p Progress) { progress = p }); err != nil {
+		t.Fatal(err)
+	}
+	if progress.TargetPositions != 32 || progress.ScannedPositions != 21 || progress.ReusedPositions != 11 || progress.SkippedFailedPositions != 0 {
+		t.Fatalf("unexpected retry progress: %+v", progress)
+	}
+	failed, err := index.ListFailed(t.Context(), providerName, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != 2 || failed[0].First != 10 || failed[0].Last != 49 ||
+		failed[1].First != 110 || failed[1].Last != 120 ||
+		failed[0].Attempts != 1 || failed[0].LastError != cause.Error() {
+		t.Fatalf("retry did not preserve expired failure coverage: %+v", failed)
+	}
+
+	provider = testProvider(t, []exchange{groupBounds})
+	if err := Run(t.Context(), root, providerName, group, options, provider, nil); !errors.Is(err, errNoFailedPositions) {
+		t.Fatalf("retry with failures outside retention got %v", err)
+	}
+}
+
+func TestArchiveRetryKeepsFailedMarkWhenSameRangeChunkIsCorrupt(t *testing.T) {
+	const providerName, group = "fixture", "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	index, _ := openTestRangeIndex(t)
+	batch := bounds{First: 1, Last: 100}
+	datasetPath := filepath.Join(root, archiveDatasetPath(providerName, group))
+	if err := os.MkdirAll(datasetPath, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(datasetPath, chunkName(batch)), []byte("corrupt"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := index.MarkFailed(t.Context(), providerName, group, batch, errors.New("NNTP unavailable")); err != nil {
+		t.Fatal(err)
+	}
+
+	provider := testProvider(t, []exchange{{"GROUP " + group, "211 100 1 100 " + group + "\r\n"}})
+	options := RunOptions{RetryFailed: true, Workers: 1, index: index}
+	if err := Run(t.Context(), root, providerName, group, options, provider, nil); err == nil {
+		t.Fatal("retry accepted a corrupt chunk")
+	}
+	failed, err := index.ListFailed(t.Context(), providerName, group)
+	if err != nil || len(failed) != 1 || failed[0].First != batch.First || failed[0].Last != batch.Last {
+		t.Fatalf("corrupt chunk displaced its failed mark: %+v (%v)", failed, err)
+	}
+}
+
+func TestArchiveRetryCancellationPreservesUnresolvedFailedPositions(t *testing.T) {
+	const providerName, group = "fixture", "alt.binaries.fixture"
+	root := archiveFixtureRoot(t)
+	index, _ := openTestRangeIndex(t)
+	cause := errors.New("NNTP unavailable")
+	if err := index.MarkFailed(t.Context(), providerName, group, bounds{First: 1, Last: 20000}, cause); err != nil {
+		t.Fatal(err)
+	}
+	provider, _ := startPoolProvider(t, 1, group, 1, 20000, 0, 0, 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	options := RunOptions{RetryFailed: true, Workers: 1, index: index}
+	err := Run(ctx, root, providerName, group, options, provider, func(p Progress) {
+		if p.ScannedPositions == 10000 {
+			cancel()
+		}
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("retry cancellation returned %v", err)
+	}
+	failed, err := index.ListFailed(t.Context(), providerName, group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(failed) != 1 || failed[0].First != 10001 || failed[0].Last != 20000 ||
+		failed[0].Attempts != 1 || failed[0].LastError != cause.Error() {
+		t.Fatalf("retry cancellation lost its unresolved mark: %+v", failed)
+	}
+}
+
 func TestArchiveCoverageFromIndexMatchesFilenameScan(t *testing.T) {
 	const provider, group = "fixture", "alt.binaries.fixture"
 	root, err := os.OpenRoot(t.TempDir())

@@ -254,11 +254,14 @@ const (
 // outage guard would ever need to see through. Tests shrink it.
 var subdivisionSplitLimit = 512
 
-// RunOptions selects a recent or older window, or the full range reported by the provider.
+var errNoFailedPositions = errors.New("no failed archive positions within retention")
+
+// RunOptions selects a window, full retention, or marked failures to archive.
 type RunOptions struct {
-	Positions int
-	Older     bool
-	All       bool
+	Positions   int
+	Older       bool
+	All         bool
+	RetryFailed bool
 	// Workers selects a fixed fetch worker count from 1 to MaxFetchWorkers.
 	// Zero selects Auto mode, which ramps concurrency between one worker and
 	// the ceiling as batches succeed and transient failures appear.
@@ -325,6 +328,12 @@ func (o RunOptions) Validate() error {
 		return fmt.Errorf("Choose Auto or a fixed fetch speed from 1 to %d workers.", MaxFetchWorkers)
 	}
 	if o.catchup {
+		return nil
+	}
+	if o.RetryFailed {
+		if o.All || o.Older || o.Positions != 0 {
+			return errors.New("Choose Retry failed ranges without another archive run mode.")
+		}
 		return nil
 	}
 	if o.All {
@@ -399,6 +408,9 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		return fmt.Errorf("read newsgroup bounds: %w", err)
 	}
 	if first == 0 {
+		if options.RetryFailed {
+			return errNoFailedPositions
+		}
 		update(Progress{})
 		return nil
 	}
@@ -420,22 +432,38 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	update(Progress{Phase: "reconciling"})
 	// The range index is a derived cache on local storage. Reconcile it with
 	// this dataset's chunk files and remember which ranges exhausted retries.
+	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
 	var failed []bounds
 	if options.index != nil {
-		files, err := datasetChunkFiles(ctx, dataset)
-		if err != nil {
-			return err
-		}
-		if err := options.index.Reconcile(ctx, providerName, group, files); err != nil {
-			return fmt.Errorf("reconcile header archive index: %w", err)
-		}
 		failed, err = options.index.FailedRanges(ctx, providerName, group, bounds{First: 1, Last: math.MaxInt64})
 		if err != nil {
 			return fmt.Errorf("read failed archive ranges: %w", err)
 		}
+		files, err := datasetChunkFiles(ctx, dataset)
+		if err != nil {
+			return err
+		}
+		// A chunk published just before a cancellation can share the exact
+		// ledger key of a failed mark. Verify it before reconciliation can
+		// replace the mark.
+		failedKeys := make(map[bounds]struct{}, len(failed))
+		for _, batch := range failed {
+			failedKeys[batch] = struct{}{}
+		}
+		for _, file := range files {
+			if _, exists := failedKeys[file.bounds]; exists {
+				if err := validateSavedRange(dataset, header, file.Name, file.bounds); err != nil {
+					return err
+				}
+			}
+		}
+		if err := options.index.Reconcile(ctx, providerName, group, files); err != nil {
+			return fmt.Errorf("reconcile header archive index: %w", err)
+		}
+	} else if options.RetryFailed {
+		return errors.New("the header archive index is unavailable")
 	}
 
-	header := chunkHeader{Version: 1, Provider: providerName, Group: group}
 	target := bounds{First: first, Last: last}
 	var retentionGap bool
 	switch {
@@ -443,7 +471,7 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		target, retentionGap, err = catchupTarget(ctx, dataset, header, target)
 	case options.Older:
 		target, err = olderTarget(ctx, dataset, header, target, int64(options.Positions))
-	case !options.All:
+	case !options.All && !options.RetryFailed:
 		target.First = max(first, last-int64(options.Positions)+1)
 	}
 	if err != nil {
@@ -454,7 +482,17 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		return nil
 	}
 
-	progress := Progress{TargetPositions: target.Last - target.First + 1, retentionGap: retentionGap, Phase: "reconciling"}
+	targets := []bounds{target}
+	if options.RetryFailed {
+		targets = retryTargets(target, failed)
+		if len(targets) == 0 {
+			return errNoFailedPositions
+		}
+	}
+	progress := Progress{retentionGap: retentionGap, Phase: "reconciling"}
+	for _, target := range targets {
+		progress.TargetPositions += target.Last - target.First + 1
+	}
 	// Report the requested speed while saved-range verification runs; the
 	// fetch pool keeps it current through live speed changes.
 	emitProgress := func() {
@@ -465,31 +503,43 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 		progress.Speed = speedLabel(requestedWorkers, requestedAuto)
 		update(progress)
 	}
-	var covered []bounds
+	var gaps []bounds
 	if !options.catchup {
 		progress.CheckingSaved = true
 		progress.Phase = "checkingSaved"
 		emitProgress()
-		verified := func(reused int64) {
-			progress.ReusedPositions += reused
-			emitProgress()
-		}
-		if options.index != nil {
-			covered, err = coveredRangesIndexed(ctx, dataset, options.index, providerName, group, header, target, verified)
-		} else {
-			covered, err = coveredRanges(ctx, dataset, header, target, verified)
-		}
-		progress.CheckingSaved = false
-		progress.Phase = "reconciling"
 	}
-	emitProgress()
-	if err != nil {
-		return err
+	verified := func(reused int64) {
+		progress.ReusedPositions += reused
+		emitProgress()
 	}
+	for _, target := range targets {
+		var covered []bounds
+		if !options.catchup {
+			if options.index != nil {
+				covered, err = coveredRangesIndexed(ctx, dataset, options.index, providerName, group, header, target, verified)
+			} else {
+				covered, err = coveredRanges(ctx, dataset, header, target, verified)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		if options.RetryFailed {
+			for _, batch := range covered {
+				verifiedRange := bounds{First: max(batch.First, target.First), Last: min(batch.Last, target.Last)}
+				if err := options.index.resolveFailed(ctx, providerName, group, verifiedRange); err != nil {
+					return err
+				}
+			}
+		}
+		gaps = append(gaps, uncoveredRanges(target, covered)...)
+	}
+	progress.CheckingSaved = false
+	progress.Phase = "reconciling"
 
-	ascending := options.All || options.catchup
-	gaps := uncoveredRanges(target, covered)
-	if len(failed) > 0 {
+	ascending := options.All || options.catchup || options.RetryFailed
+	if !options.RetryFailed && len(failed) > 0 {
 		gaps, progress.SkippedFailedPositions = subtractFailed(gaps, failed)
 	}
 	if !ascending {
@@ -502,6 +552,23 @@ func Run(ctx context.Context, root, providerName, group string, options RunOptio
 	}
 	progress.Phase = "fetching"
 	return runFetchPool(ctx, dataset, provider, providerName, group, tasks, options, &progress, update, session, time.Now())
+}
+
+// retryTargets clips ordered failed ranges to retention and merges overlaps.
+func retryTargets(retained bounds, failed []bounds) []bounds {
+	var targets []bounds
+	for _, batch := range failed {
+		batch = bounds{First: max(batch.First, retained.First), Last: min(batch.Last, retained.Last)}
+		if batch.First > batch.Last {
+			continue
+		}
+		if last := len(targets) - 1; last >= 0 && batch.First <= targets[last].Last {
+			targets[last].Last = max(targets[last].Last, batch.Last)
+		} else {
+			targets = append(targets, batch)
+		}
+	}
+	return targets
 }
 
 // chunkTasks splits uncovered gaps into independently publishable batches in
@@ -1061,7 +1128,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				}
 				mu.Unlock()
 				if !skipMark && options.index != nil {
-					if markErr := options.index.MarkFailed(ctx, providerName, group, batch, err); markErr != nil {
+					if markErr := options.index.markFailed(ctx, providerName, group, batch, err, options.RetryFailed); markErr != nil {
 						cancelRun(fmt.Errorf("record failed archive range: %w", markErr))
 						release(batch, false)
 						return
@@ -1091,7 +1158,7 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				"durationMs", time.Since(started).Milliseconds())
 			if options.index != nil {
 				if info, statErr := dataset.Stat(chunkName(batch)); statErr == nil {
-					if markErr := options.index.MarkSaved(ctx, providerName, group, batch, info.Size(), info.ModTime().UnixNano()); markErr != nil {
+					if markErr := options.index.markSaved(ctx, providerName, group, batch, info.Size(), info.ModTime().UnixNano(), options.RetryFailed); markErr != nil {
 						cancelRun(fmt.Errorf("record saved archive range: %w", markErr))
 						release(batch, false)
 						return

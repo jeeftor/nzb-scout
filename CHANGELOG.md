@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.1
+
+- Retry failed ranges now starts an archive run for those ranges and keeps unresolved failures visible.
+- Find Restart server in Settings search or open it from the pending-restart notice.
+- Open the detailed Headers coverage grid on demand. Arrow keys follow the rendered layout.
+- Serve the radar favicon from the embedded web server.
+
 ## 0.23.0
 
 - Archive runs now subdivide batches that exhaust their retry budget: an exhausted chunk splits into halves that re-enter the fetch queue, recursing down to single-article batches, so scattered dead articles mark failed precisely while neighboring live positions still save. Subdivision is bounded per run and provider-outage aborts still apply.

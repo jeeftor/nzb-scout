@@ -19,7 +19,7 @@
   type ArchiveProgress = components['schemas']['GroupArchiveStatus']
   type ArchiveEvent = NonNullable<ArchiveProgress['events']>[number]
   type ArchiveWorker = NonNullable<ArchiveProgress['workerStates']>[number]
-  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'clearFailed' | 'speed'
+  type ArchiveAction = 'recent' | 'older' | 'all' | 'cancel' | 'retryFailed' | 'speed'
 
   let {
     id, groups, editable, workspace = false, entry = $bindable(), provider, providerProblem, onChange, archiveAvailable = false, archiveDatasets = [], indexAvailable = false, autoIndex = false, onArchiveInventoryChange,
@@ -273,12 +273,15 @@
     try {
       const speed = archiveSpeedsByGroup[key] ?? 'auto'
       const speedBody = speed === 'auto' ? { auto: true } : { workers: Number(speed) }
+      const target = action === 'all' ? { all: true }
+        : action === 'retryFailed' ? { retryFailed: true }
+        : { positions, ...(action === 'older' ? { older: true } : {}) }
       const result = await request<ArchiveProgress>(archivePath(providerName, group), {
         method: action === 'cancel' ? 'DELETE' : 'POST',
         signal: lifetime.signal,
         ...(action !== 'cancel' ? {
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(action === 'all' ? { all: true, ...speedBody } : { positions, ...(action === 'older' ? { older: true } : {}), ...speedBody }),
+          body: JSON.stringify({ ...target, ...speedBody }),
         } : {}),
       })
       applyArchiveStatus(key, result)
@@ -326,38 +329,6 @@
     } catch (error) {
       if (lifetime.signal.aborted) return
       archiveErrors[key] = error instanceof Error ? error.message : 'Could not change the fetch speed.'
-    } finally {
-      delete archiveActions[key]
-    }
-  }
-
-  function archiveFailedPath(providerName: string, group: string) {
-    return `/api/v1/providers/${encodeURIComponent(providerName)}/groups/archive/failed?${new URLSearchParams({ group })}`
-  }
-
-  async function clearFailedRanges(group: string) {
-    if (!archiveAvailable || !provider || providerProblem) return
-    const providerName = provider.name
-    const key = checkKey(providerName, group)
-    if (archiveActions[key]) return
-    archivePolls.delete(key)
-    archiveActions[key] = 'clearFailed'
-    delete archiveErrors[key]
-    try {
-      await request(archiveFailedPath(providerName, group), { method: 'DELETE', signal: lifetime.signal })
-      if (!lifetime.signal.aborted) {
-        // refreshArchive below returns early while archiveActions[key] is set,
-        // so drop the cleared marks from the displayed status right away.
-        const current = archives[key]
-        if (current?.failedRanges?.length) {
-          const { failedRanges: _cleared, ...rest } = current
-          archives[key] = rest
-        }
-        await refreshArchive(providerName, group, lifetime.signal)
-      }
-    } catch (error) {
-      if (lifetime.signal.aborted) return
-      archiveErrors[key] = error instanceof Error ? error.message : 'Could not clear the failed archive ranges.'
     } finally {
       delete archiveActions[key]
     }
@@ -922,7 +893,7 @@
                   {@const lastFailedError = [...ranges].reverse().find((range) => range.lastError)?.lastError}
                   <div class="failed-strip">
                     <p class="failed-strip-count">
-                      {ranges.length === 1 ? 'One range failed to archive and will be skipped.' : `${articleCount.format(ranges.length)} ranges failed to archive and will be skipped.`}
+                      {ranges.length === 1 ? 'One range failed to archive and will be skipped by regular runs.' : `${articleCount.format(ranges.length)} ranges failed to archive and will be skipped by regular runs.`}
                     </p>
                     <p class="muted">
                       Positions {articleCount.format(firstFailed)}–{articleCount.format(lastFailed)}
@@ -955,12 +926,12 @@
                       class="button-ghost"
                       aria-label={`Retry failed ranges for ${name}`}
                       disabled={!!archiveAction || archive.state === 'running'}
-                      onclick={() => { void clearFailedRanges(name) }}
-                    >{archiveAction === 'clearFailed' ? 'Clearing…' : 'Retry failed ranges'}</button>
+                      onclick={() => { void changeArchive(name, 'retryFailed') }}
+                    >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
                   </div>
                 {:else}
                   <div class="failed-ranges">
-                    <p class="failed">{archive.failedRanges.length === 1 ? 'One range failed to archive and will be skipped:' : `${articleCount.format(archive.failedRanges.length)} ranges failed to archive and will be skipped:`}</p>
+                    <p class="failed">{archive.failedRanges.length === 1 ? 'One range failed to archive and will be skipped by regular runs:' : `${articleCount.format(archive.failedRanges.length)} ranges failed to archive and will be skipped by regular runs:`}</p>
                     <ul>
                       {#each archive.failedRanges as range (JSON.stringify([range.first, range.last]))}
                         <li>
@@ -974,8 +945,8 @@
                       class="button-ghost"
                       aria-label={`Retry failed ranges for ${name}`}
                       disabled={!!archiveAction || archive.state === 'running'}
-                      onclick={() => { void clearFailedRanges(name) }}
-                    >{archiveAction === 'clearFailed' ? 'Clearing…' : 'Retry failed ranges'}</button>
+                      onclick={() => { void changeArchive(name, 'retryFailed') }}
+                    >{archiveAction === 'retryFailed' ? 'Starting…' : 'Retry failed ranges'}</button>
                   </div>
                 {/if}
               {/if}
