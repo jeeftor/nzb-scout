@@ -174,6 +174,7 @@
     .indeterminate .lane-fill { animation: none; left: 35%; }
   }
   @media (max-width: 639px) {
-    .lane-axis { display: none; }
+    .lane-axis { grid-template-columns: minmax(0, 1fr); padding-inline: calc(.25rem + 1px); }
+    .axis-ticks { grid-column: 1; }
   }
 </style>

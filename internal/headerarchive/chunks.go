@@ -55,6 +55,8 @@ type Progress struct {
 	// SkippedFailedPositions counts uncovered positions skipped because an
 	// earlier run exhausted its retry budget on them.
 	SkippedFailedPositions int64 `json:"skippedFailedPositions,omitempty"`
+	// FailedPositions counts positions in leaf batches that exhausted retries in this run.
+	FailedPositions int64 `json:"failedPositions,omitempty"`
 	// ActiveRanges bounds each chunk currently being fetched, sorted by first
 	// position. Positions serialize as strings because article positions can
 	// exceed JavaScript's safe integer range. Empty when no fetch is in flight.
@@ -83,6 +85,11 @@ type Progress struct {
 	// connecting, reconciling, checkingSaved, fetching, or finishing.
 	Phase        string `json:"phase,omitempty"`
 	retentionGap bool
+}
+
+// ProcessedPositions counts positions settled by this run, including failures.
+func (p Progress) ProcessedPositions() int64 {
+	return p.ScannedPositions + p.ReusedPositions + p.SkippedFailedPositions + p.FailedPositions
 }
 
 // archiveEventLimit caps the run event feed so status stays small; older
@@ -1122,7 +1129,8 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 				mu.Lock()
 				skipMark := deferredPoisoned
 				consecutiveExhausted++
-				trip := !deferredPoisoned && consecutiveExhausted >= deferredAbortConsecutive
+				exhaustedCount := consecutiveExhausted
+				trip := !deferredPoisoned && exhaustedCount >= deferredAbortConsecutive
 				if trip {
 					deferredPoisoned = true
 				}
@@ -1134,10 +1142,15 @@ func runFetchPool(ctx context.Context, dataset *os.Root, provider *nntp.Provider
 						return
 					}
 				}
+				if !skipMark {
+					mu.Lock()
+					progress.FailedPositions += batch.Last - batch.First + 1
+					mu.Unlock()
+				}
 				if trip {
 					// Consecutive exhausted budgets point at a provider outage,
 					// not dead ranges; stop marking ranges and abort the run.
-					cancelRun(fmt.Errorf("NNTP provider appears unavailable: %d consecutive archive batches exhausted their retry budgets", consecutiveExhausted))
+					cancelRun(fmt.Errorf("NNTP provider appears unavailable: %d consecutive archive batches exhausted their retry budgets", exhaustedCount))
 				}
 				release(batch, false)
 				emit()

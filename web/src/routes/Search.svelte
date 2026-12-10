@@ -727,7 +727,6 @@
         <div class="guide-actions">
           <button type="button" onclick={dismissGuide}>Start searching</button>
           <a class="button-ghost" href="/settings">Add a connection</a>
-          <button class="button-ghost" type="button" onclick={dismissGuide}>Dismiss</button>
         </div>
       </section>
     {/if}

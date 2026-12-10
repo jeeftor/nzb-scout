@@ -120,18 +120,22 @@
         if (status !== 'completed' && status !== 'failed') ids.add(send.nzoId)
       }
     }
-    if (!ids.size) return
+    const runningJobs = items.filter(({ job }) => job.status === 'running')
+    if (!ids.size && !runningJobs.length) return
     const pending = new AbortController()
     statusRequest = pending
-    const updates = await Promise.allSettled(Array.from(ids, async (id) => {
-      const data = await request<Download>(`/api/v1/sab/status/${encodeURIComponent(id)}`, { signal: pending.signal })
-      return [id, data] as const
-    }))
-    if (pending.signal.aborted) return
-    for (const update of updates) {
-      if (update.status === 'fulfilled') statuses[update.value[0]] = update.value[1]
-    }
-    statusRequest = undefined
+    const { signal } = pending
+    await Promise.allSettled([
+      ...Array.from(ids, async (id) => {
+        const data = await request<Download>(`/api/v1/sab/status/${encodeURIComponent(id)}`, { signal })
+        if (!signal.aborted) statuses[id] = data
+      }),
+      ...runningJobs.map(async ({ job: { id } }) => {
+        const job = await request<HistoryItem['job']>(`/api/v1/jobs/${encodeURIComponent(id)}`, { signal })
+        if (!signal.aborted) items = items.map((item) => item.job.id === id ? { ...item, job } : item)
+      }),
+    ])
+    if (!signal.aborted) statusRequest = undefined
   }
 
   function dateParts(value: string) {

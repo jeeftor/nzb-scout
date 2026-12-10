@@ -42,6 +42,9 @@
   const scheduleWeekday = $derived(config?.fields.header_archive_schedule_weekday?.value ?? 'sunday')
   const autoIndex = $derived(config?.fields.header_index_auto_import?.value === true)
   const providerProblem = $derived(provider?.disabledReason ?? (provider ? '' : 'Choose a configured NNTP provider in Settings.'))
+  const settingsSection = $derived(providerProblem && providers && !providers.some(({ disabledReason }) => !disabledReason)
+    ? 'connections'
+    : 'directsearch')
   const archiveReady = $derived(!inventoryError && inventory?.state === 'ready')
   const storageFirst = $derived(!archiveReady || !groups.length || !!groupsError)
   const archiveDatasets = $derived(inventory?.datasets
@@ -141,7 +144,7 @@
   <section aria-labelledby="header-groups-heading">
     <div class="section-header">
       <h2 id="header-groups-heading">Direct search groups</h2>
-      <a href="/settings">Open Settings</a>
+      <a href={`/settings?section=${settingsSection}`}>Open Settings</a>
     </div>
     {#if groupsError}
       <p class="error" role="status">{groupsError}</p>

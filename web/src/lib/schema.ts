@@ -1078,6 +1078,11 @@ export interface components {
              * @description Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.
              */
             skippedFailedPositions?: number;
+            /**
+             * Format: int64
+             * @description Positions exhausted during the current run after retries and any subdivisions.
+             */
+            failedPositions?: number;
             /** @description Article ranges of the chunks currently being fetched, sorted by first position. Present only while a fetch is in flight. */
             activeRanges?: components["schemas"]["ArchiveFetchRange"][];
             /** @description One entry per fetch worker while the fetch pool is active, sorted by worker id and capped at eight. Emptied once no fetch pool is running. */
@@ -2207,7 +2212,10 @@ export interface operations {
                         running: boolean;
                         /** @description Present during an active run with a known target. */
                         progress?: {
-                            /** Format: int64 */
+                            /**
+                             * Format: int64
+                             * @description Positions scanned, reused, skipped after an earlier failure, or failed during this run.
+                             */
                             processedPositions: number;
                             /** Format: int64 */
                             targetPositions: number;

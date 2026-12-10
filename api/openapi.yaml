@@ -602,7 +602,7 @@ paths:
                     description: Present during an active run with a known target.
                     required: [processedPositions, targetPositions]
                     properties:
-                      processedPositions: {type: integer, format: int64, minimum: 0}
+                      processedPositions: {type: integer, format: int64, minimum: 0, description: "Positions scanned, reused, skipped after an earlier failure, or failed during this run."}
                       targetPositions: {type: integer, format: int64, minimum: 1}
                       activeRanges:
                         type: array
@@ -1516,6 +1516,7 @@ components:
         fetchElapsedMs: {type: integer, format: int64, minimum: 0, description: "Time through the latest new batch, excluding initial planning and reuse verification."}
         storedBytes: {type: integer, format: int64, minimum: 0}
         skippedFailedPositions: {type: integer, format: int64, minimum: 0, description: Uncovered positions skipped because earlier runs exhausted their NNTP retry budget on them.}
+        failedPositions: {type: integer, format: int64, minimum: 0, description: Positions exhausted during the current run after retries and any subdivisions.}
         activeRanges:
           type: array
           description: Article ranges of the chunks currently being fetched, sorted by first position. Present only while a fetch is in flight.

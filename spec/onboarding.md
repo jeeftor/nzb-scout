@@ -16,7 +16,6 @@ Show a compact **Get started** panel on the plain Search page. M57 links **Add a
 |---|---|
 | **Start searching** | Close the panel for this browser and focus the search field. The panel explains that the field accepts a Usenet header or NZBLNK. |
 | **Add a connection** | Open the optional setup checklist. The user can return to Search at any point. |
-| **Dismiss** | Close the panel and keep it closed in this browser. |
 
 Use a browser-local dismissal flag. A browser with no flag can show the panel regardless of install age. Keep **Getting started** available from Settings, including after dismissal. That link opens `/getting-started`, which reopens the guide on Search in any browser. The existing `/search?getting-started=1` link continues to work. If browser storage is unavailable, dismissal still works for the current page. Opening a search link, NZBLNK, job, or history entry takes the user straight to its destination with its existing behavior.
 

@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.7
+
+- Settings keeps edits when switching NNTP providers, links directly to sections, and confirms before restarting. Downloads can retry loading SABnzbd categories.
+- App navigation and search timing bars fit narrow screens. The Getting started guide has one Start searching action.
+- History updates searches as they finish. Archive progress includes skipped failures and keeps them distinct from saved coverage.
+- abook.link shows the applied filters and updates the shareable URL when a search is submitted.
+
 ## 0.23.6
 
 - The User Script page shows one prominent install action and keeps links to userscript managers visible. Once the script is detected, Reinstall script becomes a secondary link.

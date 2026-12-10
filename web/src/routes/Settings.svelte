@@ -117,7 +117,8 @@
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
   let view = $state<ConfigView | null>(null)
-  let section = $state<Section>('connections')
+  let section = $state<Section>(sectionFromURL())
+  let connectionSetup = $state<ReturnType<typeof ConnectionSetup>>()
   let settingSearch = $state('')
   let drafts = $state<Record<string, Value>>({})
   const dirty = $derived(Object.keys(drafts).length > 0)
@@ -144,11 +145,15 @@
   let engineError = $state('')
   let providerError = $state('')
   let categoryError = $state('')
+  let categoriesLoading = $state(false)
+  const pending = new AbortController()
   let testState = $state<Record<TestTarget, Record<string, TestState>>>({ engines: {}, providers: {} })
   let shortcutStatus = $state('')
   type RestartRun = { provider?: string; group?: string; state?: string }
-  let restartState = $state<'idle' | 'confirm' | 'restarting'>('idle')
+  let restartState = $state<'idle' | 'confirm' | 'confirm-archive' | 'restarting'>('idle')
   let restartBusy = $state(false)
+  let restartAction = $state<HTMLButtonElement>()
+  let restartConfirmation = $state<HTMLButtonElement>()
   let restartRun = $state<RestartRun | null>(null)
   let restartError = $state('')
   let origin = $state('')
@@ -181,6 +186,10 @@
   const searchWords = $derived(settingTerms(settingSearch).split(/\s+/).filter(Boolean))
   const filtering = $derived(searchWords.length > 0)
   const restartMatches = $derived(filtering && searchWords.every((word) => 'restart server'.includes(word)))
+  const shortcutsMatches = $derived(filtering && searchWords.every((word) => (
+    'shortcuts nzb scout bookmarklet register nzblnk handler browser search url api search url copy'.includes(word)
+  )))
+  const showShortcuts = $derived(filtering ? shortcutsMatches : section === 'shortcuts')
   const showRestartPanel = $derived(filtering ? restartMatches : section === 'advanced')
   const showRestartShortcut = $derived(view?.restartRequired === true && !showRestartPanel)
   const abookConnectionMatches = $derived(filtering && searchWords.every((word) => (
@@ -208,20 +217,22 @@
     return field ? editValue(archiveSchedulePath, field) : 'off'
   })
   const visibleGroups = $derived.by(() => {
-    if (!filtering) return groups.filter((group) => group.section === section).map((group) => {
-      if (group.key !== 'directsearch') return group
-      const fields = group.fields.filter(([path]) => {
-        if (path === archiveWeekdayPath) return archiveSchedule === 'weekly'
-        if (calendarScheduleFields.includes(path)) return archiveSchedule === 'weekly' || archiveSchedule === 'nightly'
-        return true
-      })
-      return { ...group, fields }
-    })
     return groups.flatMap((group) => {
-      const fields = group.fields.filter(([path, field]) => {
+      if (!filtering && group.section !== section) return []
+      const matches = filtering ? new Set(group.fields.filter(([path, field]) => {
         const context = group.key === 'direct-tuning' ? 'Direct search' : ''
         const terms = settingTerms(`${path} ${displayName(path)} ${group.label} ${context} ${field.envVar ?? ''} ${field.envFileVar ?? ''}`)
         return searchWords.every((word) => terms.includes(word))
+      }).map(([path]) => path)) : null
+      const scheduleMatches = matches && [archiveSchedulePath, ...calendarScheduleFields].some((path) => matches.has(path))
+      const fields = group.fields.filter(([path]) => {
+        if (path === archiveSchedulePath && scheduleMatches) return true
+        if (path === archiveWeekdayPath && archiveSchedule !== 'weekly') return false
+        if (calendarScheduleFields.includes(path)) {
+          if (archiveSchedule !== 'weekly' && archiveSchedule !== 'nightly') return false
+          if (scheduleMatches) return true
+        }
+        return !matches || matches.has(path)
       })
       return fields.length ? [{ ...group, fields }] : []
     })
@@ -233,23 +244,43 @@
 
   onMount(() => {
     origin = window.location.origin
-    const pending = new AbortController()
     const signal = pending.signal
-    void loadConfig(signal)
+    void loadConfig(signal).then(() => { if (!signal.aborted) void focusURLTarget() })
     void request<Engine[]>('/api/v1/engines', { signal }).then((items) => {
       engines = [...items].sort((left, right) => left.order - right.order)
     }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' })
     void request<Provider[]>('/api/v1/providers', { signal }).then((items) => { providers = items })
       .catch(() => { if (!signal.aborted) providerError = 'Could not load providers.' })
-    void loadSAB(signal)
+    void loadSAB()
+    const onHistoryChange = () => {
+      section = sectionFromURL()
+      settingSearch = ''
+      void focusURLTarget()
+    }
+    window.addEventListener('popstate', onHistoryChange)
     const clock = setInterval(() => { now = new Date() }, 1000)
     return () => {
+      window.removeEventListener('popstate', onHistoryChange)
       clearInterval(clock)
       pending.abort()
     }
   })
 
-  async function loadSAB(signal: AbortSignal) {
+  $effect(() => {
+    if (!dirty) return
+    const warnBeforeLeaving = (event: BeforeUnloadEvent) => {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', warnBeforeLeaving)
+    return () => window.removeEventListener('beforeunload', warnBeforeLeaving)
+  })
+
+  async function loadSAB() {
+    if (categoriesLoading) return
+    const { signal } = pending
+    categoriesLoading = true
+    categoryError = ''
     try {
       const capabilities = await request<Capabilities>('/api/v1/capabilities', { signal })
       if (signal.aborted) return
@@ -260,6 +291,8 @@
       categoryError = sabConfigured && error instanceof Error
         ? error.message
         : 'Could not check the SABnzbd connection.'
+    } finally {
+      categoriesLoading = false
     }
   }
 
@@ -297,6 +330,7 @@
     if (path === 'sabnzbd.api_key') return 'API key'
     if (path === 'sabnzbd.url') return 'URL'
     if (path === boardMappingsPath) return 'abook.link board mappings'
+    if (path === 'search.first_hit') return 'Stop at first hit'
     if (path === 'data_dir') return 'Data directory'
     if (path === 'header_archive_dir') return 'Header archive directory'
     if (path === archiveTimePath) return 'Run time'
@@ -328,15 +362,60 @@
     else drafts[path] = value
   }
 
-  async function openConnections() {
-    section = 'connections'
+  function sectionFromURL(): Section {
+    const url = new URL(window.location.href)
+    const requested = url.searchParams.get('section')
+    if (url.hash === '#abook-link' || url.hash === '#sabnzbd-setup') return 'connections'
+    return sections.find(({ key }) => key === requested)?.key ?? 'connections'
+  }
+
+  function selectSection(next: Section, fragment = '') {
+    const url = new URL(window.location.href)
+    url.searchParams.set('section', next)
+    url.hash = fragment
+    if (url.href !== window.location.href) history.pushState(null, '', url)
+    section = next
+    settingSearch = ''
+  }
+
+  function engineConfigPath(engine: Engine) {
+    return `engines.${engine.name}.enabled`
+  }
+
+  function engineConfigSection(engine: Engine): Section {
+    return engine.name === 'directsearch' ? 'directsearch' : 'search'
+  }
+
+  async function openEngineConfig(event: MouseEvent, engine: Engine) {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return
+    event.preventDefault()
+    selectSection(engineConfigSection(engine), `setting-${engineConfigPath(engine)}`)
+    await focusURLTarget()
+  }
+
+  async function focusURLTarget() {
     await tick()
-    document.getElementById('settings-nav-connections')?.focus()
+    const fragment = window.location.hash.slice(1)
+    if (fragment === 'sabnzbd-setup') {
+      connectionSetup?.focusSABConnection()
+      return
+    }
+    if (!fragment.startsWith('setting-engines.') && fragment !== 'abook-link') return
+    const target = document.getElementById(fragment)
+    if (!target) return
+    const disclosure = target.closest('details')
+    if (disclosure) disclosure.open = true
+    target.focus({ preventScroll: true })
+    target.scrollIntoView({ block: 'center' })
+  }
+
+  async function openConnections() {
+    selectSection('connections', 'sabnzbd-setup')
+    await focusURLTarget()
   }
 
   async function openRestartPanel() {
-    section = 'advanced'
-    settingSearch = ''
+    selectSection('advanced')
     await tick()
     const heading = document.getElementById('settings-server-restart')
     heading?.scrollIntoView({ block: 'center' })
@@ -456,8 +535,16 @@
     }
   }
 
+  async function setRestartState(next: 'idle' | 'confirm' | 'confirm-archive') {
+    restartState = next
+    await tick()
+    if (next === 'idle') restartAction?.focus()
+    else if (!dirty) restartConfirmation?.focus()
+    else document.getElementById('settings-restart-unsaved')?.focus()
+  }
+
   async function restartServer(confirm = false) {
-    if (restartBusy || restartState === 'restarting') return
+    if (dirty || restartBusy || restartState === 'restarting') return
     restartBusy = true
     restartError = ''
     try {
@@ -467,12 +554,13 @@
         body: JSON.stringify(confirm ? { confirm: true } : {}),
       })
       const body = await response.json().catch(() => null) as {
-        error?: { message?: string }
+        error?: { code?: string; message?: string }
         run?: RestartRun
       } | null
-      if (response.status === 409) {
-        restartRun = body?.run ?? null
-        restartState = 'confirm'
+      if (response.status === 409 && body?.error?.code === 'archive_running') {
+        restartRun = body.run ?? null
+        restartBusy = false
+        await setRestartState('confirm-archive')
         return
       }
       if (!response.ok) {
@@ -527,7 +615,7 @@
   {@const help = settingHelp[path] ?? settingHelp[path.replace(/^(engines|providers)\.[^.]+\./, '$1.')]}
   {@const emptyValue = path === visibleCategoriesPath ? 'All categories' : path === boardMappingsPath ? 'No mappings' : 'Empty'}
   {@const isCategoryGroup = path === visibleCategoriesPath || path === boardMappingsPath}
-  <div class="config-row" class:group-config={path === directGroupsPath}>
+  <div id={`setting-${path}`} tabindex="-1" class="config-row" class:group-config={path === directGroupsPath}>
     <div class="field-label">
       <div class="field-title">
         {#if field.editable && field.set === undefined && !isCategoryGroup}<label for={fieldId}>{displayName(path)}</label>
@@ -688,7 +776,7 @@
 <div class="settings-layout">
 <nav class="settings-sections" aria-label="Settings sections">
   {#each sections as item (item.key)}
-    <button id={`settings-nav-${item.key}`} type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => { section = item.key; settingSearch = '' }}>{item.label}</button>
+    <button id={`settings-nav-${item.key}`} type="button" class="button-ghost" aria-pressed={!filtering && section === item.key} onclick={() => selectSection(item.key)}>{item.label}</button>
   {/each}
 </nav>
 <div class="settings-content">
@@ -737,9 +825,14 @@
               </p>
             {/if}
           </div>
-          {#if engine.enabled && !engine.disabledReason}
-            <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
-          {/if}
+          <div class="engine-actions">
+            {#if view?.fields[engineConfigPath(engine)]}
+              <a class="button-ghost" href={`/settings?section=${engineConfigSection(engine)}#setting-${engineConfigPath(engine)}`} onclick={(event) => openEngineConfig(event, engine)} aria-label={`Configure ${engineLabels[engine.name] ?? engine.name}`}>Configure</a>
+            {/if}
+            {#if engine.enabled && !engine.disabledReason}
+              <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
+            {/if}
+          </div>
           {#if testState.engines[engine.name]}
             <p role="status" class="connection-test" class:failed={testState.engines[engine.name].failed}><EnvironmentText text={testState.engines[engine.name].text} /></p>
           {/if}
@@ -780,11 +873,11 @@
 </section>
 
 {#if view}
-  <ConnectionSetup enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
+  <ConnectionSetup bind:this={connectionSetup} enabled={view.setupEnabled === true} onSaved={() => { void loadConfig() }} />
 {/if}
 
 <section class="settings-panel" aria-labelledby="abook-link">
-  <h2 id="abook-link">abook.link</h2>
+  <h2 id="abook-link" tabindex="-1">abook.link</h2>
   <AbookConnection setupEnabled={view?.setupEnabled === true} />
 </section>
 </div>
@@ -804,7 +897,8 @@
         <span class="status-pill">Not configured</span>
       {:else if categoryError}
         <span class="status-pill" data-status="failed">Unavailable</span>
-        <p class="failed">{categoryError}</p>
+        <p class="failed"><EnvironmentText text={categoryError} /></p>
+        <button type="button" class="button-ghost" onclick={loadSAB}>Retry SABnzbd connection</button>
       {:else}
         Checking…
       {/if}
@@ -835,31 +929,40 @@
   {/if}
   {#if restartState === 'restarting'}
     <p role="status">Restarting nzb-scout… The settings reload when the service is back.</p>
-  {:else if restartState === 'confirm'}
+  {:else if restartState === 'confirm-archive'}
     <p class="failed" role="alert">
       A header archive run{restartRun?.provider ? ` on ${restartRun.provider}` : ''}{restartRun?.group ? ` for ${restartRun.group}` : ''} is active.
-      Restarting cancels it along with any in-flight searches.
+      Restarting cancels it along with any in-flight searches and uploads.
     </p>
+    {#if dirty}<p id="settings-restart-unsaved" tabindex="-1" class="muted">Save or discard your settings edits before restarting.</p>{/if}
     <div class="form-actions">
-      <button type="button" class="button-ghost" onclick={() => { restartState = 'idle'; restartRun = null }}>Keep running</button>
-      <button type="button" class="button-action" disabled={restartBusy} onclick={() => restartServer(true)}>{restartBusy ? 'Restarting…' : 'Cancel run and restart'}</button>
+      <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => { restartRun = null; void setRestartState('idle') }}>Keep running</button>
+      <button type="button" class="button-action" bind:this={restartConfirmation} disabled={dirty || restartBusy} onclick={() => restartServer(true)}>{restartBusy ? 'Restarting…' : 'Cancel run and restart'}</button>
     </div>
   {:else}
     <p class="muted">Restarting applies saved settings that take effect after restart. In-flight archive runs, searches and uploads are cancelled. The deployment must run under a restart policy such as <code>restart: unless-stopped</code> or the service stays stopped.</p>
-    <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => restartServer(false)}>{restartBusy ? 'Restarting…' : 'Restart server'}</button>
+    {#if restartState === 'confirm'}
+      {#if dirty}<p id="settings-restart-unsaved" tabindex="-1" class="muted">Save or discard your settings edits before restarting.</p>{/if}
+      <div class="form-actions">
+        <button type="button" class="button-ghost" disabled={restartBusy} onclick={() => setRestartState('idle')}>Keep running</button>
+        <button type="button" class="button-action" bind:this={restartConfirmation} disabled={dirty || restartBusy} onclick={() => restartServer()}>{restartBusy ? 'Restarting…' : 'Confirm restart'}</button>
+      </div>
+    {:else}
+      <button type="button" class="button-ghost" bind:this={restartAction} onclick={() => { restartError = ''; void setRestartState('confirm') }}>Restart server</button>
+    {/if}
   {/if}
   {#if restartError}<p class="failed" role="alert"><EnvironmentText text={restartError} /></p>{/if}
 </section>
 {/if}
 
 {#if section !== 'shortcuts' || filtering || dirty || saveStatus || configError}
-<section class="settings-panel" aria-labelledby="settings-configuration" hidden={(abookConnectionMatches || restartMatches) && !visibleGroups.length}>
+<section class="settings-panel" aria-labelledby="settings-configuration" hidden={(abookConnectionMatches || restartMatches || shortcutsMatches) && !visibleGroups.length}>
   <h2 id="settings-configuration">{filtering ? 'Matching settings' : section === 'directsearch' ? 'Direct search' : section === 'downloads' ? 'Downloads' : 'Configuration'}</h2>
   {#if configError && !view}<p role="alert" class="failed"><EnvironmentText text={configError} /></p>{/if}
   {#if view}
     <form id="settings-configuration-form" onsubmit={save}>
       <fieldset disabled={saving} aria-labelledby="settings-configuration">
-        {#if filtering && !visibleGroups.length && !abookConnectionMatches && !restartMatches}
+        {#if filtering && !visibleGroups.length && !abookConnectionMatches && !restartMatches && !shortcutsMatches}
           <p class="muted" role="status">No settings match your search.</p>
         {:else if !filtering && section === 'directsearch' && !visibleGroups.length}
           <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
@@ -891,7 +994,7 @@
 </section>
 {/if}
 
-{#if !filtering && section === 'shortcuts' && appBase}
+{#if showShortcuts && appBase}
   <section class="settings-panel" aria-labelledby="settings-shortcuts">
     <h2 id="settings-shortcuts">Shortcuts</h2>
     <div class="shortcut-actions">
@@ -935,6 +1038,7 @@
   .summary-list { list-style: none; margin: 0; padding: 0; }
   .engine-row, .provider-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; border-block-start: 1px solid var(--line); padding-block: 12px; align-items: start; overflow-wrap: anywhere; }
   .engine-row:last-child, .provider-row:last-child { padding-block-end: 0; }
+  .engine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
   .summary-list .status-pill { margin-inline-start: 4px; }
   .summary-list p { margin: 4px 0 0; }
   .provider-host { font-size: var(--t-small); }
