@@ -64,7 +64,17 @@
       </dl>
       <a class="button-primary" href="/user-script/nzb-scout.user.js">Install abook.link script</a>
     </div>
-    <p class="install-status" data-userscript-status>Userscript not detected in this browser.</p>
+    <div class="install-status" data-userscript-status data-userscript-state="missing" role="status">
+      <strong>You don't have the nzb-scout userscript installed.</strong>
+      <span>It adds a <strong>Search in nzb-scout</strong> button to abook.link releases. To set it up:</span>
+      <ol>
+        <li>Install <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
+          or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.
+          Safari doesn't run userscripts — use Chrome, Firefox, or Edge instead.</li>
+        <li>Come back here and click <strong>Install abook.link script</strong> above.</li>
+        <li>On abook.link, say thanks on a release — the search button appears.</li>
+      </ol>
+    </div>
     <details>
       <summary>How updates work</summary>
       <p>Your userscript manager checks the original installation address for a newer script version. That server must be reachable. If your server address changes, open <strong>User Script</strong> on the new server and install the script there.</p>
@@ -167,11 +177,25 @@
 
   .install-status {
     margin-block: 0 .75rem;
+    padding: .875rem 1rem;
+    border: 1px solid color-mix(in oklch, var(--sodium) 55%, var(--line));
+    border-radius: 10px;
+    background: var(--sodium-wash);
+  }
+  .install-status strong { color: var(--bone); }
+  .install-status span { color: var(--lichen); }
+  .install-status ol { margin: .5rem 0 0; padding-inline-start: 1.25rem; color: var(--lichen); }
+  .install-status li { margin-block: .25rem; }
+  .install-status li::marker { color: var(--sodium-text); font-weight: 700; }
+  .install-status a { color: var(--action); font-weight: 650; }
+  .install-status[data-userscript-state='installed'] {
     padding: .625rem .875rem;
-    border: 1px solid var(--line);
+    border-color: var(--line);
     border-radius: 8px;
+    background: transparent;
     font-size: var(--t-small);
   }
+  .install-status[data-userscript-state='installed'] strong { color: var(--lichen); }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }

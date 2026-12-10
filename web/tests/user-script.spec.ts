@@ -442,7 +442,7 @@ test('the User Script page reports the installed userscript version', async ({ p
   await page.route(`${origin}/api/**`, (route) => route.fulfill({ json: {} }));
   await page.goto('/user-script');
   const status = page.locator('[data-userscript-status]');
-  await expect(status).toHaveText('Userscript not detected in this browser.');
+  await expect(status).toContainText("don't have the nzb-scout userscript installed");
 
   await installFixture(page, origin);
   await expect(status).toHaveText(`Installed — userscript v${await scriptVersion()}`);
