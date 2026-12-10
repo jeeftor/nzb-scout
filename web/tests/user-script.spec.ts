@@ -549,6 +549,33 @@ test('the User Script page reports the installed userscript version', async ({ p
   await expect(status).toHaveText('Installed — userscript v99.0.0');
 });
 
+test('the navigation announces updates across pages and clears after the installed script reports the new version', async ({ page, baseURL }) => {
+  if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
+  const origin = new URL(baseURL).origin;
+  await page.route(`${origin}/version`, (route) => route.fulfill({ json: { version: 'dev' } }));
+  await page.route(`${origin}/api/**`, (route) => route.fulfill({ json: {} }));
+  const tab = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'User Script', exact: true });
+  const update = tab.getByTitle('Userscript update available');
+
+  await page.goto('/');
+  await expect(update).toHaveCount(0);
+  await tab.click();
+  await page.locator('[data-userscript-status]').evaluate((status) => {
+    status.setAttribute('data-userscript-state', 'installed');
+    status.textContent = 'Installed — userscript v1.0.11';
+  });
+  await expect(update).toBeVisible();
+  await expect(tab).toHaveAccessibleDescription('Userscript update available');
+
+  await page.goto('/history');
+  await expect(update).toBeVisible();
+  await installFixture(page, origin);
+  await expect(update).toHaveCount(0);
+
+  await page.goto('/search');
+  await expect(update).toHaveCount(0);
+});
+
 test('the User Script warning shows Safari setup guidance', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {

@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import logo from '../../assets/logo.svg?raw';
   import { request } from './lib/api';
+  import { userscriptUpdateAvailable } from './lib/userscript';
   import type { paths } from './lib/schema';
   import Search from './routes/Search.svelte';
   import Abook from './routes/Abook.svelte';
@@ -26,6 +27,7 @@
   const canAutoSend = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-auto-send"]')?.content === '1';
   const system = window.matchMedia('(prefers-color-scheme: light)');
   const storageKey = 'nzb-scout.theme';
+  const userscriptVersionKey = 'nzb-scout.userscript-version';
 
   function savedTheme(): Theme | undefined {
     try {
@@ -40,6 +42,8 @@
   let systemTheme = $state<Theme>(system.matches ? 'light' : 'dark');
   let version = $state<Version | null>();
   let archiveActivity = $state<ArchiveActivity>();
+  let installedUserscriptVersion = $state<string>();
+  const hasUserscriptUpdate = $derived(userscriptUpdateAvailable(installedUserscriptVersion));
   const archiveRunning = $derived(archiveActivity?.enabled && archiveActivity.running);
   const archivePercent = $derived.by(() => {
     const progress = archiveActivity?.progress;
@@ -55,7 +59,31 @@
     document.documentElement.dataset.theme = theme;
   });
 
+  function rememberUserscriptVersion(installed: string) {
+    installedUserscriptVersion = installed;
+    try { localStorage.setItem(userscriptVersionKey, installed); } catch {
+      // The version is still known for this page.
+    }
+  }
+
   onMount(() => {
+    try { installedUserscriptVersion = localStorage.getItem(userscriptVersionKey) ?? undefined; } catch {
+      // The installed script can still report directly.
+    }
+    const root = document.documentElement;
+    const readUserscriptVersion = () => {
+      const installed = root.dataset.nzbScoutUserscriptVersion;
+      if (installed) rememberUserscriptVersion(installed);
+    };
+    const userscriptObserver = new MutationObserver(readUserscriptVersion);
+    userscriptObserver.observe(root, { attributes: true, attributeFilter: ['data-nzb-scout-userscript-version'] });
+    readUserscriptVersion();
+
+    function syncUserscriptVersion(event: StorageEvent) {
+      if (event.key === userscriptVersionKey) installedUserscriptVersion = event.newValue ?? undefined;
+    }
+    window.addEventListener('storage', syncUserscriptVersion);
+
     const pending = new AbortController();
     const signal = pending.signal;
     void request<Version>('/version', { signal }).then((info) => { version = info; })
@@ -78,6 +106,8 @@
     const update = (event: MediaQueryListEvent) => { systemTheme = event.matches ? 'light' : 'dark'; };
     system.addEventListener('change', update);
     return () => {
+      userscriptObserver.disconnect();
+      window.removeEventListener('storage', syncUserscriptVersion);
       pending.abort();
       clearTimeout(archiveTimer);
       system.removeEventListener('change', update);
@@ -113,8 +143,9 @@
     <nav class="app-nav" aria-label="Main navigation">
       {#each tabs as { path, label } (path)}
         {@const archiving = path === '/headers' && !!archiveRunning}
+        {@const scriptUpdate = path === '/user-script' && hasUserscriptUpdate}
         <a href={path} aria-current={page === path ? 'page' : undefined}
-          class:archiving aria-describedby={archiving ? 'archive-active' : undefined}>
+          class:archiving aria-describedby={archiving ? 'archive-active' : scriptUpdate ? 'userscript-update' : undefined}>
           {label}
           {#if archiving}
             <span class="archive-ring" class:indeterminate={archivePercent === undefined}
@@ -122,10 +153,15 @@
               title={archiveDescription} aria-hidden="true">
               {#if archivePercent !== undefined}{archivePercent}%{/if}
             </span>
+          {:else if scriptUpdate}
+            <span class="userscript-update-dot" title="Userscript update available" aria-hidden="true"></span>
           {/if}
         </a>
       {/each}
     </nav>
+    {#if hasUserscriptUpdate}
+      <span id="userscript-update" class="nav-description">Userscript update available</span>
+    {/if}
     <span id="archive-active" class="archive-announcement">{archiveRunning ? archiveDescription : ''}</span>
     <span class="archive-announcement" role="status">{archiveRunning ? 'Archiving headers' : ''}</span>
     <button class="theme-toggle" type="button" onclick={toggleTheme}>
@@ -144,7 +180,7 @@
   {:else if page === '/settings'}
     <Settings {version} />
   {:else if page === '/user-script'}
-    <UserScript />
+    <UserScript onInstalledVersion={rememberUserscriptVersion} />
   {:else}
     <Search {url} {canAutoSend} />
   {/if}
@@ -187,7 +223,15 @@
     .app-nav a.archiving { padding-inline: 0; font-size: .875rem; }
   }
 
-  .archive-announcement {
+  .userscript-update-dot {
+    flex: none;
+    inline-size: .4375rem;
+    block-size: .4375rem;
+    border-radius: 50%;
+    background: var(--sodium-text);
+    margin-inline-start: .25rem;
+  }
+  .archive-announcement, .nav-description {
     position: absolute;
     inline-size: 1px;
     block-size: 1px;
