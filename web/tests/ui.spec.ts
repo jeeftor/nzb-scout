@@ -795,6 +795,8 @@ test('the userscript walkthrough has install links and accessible screenshot pre
   await page.getByRole('link', { name: 'Install abook.link script' }).focus();
   await page.keyboard.press('Tab');
   await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
+  await page.keyboard.press('Tab');
   await expect(first).toBeFocused();
   await expect(preview).toBeVisible();
 
