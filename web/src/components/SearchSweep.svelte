@@ -58,6 +58,12 @@
   let firstFound = $state<string>()
   const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
   const positions = new Intl.NumberFormat()
+  const decimals = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+  const liveHeaders = new Intl.NumberFormat(undefined, { notation: 'compact', ...decimals })
+  const liveSeconds = new Intl.NumberFormat(undefined, { useGrouping: false, ...decimals })
+  const postDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
+  const postTimestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC' })
+  const formatLiveHeaders = (count: number) => (count < 1000 ? positions : liveHeaders).format(count)
   const percent = (scanned: number, total: number) =>
     total > 0 ? Math.min(100, Math.floor(100 * scanned / total)) : 0
 
@@ -107,9 +113,6 @@
       case 'searching':
         if (name === 'directsearch') {
           if (!job.query.date) {
-            if (scan?.archive?.workers.length) {
-              return `${headers.format(scan.scanned)} of ${headers.format(scan.total)} headers · ${scanPercent()}% · ${duration(elapsed(name))}`
-            }
             const scope = scan?.total ? ` · ${headers.format(scan.total)} in scope` : ''
             return `Searching local headers${scope} · ${duration(elapsed(name))}`
           }
@@ -119,7 +122,7 @@
         return `Searching… ${duration(elapsed(name))}`
       case 'found': {
         const date = name === 'directsearch' && completedArchiveMatch?.postedAt
-        return `Found ${state.count} in ${duration(state.durationMs / 1000)}${date ? ` · ${date.slice(0, 10)}` : ''}`
+        return `Found ${state.count} in ${duration(state.durationMs / 1000)}${date ? ` · ${postDate.format(new Date(date))}` : ''}`
       }
       case 'none': return `Nothing found in ${duration(state.durationMs / 1000)}`
       case 'skipped':
@@ -173,7 +176,7 @@
                   <span class="worker-fill"></span>
                   {#if offset && completedArchiveMatch}
                     <span class="worker-hit" style:left={offset}
-                      title={`Matched article ${positions.format(BigInt(completedArchiveMatch.position))} · Posted ${completedArchiveMatch.postedAt.slice(0, 10)}`}
+                      title={`Matched article ${positions.format(BigInt(completedArchiveMatch.position))} · Posted ${postTimestamp.format(new Date(completedArchiveMatch.postedAt))}`}
                     ><span></span></span>
                   {:else if localActive}
                     <span class="worker-pointer"></span>
@@ -190,8 +193,28 @@
             class="lane-status"
             title={localActive && scan?.archive?.workers.length
               ? `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers searched`
-              : undefined}
-          >{label(lane.name, lane.state, lane.reason)}</span>
+              : lane.name === 'directsearch' && completedArchiveMatch
+                ? postTimestamp.format(new Date(completedArchiveMatch.postedAt))
+                : undefined}
+          >
+            {#if localActive && scan?.archive?.workers.length}
+              <span class="archive-progress">
+                <span class="archive-metric">
+                  <span class="archive-value">
+                    <span aria-hidden="true" class="archive-reserve">{formatLiveHeaders(scan.total)}</span>
+                    <span>{formatLiveHeaders(scan.scanned)}</span>
+                  </span> of {formatLiveHeaders(scan.total)} headers
+                </span>
+                <span class="archive-metric">· <span class="archive-value">
+                  <span aria-hidden="true" class="archive-reserve">100%</span>
+                  <span>{scanPercent()}%</span>
+                </span></span>
+                <span class="archive-metric">· {liveSeconds.format(elapsed(lane.name))} s</span>
+              </span>
+            {:else}
+              {label(lane.name, lane.state, lane.reason)}
+            {/if}
+          </span>
         </button>
       {/each}
     </div>
@@ -219,6 +242,17 @@
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
+  .archive-progress {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 .3em;
+    font-variant-numeric: tabular-nums;
+  }
+  .archive-metric { white-space: nowrap; }
+  .archive-value { display: inline-grid; }
+  .archive-value > span { grid-area: 1 / 1; justify-self: end; }
+  .archive-reserve { visibility: hidden; }
   .worker-track {
     display: flex;
     gap: 4px;

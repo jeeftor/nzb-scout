@@ -161,4 +161,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M106 | **Direct search progress and worker tuning.** Shorten the header totals, mark the matched article, and select the number of workers for each search. | Verify compact counts, exact totals, the result marker, default and explicit worker counts, and replay. |
 
+| M107 | **Steady Direct search progress.** Keep live header counts and elapsed seconds aligned as values change. | Verify trailing zeroes, tabular digits, stable count and percent widths, and exact counts on hover. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
