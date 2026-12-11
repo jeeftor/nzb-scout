@@ -263,7 +263,7 @@ paths:
                   - `engine` carries `engine`, `status`, and optional `count`, `error`, and `durationMs`.
                   - `result` carries a Result to add or update.
                   - `results` carries `{ "results": [Result] }` to replace the result list after exact deduplication.
-                  - `progress` carries `engine`, `scanned`, and `total` for direct NNTP search.
+                  - `progress` carries `engine`, `scanned`, and `total` for Direct search. An archive scan may include `archive` with `group` and `workers`. Each worker reports `first` and `last` as decimal strings and `scanned` and `total` as header counts.
                   - `check` carries `checkId`, `resultId`, and the fields of ProviderCheck.
                   - `sent` carries a SendRecord.
                   - `done` carries `{ "status": string }`.

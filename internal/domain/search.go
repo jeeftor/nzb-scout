@@ -46,6 +46,22 @@ type Result struct {
 	MsgsetHash  string    `json:"-"`
 }
 
+// ArchiveScanWorker summarizes the committed headers assigned to a search range.
+type ArchiveScanWorker struct {
+	First   int64 `json:"first,string"`
+	Last    int64 `json:"last,string"`
+	Scanned int64 `json:"scanned"`
+	Total   int64 `json:"total"`
+}
+
+// ArchiveScanProgress describes the current group's workers and overall counts.
+type ArchiveScanProgress struct {
+	Group   string              `json:"group"`
+	Workers []ArchiveScanWorker `json:"workers"`
+	Scanned int64               `json:"-"`
+	Total   int64               `json:"-"`
+}
+
 // EngineState records the status of a single engine in a job.
 type EngineState struct {
 	Status     string `json:"status"`

@@ -35,43 +35,47 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 	if err := os.MkdirAll(dataset, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	path := filepath.Join(dataset, fmt.Sprintf("1-%d.jsonl.gz", segmentCount+1))
-	file, err := os.Create(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	compressed := gzip.NewWriter(file)
-	archive := json.NewEncoder(compressed)
-	if err := archive.Encode(map[string]any{
-		"version": 1, "provider": provider, "group": group, "first": 1, "last": segmentCount + 1,
-	}); err != nil {
-		t.Fatal(err)
-	}
 	posted := time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC)
-	// Reposts can share the parsed subject, poster and file count. Preserve
-	// the older incomplete set separately when the posting dates are far apart.
-	old := nntp.Overview{Number: 1, Subject: `Target [1/1] "book.rar" yEnc (1/65)`, From: "Poster", Date: posted.Add(-15 * 24 * time.Hour), MessageID: "old@fixture", Bytes: 7}
-	if err := archive.Encode(old); err != nil {
-		t.Fatal(err)
-	}
+	// The repost has a lower article date even though its article number is
+	// higher. Order all worker matches by date before assembling the sets.
+	old := nntp.Overview{Number: segmentCount + 1, Subject: `Target [1/1] "book.rar" yEnc (1/65)`, From: "Poster", Date: posted.Add(-15 * 24 * time.Hour), MessageID: "old@fixture", Bytes: 7}
 	wantIDs := make([]string, 0, segmentCount)
+	var items []nntp.Overview
 	for segment := 1; segment <= segmentCount; segment++ {
 		messageID := fmt.Sprintf("part&%d@fixture", segment)
 		wantIDs = append(wantIDs, messageID)
-		item := nntp.Overview{
-			Number:  int64(segment + 1),
+		items = append(items, nntp.Overview{
+			Number:  int64(segment),
 			Subject: fmt.Sprintf(`Target [1/1] "book.rar" yEnc (%d/%d)`, segment, segmentCount),
 			From:    old.From, Date: posted.Add(time.Duration(segment-33) * time.Minute), MessageID: messageID, Bytes: 9,
-		}
-		if err := archive.Encode(item); err != nil {
+		})
+	}
+	items = append(items, old)
+	for chunk := range slices.Chunk(items, 17) {
+		first, last := chunk[0].Number, chunk[len(chunk)-1].Number
+		path := filepath.Join(dataset, fmt.Sprintf("%d-%d.jsonl.gz", first, last))
+		file, err := os.Create(path)
+		if err != nil {
 			t.Fatal(err)
 		}
-	}
-	if err := compressed.Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
+		compressed := gzip.NewWriter(file)
+		archive := json.NewEncoder(compressed)
+		if err := archive.Encode(map[string]any{
+			"version": 1, "provider": provider, "group": group, "first": first, "last": last,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range chunk {
+			if err := archive.Encode(item); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := compressed.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if err := file.Close(); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	logger := slog.New(slog.DiscardHandler)
@@ -134,19 +138,15 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 		time.Sleep(5 * time.Millisecond)
 	}
 	assertGroups([]string{group})
-	reportedScope := false
-	_, err = engine.Search(t.Context(), domain.Query{Header: "missing"}, func(scanned, total int64) {
-		reportedScope = true
-		if scanned != 0 || total != segmentCount+1 {
-			t.Errorf("indexed search scope = %d/%d, want 0/%d", scanned, total, segmentCount+1)
+	var last domain.ArchiveScanProgress
+	_, err = engine.SearchArchive(t.Context(), domain.Query{Header: "missing"}, func(progress domain.ArchiveScanProgress) {
+		if progress.Total != segmentCount+1 || progress.Scanned < last.Scanned || len(progress.Workers) != 4 {
+			t.Errorf("unexpected parallel search progress: %+v", progress)
 		}
+		last = progress
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	if !reportedScope {
-		t.Fatal("archive search did not report its indexed header count")
+	if err != nil || last.Scanned != segmentCount+1 {
+		t.Fatalf("archive search did not scan the full index: %+v, %v", last, err)
 	}
 
 	postJob := func(payload string) string {

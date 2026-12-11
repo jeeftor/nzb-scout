@@ -1,6 +1,7 @@
 package engines
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -17,7 +18,11 @@ const (
 	archivedPostGap    = 24 * time.Hour
 )
 
-func (d *Direct) searchArchive(ctx context.Context, query domain.Query, progress func(int64, int64)) ([]domain.Result, error) {
+// SearchArchive looks up local headers and reports committed scan progress.
+func (d *Direct) SearchArchive(ctx context.Context, query domain.Query, progress func(domain.ArchiveScanProgress)) ([]domain.Result, error) {
+	if err := d.Validate(query); err != nil {
+		return nil, err
+	}
 	indexed, err := d.index.IndexedHeaderCounts(ctx, d.settings.Provider)
 	if err != nil {
 		return nil, &domain.EngineFailure{Code: "direct_index_read", Cause: err}
@@ -32,38 +37,40 @@ func (d *Direct) searchArchive(ctx context.Context, query domain.Query, progress
 		groups = groups[:1]
 	}
 
-	if progress != nil {
-		var total int64
-		for _, group := range groups {
-			total += indexed[group]
-		}
-		progress(0, total)
-	}
-
-	posts := make([][]*directPost, 0, len(groups))
-	rowBudget := maxArchivedMatches
+	articles := make(map[string][]nntp.Overview, len(groups))
 	byteBudget := nzb.MaxSize / 4
-	for _, group := range groups {
-		matches := directMatches{posts: make(map[directPostKey]*directPost), remaining: byteBudget, separateAfter: archivedPostGap}
-		count, err := d.index.VisitMatchingOverview(ctx, d.settings.Provider, group, query.Header, rowBudget, func(item nntp.Overview) error {
-			// VisitMatchingOverview only supplies literal matches and uses the
-			// same normalization as live search.
-			return matches.add("", item)
-		})
-		if errors.Is(err, headerarchive.ErrTooManyIndexMatches) || errors.Is(err, errDirectMatchBudget) {
-			return nil, &domain.EngineFailure{Code: "direct_index_limit", Cause: err}
+	_, err = d.index.VisitMatchingOverview(ctx, d.settings.Provider, groups, query.Header, maxArchivedMatches, func(group string, item nntp.Overview) error {
+		byteBudget -= overviewStorage(item)
+		if byteBudget < 0 {
+			return errDirectMatchBudget
 		}
-		if err != nil {
-			return nil, &domain.EngineFailure{Code: "direct_index_read", Cause: err}
-		}
-		rowBudget -= count
-		byteBudget = matches.remaining
-		posts = append(posts, matches.ordered())
+		articles[group] = append(articles[group], item)
+		return nil
+	}, progress)
+	if errors.Is(err, headerarchive.ErrTooManyIndexMatches) || errors.Is(err, errDirectMatchBudget) {
+		return nil, &domain.EngineFailure{Code: "direct_index_limit", Cause: err}
+	}
+	if err != nil {
+		return nil, &domain.EngineFailure{Code: "direct_index_read", Cause: err}
 	}
 
 	var results []domain.Result
-	for i, group := range groups {
-		candidates, err := d.buildResults(ctx, query, group, posts[i])
+	for _, group := range groups {
+		items := articles[group]
+		slices.SortFunc(items, func(a, b nntp.Overview) int {
+			return cmp.Or(a.Date.Compare(b.Date), cmp.Compare(a.Number, b.Number))
+		})
+		matches := directMatches{posts: make(map[directPostKey]*directPost), remaining: nzb.MaxSize / 4, separateAfter: archivedPostGap}
+		for _, item := range items {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if err := matches.add("", item); err != nil {
+				return nil, &domain.EngineFailure{Code: "direct_index_limit", Cause: err}
+			}
+		}
+		delete(articles, group)
+		candidates, err := d.buildResults(ctx, query, group, matches.ordered())
 		if err != nil {
 			return nil, err
 		}

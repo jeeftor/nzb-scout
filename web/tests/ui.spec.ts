@@ -2415,6 +2415,37 @@ for (const date of ['2026-12-08', undefined]) {
   });
 }
 
+test('local Direct search shows four worker pointers, committed header counts and elapsed time', async ({ page }, testInfo) => {
+  await mockAPI(page);
+  const running: Job = {
+    ...job, query: { ...job.query, date: undefined }, status: 'running', results: [],
+    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+  };
+  const workers = [25, 50, 75, 100].map((scanned, worker) => {
+    const first = 9007199254740993n + 1000n * BigInt(worker);
+    return { first: String(first), last: String(first + 999n), total: 100, scanned };
+  });
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: running }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: [
+      `event: snapshot\ndata: ${JSON.stringify(running)}\n\n`,
+      `event: progress\ndata: ${JSON.stringify({
+        engine: 'directsearch', scanned: 250, total: 400, archive: { group: 'alt.binaries.fixture', workers },
+      })}\n\n`,
+    ].join(''),
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  const lane = page.getByRole('button', { name: /Direct search.*250 of 400 headers.*62%.*[\d.]+ s/ });
+  await expect(lane).toBeVisible();
+  const spans = lane.locator('.worker-span');
+  await expect(spans).toHaveCount(4);
+  await expect(spans.first()).toHaveAttribute('title', /Worker 1.*9,007,199,254,740,993.*25 of 100 headers/);
+  for (const [i, worker] of workers.entries()) {
+    await expect(spans.nth(i).locator('.worker-pointer')).toHaveCSS('--worker-progress', `${worker.scanned}%`);
+  }
+  await page.screenshot({ path: testInfo.outputPath('parallel-direct-search.png'), animations: 'disabled' });
+});
+
 test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }) => {
   await mockAPI(page);
   const broad: Job = {

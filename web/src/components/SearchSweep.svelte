@@ -1,3 +1,14 @@
+<script module lang="ts">
+  export type DirectScan = {
+    scanned: number
+    total: number
+    archive?: {
+      group: string
+      workers: { first: string; last: string; scanned: number; total: number }[]
+    }
+  }
+</script>
+
 <script lang="ts">
   import binsearchIcon from '../../../assets/search-engines/binsearch.png'
   import easynewsIcon from '../../../assets/search-engines/easynews.png'
@@ -16,7 +27,7 @@
     engines: Engine[]
     filter: string
     onFilter: (name: string) => void
-    scan?: { scanned: number; total: number }
+    scan?: DirectScan
   } = $props()
 
   const favicons = new Map([
@@ -42,6 +53,9 @@
   ])
   let firstFound = $state<string>()
   const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
+  const positions = new Intl.NumberFormat()
+  const percent = (scanned: number, total: number) =>
+    total > 0 ? Math.min(100, Math.floor(100 * scanned / total)) : 0
 
   $effect(() => {
     for (const [name, engine] of Object.entries(job.engines)) {
@@ -66,7 +80,7 @@
   }
 
   function scanPercent() {
-    return scan?.total ? Math.min(100, Math.floor(100 * scan.scanned / scan.total)) : 0
+    return scan ? percent(scan.scanned, scan.total) : 0
   }
 
   function label(name: string, state: EngineState | undefined, reason: string | undefined) {
@@ -76,6 +90,9 @@
       case 'searching':
         if (name === 'directsearch') {
           if (!job.query.date) {
+            if (scan?.archive?.workers.length) {
+              return `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers · ${scanPercent()}% · ${duration(elapsed(name))}`
+            }
             const scope = scan?.total ? ` · ${headers.format(scan.total)} in scope` : ''
             return `Searching local headers${scope} · ${duration(elapsed(name))}`
           }
@@ -123,7 +140,18 @@
             {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
             {engineName(lane.name)}
           </span>
-          {#if localActive}
+          {#if localActive && scan?.archive?.workers.length}
+            <span class="worker-track" aria-hidden="true">
+              {#each scan.archive.workers as worker, i (worker.first)}
+                <span
+                  class="worker-span"
+                  style:flex-grow={worker.total}
+                  style:--worker-progress={`${percent(worker.scanned, worker.total)}%`}
+                  title={`Worker ${i + 1} · ${scan.archive.group} · articles ${positions.format(BigInt(worker.first))} to ${positions.format(BigInt(worker.last))} · ${positions.format(worker.scanned)} of ${positions.format(worker.total)} headers`}
+                ><span class="worker-fill"></span><span class="worker-pointer"></span></span>
+              {/each}
+            </span>
+          {:else if localActive}
             <span class="local-spinner" aria-hidden="true"></span>
           {:else}
             <span class="lane-track" class:elapsed-track={!directActive} class:indeterminate={directActive && !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
@@ -154,6 +182,36 @@
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
+  .worker-track {
+    display: flex;
+    gap: 4px;
+    width: 100%;
+    align-items: center;
+  }
+  .worker-span {
+    position: relative;
+    flex-basis: 0;
+    min-width: 8px;
+    height: .5rem;
+    background: var(--line);
+    border-radius: 2px;
+  }
+  .worker-fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    width: var(--worker-progress);
+    background: var(--timeline);
+    border-radius: inherit;
+  }
+  .worker-pointer {
+    position: absolute;
+    top: -3px;
+    bottom: -3px;
+    left: var(--worker-progress);
+    width: 2px;
+    background: currentColor;
+    transform: translateX(-1px);
+  }
   .local-spinner {
     justify-self: center;
     align-self: center;
@@ -189,6 +247,7 @@
     .indeterminate .lane-fill { animation: none; left: 35%; }
   }
   @media (max-width: 639px) {
+    .worker-track, .local-spinner { grid-column: 1 / -1; grid-row: 2; }
     .lane-axis { grid-template-columns: minmax(0, 1fr); padding-inline: calc(.25rem + 1px); }
     .axis-ticks { grid-column: 1; }
   }
