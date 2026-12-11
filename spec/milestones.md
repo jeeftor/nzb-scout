@@ -165,4 +165,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M108 | **Search progress, posting dates, and userscript detection.** Share the Headers progress ring, show saved result dates in History, and use the page-wide userscript report in the installation panel. | Verify both progress rings, one or several History dates, and the userscript warning, installation, and update states. |
 
+| M109 | **Documentation screenshots from CI.** Expand the UI and synthetic download captures and document where to find them. | Verify the new PNGs in both GitHub Actions artifacts. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

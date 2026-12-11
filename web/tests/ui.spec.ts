@@ -660,7 +660,7 @@ test('Opening a saved search connects events while its exact send records load',
   expect(historyReads).toBe(0);
 });
 
-test('The coverage grid shows an exact one-position failure in a large group', async ({ page }) => {
+test('The coverage grid shows an exact one-position failure in a large group', async ({ page }, testInfo) => {
   await mockAPI(page);
   const first = 9007199254741000n;
   const last = first + 149999999n;
@@ -683,6 +683,7 @@ test('The coverage grid shows an exact one-position failure in a large group', a
   await expect(grid.locator('.grid-detail')).toContainText('Positions 9,007,199,254,741,000–9,007,199,254,753,499');
   await expect(grid.locator('.grid-detail')).toContainText('Failed · <0.1% of bucket failed');
   await expect(grid.locator('.grid-detail')).toContainText('Fixture failed to fetch');
+  await grid.screenshot({ path: testInfo.outputPath('archive-coverage-failed-range.png'), animations: 'disabled' });
 });
 
 test('History refreshes running searches despite a stalled SABnzbd status request', async ({ page }) => {
@@ -1091,7 +1092,7 @@ test('Search shows links for a valid original post and board in the form and sav
   await expect(source).toHaveCount(0);
 });
 
-test('Downloads settings save only selected live SABnzbd categories', async ({ page }) => {
+test('Downloads settings save only selected live SABnzbd categories', async ({ page }, testInfo) => {
   await page.setViewportSize({ width: 320, height: 844 });
   const { changes } = await mockAPI(page);
   await page.goto('/settings');
@@ -1116,6 +1117,7 @@ test('Downloads settings save only selected live SABnzbd categories', async ({ p
   expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(0);
   await expect(save).toBeInViewport();
   await expect(settingsChanges.getByRole('button', { name: 'Discard edits' })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('downloads-category-mapping-phone.png'), animations: 'disabled' });
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
   await expect(save).toBeInViewport();
   await page.getByRole('button', { name: 'Downloads', exact: true }).click();
@@ -1382,7 +1384,7 @@ test('Settings keeps automatic index import out of the archive controls', async 
   await expect(page.getByRole('checkbox', { name: /Header index auto import/i })).toHaveCount(0);
 });
 
-test('Settings shows local time and saves the weekly header archive schedule for restart', async ({ page }) => {
+test('Settings shows local time and saves the weekly header archive schedule for restart', async ({ page }, testInfo) => {
   const { changes } = await mockAPI(page);
   const now = new Date('2026-12-08T20:45:00Z');
   await page.clock.setFixedTime(now);
@@ -1411,6 +1413,7 @@ test('Settings shows local time and saves the weekly header archive schedule for
     timeZone: 'America/Denver', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
   }).format(new Date(value)), now.toISOString());
   await expect(page.getByText('Current time in this zone')).toContainText(current);
+  await page.screenshot({ path: testInfo.outputPath('weekly-archive-schedule.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: 'Save changes' }).click();
   await expect(page.getByText('Changes saved. Restart nzb-scout to apply them.')).toBeVisible();
   expect(changes).toEqual([{
@@ -2464,7 +2467,7 @@ test('local Direct search shows four worker pointers, committed header counts an
   await page.screenshot({ path: testInfo.outputPath('parallel-direct-search.png'), animations: 'disabled' });
 });
 
-test('a completed Direct search keeps the worker bar and the article marker', async ({ page }) => {
+test('a completed Direct search keeps the worker bar and the article marker', async ({ page }, testInfo) => {
   await mockAPI(page);
   const running: Job = {
     ...job, query: { ...job.query, date: undefined }, status: 'running', results: [], hit: undefined,
@@ -2501,10 +2504,11 @@ test('a completed Direct search keeps the worker bar and the article marker', as
   const marker = lane.locator('.worker-span').nth(1).locator('.worker-hit');
   await expect(marker).toHaveAttribute('title', /Matched article 9,007,199,254,741,003 · Posted Nov 2, 2023.*3:10:00\sPM UTC/);
   await expect(marker).toHaveAttribute('style', /left: 50%/);
+  await page.screenshot({ path: testInfo.outputPath('direct-search-posted-match.png'), fullPage: true, animations: 'disabled' });
   await expect(page.locator('td time[datetime]').filter({ visible: true })).toHaveAttribute('title', /Posted Nov 2, 2023.*3:10:00\sPM UTC/);
 });
 
-test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }) => {
+test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }, testInfo) => {
   await mockAPI(page);
   const broad: Job = {
     ...job, status: 'failed', results: [], hit: undefined,
@@ -2522,6 +2526,7 @@ test('a broad Direct search explains how to refine it and offers no NZB', async 
   await expect(page.getByRole('button', { name: /Direct search.*Search too broad.*full Usenet header/ })).toBeVisible();
   await expect(page.getByText('The selected engines could not complete the search.')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Download NZB' })).toHaveCount(0);
+  await page.screenshot({ path: testInfo.outputPath('direct-search-refine-query.png'), fullPage: true, animations: 'disabled' });
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
   await expect(page.getByLabel('Header', { exact: true })).toBeFocused();
 });
@@ -2762,7 +2767,7 @@ test('Settings saves stages independently, keeps disabled engines off, and shows
   await page.screenshot({ path: testInfo.outputPath('settings-engine-priority-mobile.png'), fullPage: true, animations: 'disabled' });
 });
 
-test('Settings tests an enabled provider and shows why another is disabled', async ({ page }) => {
+test('Settings tests an enabled provider and shows why another is disabled', async ({ page }, testInfo) => {
   await mockAPI(page);
   let tested = false;
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [
@@ -2780,9 +2785,10 @@ test('Settings tests an enabled provider and shows why another is disabled', asy
   await page.getByRole('button', { name: 'Test connection to example' }).press('Enter');
   await expect(page.getByRole('status').filter({ hasText: 'Connected in 18 ms · overview: xhdr' })).toBeVisible();
   expect(tested).toBe(true);
+  await page.getByRole('region', { name: 'Providers' }).screenshot({ path: testInfo.outputPath('provider-connection-diagnostic.png'), animations: 'disabled' });
 });
 
-test('an engine diagnostic shows the current HTTP error beside the recorded success', async ({ page }) => {
+test('an engine diagnostic shows the current HTTP error beside the recorded success', async ({ page }, testInfo) => {
   await mockAPI(page);
   await page.route('**/api/v1/engines', (route) => route.fulfill({ json: [
     { name: 'binsearch', enabled: true, order: 1, healthy: true, lastOk: createdAt, p50Ms: 237 },
@@ -2798,6 +2804,7 @@ test('an engine diagnostic shows the current HTTP error beside the recorded succ
   await expect(row.getByRole('status')).toHaveText('The search engine returned HTTP 403.');
   await expect(row.getByText(/Recorded success/)).toBeVisible();
   await expect(row.getByText(/Latest attempt passed/)).toHaveCount(0);
+  await row.screenshot({ path: testInfo.outputPath('engine-test-http-error.png'), animations: 'disabled' });
 });
 
 test('connection setup saves write-only credentials and imports SABnzbd server details', async ({ page }, testInfo) => {

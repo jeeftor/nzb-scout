@@ -65,18 +65,22 @@ test('set up connections, discover a provider, and download an archived post', a
     await setupLink.click();
 
     const setup = page.getByRole('region', { name: 'Connection setup' });
+    await expect(setup.getByLabel('Setup key', { exact: true })).toBeVisible();
+    await capture('01a-connection-setup-locked');
     await setup.getByLabel('Setup key', { exact: true }).fill('fixture-setup-key');
     await setup.getByRole('button', { name: 'Unlock setup' }).click();
     const sab = setup.getByRole('form', { name: 'Connect SABnzbd' });
     await sab.getByLabel('SABnzbd URL').fill(sabURL);
     await sab.getByRole('button', { name: 'Check address' }).click();
     await expect(sab.getByRole('status')).toContainText('SABnzbd answered');
+    await capture('01b-sabnzbd-address-verified');
     await sab.getByLabel('SABnzbd API key').fill(sabKey);
     await sab.getByRole('button', { name: 'Test connection', exact: true }).click();
     await expect(sab.getByRole('status')).toContainText('SABnzbd API key verified');
     await capture('02-verified-sabnzbd');
     await sab.getByRole('button', { name: 'Save SABnzbd settings' }).click();
     await expect(sab.getByRole('status')).toContainText('Restart nzb-scout');
+    await capture('02a-sabnzbd-settings-saved');
 
     await setup.getByText('NNTP providers', { exact: true }).click();
     await setup.getByRole('button', { name: 'Discover servers from SABnzbd' }).click();
@@ -103,9 +107,12 @@ test('set up connections, discover a provider, and download an archived post', a
     await expect(fetchHeaders).toBeVisible();
     await capture('05-headers-ready');
     await fetchHeaders.click();
+    await expect(page.getByRole('dialog', { name: 'Archive all retained headers' })).toBeVisible();
+    await capture('05a-1-confirm-full-archive');
     await page.getByRole('dialog', { name: 'Archive all retained headers' }).getByRole('button', { name: 'Start full archive' }).click();
     const progress = page.getByRole('progressbar', { name: `Archive progress for ${group}` });
     await expect(progress).toHaveAttribute('value', '10000', { timeout: 15_000 });
+    await capture('05a-2-archive-in-progress');
     const [cancellation] = await Promise.all([
       page.waitForResponse((response) => response.request().method() === 'DELETE' &&
         new URL(response.url()).pathname === archivePath),
@@ -148,6 +155,7 @@ test('set up connections, discover a provider, and download an archived post', a
     await page.getByText('Search engine options', { exact: false }).click();
     await page.getByRole('checkbox', { name: 'NZBIndex' }).uncheck();
     await page.getByRole('checkbox', { name: 'Direct search' }).check();
+    await capture('07a-direct-search-selected');
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await expect(page.getByText('1 post found')).toBeVisible({ timeout: 15_000 });
     await capture('08-direct-search-result');

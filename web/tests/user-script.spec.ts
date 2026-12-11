@@ -25,7 +25,7 @@ async function installFixture(page: Page, origin: string) {
   });
 }
 
-test('userscript waits for manual thanks and starts one search on click', async ({ page, context, baseURL }) => {
+test('userscript waits for manual thanks and starts one search on click', async ({ page, context, baseURL }, testInfo) => {
   if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
   const origin = new URL(baseURL).origin;
   const jobId = '01ARZ3NDEKTSV4RRFFQ69G5FAV';
@@ -135,6 +135,7 @@ test('userscript waits for manual thanks and starts one search on click', async 
   await expect(original).toHaveAttribute('target', '_blank');
   await expect(original).toHaveAttribute('rel', 'noopener noreferrer');
   await expect(scout.getByRole('link', { name: 'Forum · abook.link', exact: true })).toHaveAttribute('href', `${forum}/t/${sourceBoard}`);
+  await scout.screenshot({ path: testInfo.outputPath('history-forum-backlinks.png'), animations: 'disabled' });
   const row = scout.getByRole('row').filter({ has: original });
   await row.getByRole('button', { name: 'Search again', exact: true }).click();
   await expect(scout).toHaveURL(`${origin}/jobs/${jobId}`);
@@ -507,7 +508,7 @@ test('the userscript metadata and runtime version stay in sync', async () => {
   expect(await scriptVersion()).toBe(metadata);
 });
 
-test('the User Script page reports the installed userscript version', async ({ page, baseURL }) => {
+test('the User Script page reports the installed userscript version', async ({ page, baseURL }, testInfo) => {
   if (!baseURL) throw new Error('The local nzb-scout fixture needs a baseURL.');
   const origin = new URL(baseURL).origin;
   await page.route(`${origin}/version`, (route) => route.fulfill({
@@ -522,6 +523,8 @@ test('the User Script page reports the installed userscript version', async ({ p
   await expect(status.getByRole('heading', { name: 'Warning' })).toBeVisible();
   await expect(status).toContainText('Userscript not detected in Firefox.');
   await expect(status).toContainText('Need a userscript manager?');
+  await expect(page.getByRole('link', { name: 'User Script', exact: true }).getByTitle('Userscript not detected')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('userscript-firefox-not-detected.png'), fullPage: true, animations: 'disabled' });
   await expect(status).not.toContainText('Install abook.link script');
   const install = page.getByRole('link', { name: 'Install abook.link script', exact: true });
   await expect(install).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
@@ -535,12 +538,15 @@ test('the User Script page reports the installed userscript version', async ({ p
   await expect(reinstall).toBeVisible();
   await expect(reinstall).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
   await expect(reinstall).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  await page.screenshot({ path: testInfo.outputPath('userscript-installed.png'), fullPage: true, animations: 'disabled' });
 
   await status.evaluate((element) => { element.textContent = 'Installed — userscript v1.0.9'; });
   await expect(page.getByRole('heading', { name: 'Userscript update available' })).toBeVisible();
   await expect(page.getByText(`You have v1.0.9. This server offers v${await scriptVersion()}.`)).toBeVisible();
   const update = page.getByRole('link', { name: 'Update script', exact: true });
   await expect(update).toBeVisible();
+  await expect(page.getByRole('link', { name: 'User Script', exact: true }).getByTitle('Userscript update available')).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('userscript-update-available.png'), fullPage: true, animations: 'disabled' });
   await expect(update).toHaveAttribute('href', '/user-script/nzb-scout.user.js');
   await expect(reinstall).toHaveCount(0);
 
@@ -613,7 +619,7 @@ test('the User Script navigation warns only on the setup page and clears on dete
   await expect(page.getByRole('link', { name: 'Reinstall script' })).toBeVisible();
 });
 
-test('the User Script warning shows Safari setup guidance', async ({ page }) => {
+test('the User Script warning shows Safari setup guidance', async ({ page }, testInfo) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {
       value: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15',
@@ -624,5 +630,6 @@ test('the User Script warning shows Safari setup guidance', async ({ page }) => 
   await expect(status.getByRole('heading', { name: 'Warning' })).toBeVisible();
   await expect(status).toContainText('You’re using Safari.');
   await expect(status.getByRole('link', { name: 'Tampermonkey for Safari' })).toBeVisible();
+  await page.screenshot({ path: testInfo.outputPath('userscript-safari-setup.png'), fullPage: true, animations: 'disabled' });
   await expect(page.getByRole('link', { name: 'Install abook.link script' })).toBeVisible();
 });
