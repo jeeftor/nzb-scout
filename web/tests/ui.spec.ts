@@ -2421,7 +2421,7 @@ test('local Direct search shows four worker pointers, committed header counts an
     ...job, query: { ...job.query, date: undefined }, status: 'running', results: [], hit: undefined,
     engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
   };
-  const workers = [0, 5_000_000, 6_000_000, 9_500_000].map((scanned, worker) => {
+  const workers = [0, 5_000_000, 6_000_000, 9_000_000].map((scanned, worker) => {
     const first = 9007199254740993n + 40_000_000n * BigInt(worker);
     return { first: String(first), last: String(first + 39_999_999n), total: worker === 3 ? 37_612_359 : 37_612_360, scanned };
   });
@@ -2430,14 +2430,16 @@ test('local Direct search shows four worker pointers, committed header counts an
     contentType: 'text/event-stream', body: [
       `event: snapshot\ndata: ${JSON.stringify(running)}\n\n`,
       `event: progress\ndata: ${JSON.stringify({
-        engine: 'directsearch', scanned: 20_500_000, total: 150_449_439, archive: { group: 'alt.binaries.fixture', workers },
+        engine: 'directsearch', scanned: 20_000_000, total: 150_449_439, archive: { group: 'alt.binaries.fixture', workers },
       })}\n\n`,
     ].join(''),
   }));
   await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*20\.5M of 150\.4M headers.*13%.*[\d.]+ s/ });
+  const lane = page.getByRole('button', { name: /Direct search.*20\.0M of 150\.4M headers.*13%.*\d+\.\d s/ });
   await expect(lane).toBeVisible();
-  await expect(lane.locator('.lane-status')).toHaveAttribute('title', '20,500,000 of 150,449,439 headers searched');
+  await expect(lane.locator('.lane-status')).toHaveAttribute('title', '20,000,000 of 150,449,439 headers searched');
+  await expect(lane.locator('.archive-progress')).toHaveCSS('font-variant-numeric', 'tabular-nums');
+  await expect(lane.locator('.archive-reserve')).toHaveText(['150.4M', '100%']);
   await expect(page.locator('.lane-axis')).toHaveCount(0);
   const spans = lane.locator('.worker-span');
   await expect(spans).toHaveCount(4);

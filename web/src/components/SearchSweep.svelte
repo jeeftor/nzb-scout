@@ -58,6 +58,10 @@
   let firstFound = $state<string>()
   const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
   const positions = new Intl.NumberFormat()
+  const decimals = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
+  const liveHeaders = new Intl.NumberFormat(undefined, { notation: 'compact', ...decimals })
+  const liveSeconds = new Intl.NumberFormat(undefined, { useGrouping: false, ...decimals })
+  const formatLiveHeaders = (count: number) => (count < 1000 ? positions : liveHeaders).format(count)
   const percent = (scanned: number, total: number) =>
     total > 0 ? Math.min(100, Math.floor(100 * scanned / total)) : 0
 
@@ -107,9 +111,6 @@
       case 'searching':
         if (name === 'directsearch') {
           if (!job.query.date) {
-            if (scan?.archive?.workers.length) {
-              return `${headers.format(scan.scanned)} of ${headers.format(scan.total)} headers · ${scanPercent()}% · ${duration(elapsed(name))}`
-            }
             const scope = scan?.total ? ` · ${headers.format(scan.total)} in scope` : ''
             return `Searching local headers${scope} · ${duration(elapsed(name))}`
           }
@@ -191,7 +192,25 @@
             title={localActive && scan?.archive?.workers.length
               ? `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers searched`
               : undefined}
-          >{label(lane.name, lane.state, lane.reason)}</span>
+          >
+            {#if localActive && scan?.archive?.workers.length}
+              <span class="archive-progress">
+                <span class="archive-metric">
+                  <span class="archive-value">
+                    <span aria-hidden="true" class="archive-reserve">{formatLiveHeaders(scan.total)}</span>
+                    <span>{formatLiveHeaders(scan.scanned)}</span>
+                  </span> of {formatLiveHeaders(scan.total)} headers
+                </span>
+                <span class="archive-metric">· <span class="archive-value">
+                  <span aria-hidden="true" class="archive-reserve">100%</span>
+                  <span>{scanPercent()}%</span>
+                </span></span>
+                <span class="archive-metric">· {liveSeconds.format(elapsed(lane.name))} s</span>
+              </span>
+            {:else}
+              {label(lane.name, lane.state, lane.reason)}
+            {/if}
+          </span>
         </button>
       {/each}
     </div>
@@ -219,6 +238,17 @@
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
+  .archive-progress {
+    display: inline-flex;
+    align-items: baseline;
+    flex-wrap: wrap;
+    gap: 0 .3em;
+    font-variant-numeric: tabular-nums;
+  }
+  .archive-metric { white-space: nowrap; }
+  .archive-value { display: inline-grid; }
+  .archive-value > span { grid-area: 1 / 1; justify-self: end; }
+  .archive-reserve { visibility: hidden; }
   .worker-track {
     display: flex;
     gap: 4px;

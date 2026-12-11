@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.1
+
+- Keep Direct search progress steady with aligned digits and one decimal place for large counts and elapsed seconds.
+
 ## 0.31.0
 
 - Choose one to eight workers per local Direct search in Search engine options. The default is four.
