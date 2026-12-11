@@ -4,7 +4,7 @@
 
 Use nzb-scout to find a Usenet post by its header, download an NZB, or send it to SABnzbd. The header is the search string supplied with the release. The optional title names the job in SABnzbd, and the optional archive password lets SABnzbd unpack it.
 
-![A search result and a paused download in nzb-scout, using sample data](screenshots/search-results.webp)
+The examples below use a synthetic Usenet post containing the opening of *Alice’s Adventures in Wonderland*.
 
 ## Deploy with Docker Compose
 
@@ -15,7 +15,7 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   version=0.29.0
+   version=0.31.3
    curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
    printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
@@ -37,7 +37,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-version=0.29.0
+version=0.31.3
 curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
@@ -47,6 +47,8 @@ docker compose -f compose.yaml -f compose.setup.yaml up -d
 ```
 
 Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#how-do-i-connect-from-a-container-to-a-service-on-the-host)
+
+![Connection setup showing a verified SABnzbd API key and the Save SABnzbd settings button](screenshots/sabnzbd-verified.webp)
 
 Use the same `-f` arguments when updating or restarting this deployment. For a deployment that already uses the [environment-managed Compose example](../compose.example.yaml), keep your current Compose file and mounted credentials when updating.
 
@@ -69,9 +71,17 @@ If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply 
 
 The first time you open Search, **Get started** explains how to search and links to optional connections. Select **Start searching** to focus the header field, or reopen the guide later from **Settings → Getting started** or go directly to `/getting-started`.
 
+![The first-visit Search guide showing Start searching and links to optional setup](screenshots/getting-started.webp)
+
 1. Open **Search**, enter a known header, and optionally add a title and archive password. Pasting an NZBLNK into **Header** fills the form and starts searching. Open **Search from a URL** under **Search shortcuts** for examples. Use `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching, `%20` for a space, and `%2B` for a literal plus sign.
 2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, select **Send to SABnzbd** and review the name, archive password, and category. On your first send, select **Start paused**, confirm the send, then check the job name, category, and paused state in SABnzbd. Resume the job there when you’re ready.
+
+   <img src="screenshots/send-paused.webp" alt="Send to SABnzbd drawer with the fixture category selected and Start paused checked" width="460">
+
+4. After resuming the job, open **History** to check the download's status in the SABnzbd column. The **Searched** column gives the search run time. Any **Posted** date comes from the matched Usenet post.
+
+   ![History showing the Alice search, its Usenet posting date, and the Completed SABnzbd status](screenshots/history-completed.webp)
 
 To choose the category options shown in the Send drawer, open **Settings → Downloads → Visible categories**. Select categories reported by SABnzbd, save, and restart nzb-scout. Leave all unchecked to show every available category. The drawer labels the destination used by its default option. Use **Edit connection in Connections** to set up SABnzbd.
 
@@ -106,7 +116,7 @@ Open **Sample headers** under a group to read up to 1,000, 5,000, or 10,000 rece
 
 Select the **ⓘ** beside a setting to see what it controls and how to enter its value. Each hint stays open until you close it while you use Settings.
 
-On the Search page, open **Search engine options** to select engines or adjust the search groups. After you import headers, select **Direct search** to search your local index without a date. Results can be downloaded as NZBs or sent to SABnzbd. A result can contain only the parts already indexed, so use **Check availability** to see which listed parts your provider has. Links or saved searches that carry a post date use live Direct search. The default window covers the selected day, plus 12 hours before and after. Under **Search groups**, one configured group is used automatically. If you configured several, uncheck any group you want to skip for this search. Groups are searched in the order set under **Settings → Direct search**. If a link or saved search contains its own group list, you can keep it or return to the configured defaults. Enable **Limit indexers to search groups** to limit NZBIndex and BinSearch to those groups. Easynews and NZBKing are skipped during a group-limited search. To try Direct search on its own, leave it selected and uncheck the other engines. Up to four sections on the Direct search progress bar show the workers' assigned article ranges. Hover over a section for its range and completed header count. The status shows the total headers searched and elapsed time. Under **Search engine options**, choose **Direct search workers** to compare one to eight workers on your server. Four is the default. Use **Cancel search** if a local search is taking too long. If Direct search reports a broad match, paste the full Usenet header or enter a more specific term.
+On the Search page, open **Search engine options** to select engines or adjust the search groups. After you import headers, select **Direct search** to search your local index without a date. Results can be downloaded as NZBs or sent to SABnzbd. A result can contain only the parts already indexed, so use **Check availability** to see which listed parts your provider has. Links or saved searches that carry a post date use live Direct search. The default window covers the selected day, plus 12 hours before and after. Under **Search groups**, one configured group is used automatically. If you configured several, uncheck any group you want to skip for this search. Groups are searched in the order set under **Settings → Direct search**. If a link or saved search contains its own group list, you can keep it or return to the configured defaults. Enable **Limit indexers to search groups** to limit NZBIndex and BinSearch to those groups. Easynews and NZBKing are skipped during a group-limited search. To try Direct search on its own, leave it selected and uncheck the other engines. The Direct search progress bar shows one section per worker for the assigned article ranges. Hover over a section for its range and completed header count. Beside the bar, a progress ring shows the percentage searched with the header count and elapsed time. Under **Search engine options**, choose **Direct search workers** to compare one to eight workers on your server. Four is the default. Use **Cancel search** if a local search is taking too long.
 
 Open **History** to filter past searches by title or header, see which engines found results and check SABnzbd status, or repeat a search. A red **Failed** badge indicates that the search failed. **Clear history** permanently deletes finished searches and their saved job links after you confirm.
 
@@ -152,7 +162,7 @@ An amber dot on **User Script** means this server offers a newer script than the
 
 An amber exclamation mark on the open **User Script** tab means the page has not detected the script running. If your manager already lists the script, check that it is enabled and appears among the scripts matched to your Scout address, then reload the page.
 
-![The User Script tab shows an update from v1.0.11 to v1.0.12 and an Update script button](screenshots/user-script.webp)
+![The User Script tab shows an amber update notice, both versions, and an Update script button](screenshots/user-script.webp)
 
 The manager checks the original installation URL. If your server address changes, install the script from the new address so its search and update links reach the right server.
 
@@ -183,6 +193,10 @@ Stop nzb-scout and keep the upgraded state in case you need to recover later cha
 | Sending returns an error and the outcome is unclear | Check the SABnzbd queue and history before retrying. Use `docker compose logs --since 10m nzb-scout` to look for the matching attempt. |
 | The abook.link button is missing | Verify the installed script is enabled for abook.link, reload the discussion, and look for the **Unlocked** badge after thanking the post. |
 | A proxied request is rejected with an origin error | Set `NZBSCOUT_SERVER_BASE_URL` to the HTTPS origin shown in your browser and recreate the container. |
+
+**If Direct search says the query is too broad,** select **Edit** and paste the full Usenet header, or enter a more specific term. Then run the search again.
+
+![Direct Search prompting you to paste the full Usenet header or enter a more specific term](screenshots/direct-search-refine.webp)
 
 If the container uses Docker's `journald` driver, you can check the journal directly with `journalctl --no-pager -n 50 CONTAINER_ID_FULL="$(docker inspect -f '{{.Id}}' nzb-scout)"`. [Docker logging documentation](https://docs.docker.com/engine/logging/drivers/journald/)
 
