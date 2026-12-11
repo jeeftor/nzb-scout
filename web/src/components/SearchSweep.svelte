@@ -4,6 +4,7 @@
     total: number
     archive?: {
       group: string
+      match?: { position: string; postedAt: string }
       workers: { first: string; last: string; scanned: number; total: number }[]
     }
   }
@@ -51,7 +52,9 @@
     ...Object.entries(job.engines).filter(([name]) => !engines.some((engine) => name === engine.name))
       .map(([name, state]) => ({ name, state, reason: undefined })),
   ])
-  const showingWorkerProgress = $derived(!job.query.date && job.engines.directsearch?.status === 'searching' && !!scan?.archive?.workers.length)
+  const completedArchiveMatch = $derived(job.engines.directsearch?.status === 'found' ? scan?.archive?.match : undefined)
+  const showingWorkerProgress = $derived(!job.query.date && !!scan?.archive?.workers.length &&
+    (job.engines.directsearch?.status === 'searching' || !!completedArchiveMatch))
   let firstFound = $state<string>()
   const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
   const positions = new Intl.NumberFormat()
@@ -73,7 +76,11 @@
   })
 
   function duration(seconds: number) {
-    return seconds < 60 ? `${Number(seconds.toFixed(1))} s` : `${Math.round(seconds / 60)} min`
+    if (seconds < 60) return `${Number(seconds.toFixed(1))} s`
+    const rounded = Math.round(seconds)
+    const minutes = Math.floor(rounded / 60)
+    const remainder = rounded % 60
+    return remainder ? `${minutes} min ${remainder} s` : `${minutes} min`
   }
 
   function elapsed(name: string) {
@@ -82,6 +89,15 @@
 
   function scanPercent() {
     return scan ? percent(scan.scanned, scan.total) : 0
+  }
+
+  function matchOffset(worker: NonNullable<DirectScan['archive']>['workers'][number]) {
+    if (!completedArchiveMatch) return undefined
+    const position = BigInt(completedArchiveMatch.position)
+    const first = BigInt(worker.first)
+    const last = BigInt(worker.last)
+    if (position < first || position > last) return undefined
+    return last === first ? '50%' : `${100 * Number(position - first) / Number(last - first)}%`
   }
 
   function label(name: string, state: EngineState | undefined, reason: string | undefined) {
@@ -101,7 +117,10 @@
           return `Locating the date range… ${duration(elapsed(name))}`
         }
         return `Searching… ${duration(elapsed(name))}`
-      case 'found': return `Found ${state.count} in ${duration(state.durationMs / 1000)}`
+      case 'found': {
+        const date = name === 'directsearch' && completedArchiveMatch?.postedAt
+        return `Found ${state.count} in ${duration(state.durationMs / 1000)}${date ? ` · ${date.slice(0, 10)}` : ''}`
+      }
       case 'none': return `Nothing found in ${duration(state.durationMs / 1000)}`
       case 'skipped':
         return state.durationMs ? `Stopped${state.error ? ` · ${state.error}` : ''}` : state.error || 'Skipped'
@@ -141,15 +160,25 @@
             {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
             {engineName(lane.name)}
           </span>
-          {#if localActive && scan?.archive?.workers.length}
+          {#if lane.name === 'directsearch' && showingWorkerProgress && scan?.archive}
             <span class="worker-track" aria-hidden="true">
               {#each scan.archive.workers as worker, i (worker.first)}
+                {@const offset = matchOffset(worker)}
                 <span
                   class="worker-span"
                   style:flex-grow={worker.total}
                   style:--worker-progress={`${percent(worker.scanned, worker.total)}%`}
                   title={`Worker ${i + 1} · ${scan.archive.group} · articles ${positions.format(BigInt(worker.first))} to ${positions.format(BigInt(worker.last))} · ${positions.format(worker.scanned)} of ${positions.format(worker.total)} headers`}
-                ><span class="worker-fill"></span><span class="worker-pointer"></span></span>
+                >
+                  <span class="worker-fill"></span>
+                  {#if offset && completedArchiveMatch}
+                    <span class="worker-hit" style:left={offset}
+                      title={`Matched article ${positions.format(BigInt(completedArchiveMatch.position))} · Posted ${completedArchiveMatch.postedAt.slice(0, 10)}`}
+                    ><span></span></span>
+                  {:else if localActive}
+                    <span class="worker-pointer"></span>
+                  {/if}
+                </span>
               {/each}
             </span>
           {:else if localActive}
@@ -210,6 +239,23 @@
     width: var(--worker-progress);
     background: var(--timeline);
     border-radius: inherit;
+  }
+  .worker-hit {
+    position: absolute;
+    top: -.875rem;
+    width: 1rem;
+    height: 1.5rem;
+    transform: translateX(-50%);
+  }
+  .worker-hit span {
+    position: absolute;
+    left: 50%;
+    top: .125rem;
+    width: .75rem;
+    height: .875rem;
+    transform: translateX(-50%);
+    background: var(--verdigris);
+    clip-path: polygon(35% 0, 65% 0, 65% 55%, 100% 55%, 50% 100%, 0 55%, 35% 55%);
   }
   .worker-pointer {
     position: absolute;

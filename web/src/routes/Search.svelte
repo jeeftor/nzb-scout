@@ -55,6 +55,9 @@
   let enginesPicked = $state(false)
   let firstHit = $state(true)
   let firstHitPicked = $state(false)
+  const defaultDirectWorkers = 4
+  const directWorkerChoices = [1, 2, 3, 4, 5, 6, 7, 8]
+  let directWorkers = $state(defaultDirectWorkers)
   let category = $state('')
   let confirmSend = $state(false)
   let editing = $state(true)
@@ -205,6 +208,7 @@
         date = query.date ?? ''
         sourceUrl = query.sourceUrl ?? ''
         sourceBoard = query.sourceBoard ?? ''
+        directWorkers = query.directWorkers ?? defaultDirectWorkers
         firstHit = query.firstHit
         firstHitPicked = true
         if (query.engines?.length) {
@@ -231,6 +235,12 @@
       return
     }
     limitGroups = limits[0] === '1'
+    const workers = outer.getAll('direct_workers')
+    if (workers.length > 1 || (workers.length === 1 && !/^[1-8]$/.test(workers[0]))) {
+      error = 'Choose one to eight Direct search workers.'
+      return
+    }
+    directWorkers = workers.length ? Number(workers[0]) : defaultDirectWorkers
     category = outer.get('cat') ?? ''
     const wantsSend = outer.get('send') === '1'
     confirmSend = wantsSend && !canAutoSend
@@ -281,6 +291,7 @@
       sourceBoard: sourceBoard || undefined,
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
+      directWorkers: directWorkers === defaultDirectWorkers ? undefined : directWorkers,
     }
   }
 
@@ -296,6 +307,7 @@
     for (const item of query.groups ?? []) params.append('group', item)
     if (query.engines?.length) params.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) params.set('first_hit', String(query.firstHit))
+    if (query.directWorkers !== undefined) params.set('direct_workers', String(query.directWorkers))
     return params
   }
 
@@ -324,7 +336,7 @@
     }
     await runSearch(() => automaticSend
       ? startAutomaticSend(query)
-      : post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard ? { nzblnk: link } : query))
+      : post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard && query.directWorkers === undefined ? { nzblnk: link } : query))
   }
 
   async function repeatSearch() {
@@ -745,7 +757,7 @@
 {#snippet engineDetails(current: Job)}
   {#key current.id}
     {#if engines.length || Object.keys(current.engines).length}
-      <details class="engine-details" open={current.status !== 'done' || !!filter}>
+      <details class="engine-details" open={current.status !== 'done' || !!filter || !!scan?.archive?.match}>
         <summary>Search engines</summary>
         <SearchSweep
           job={current} {engines} {filter} {scan}
@@ -825,6 +837,13 @@
           <p class="muted query-note">Live search date <code>{displayDate(date)}</code></p>
         {:else if engines.some(({ name, enabled }) => name === 'directsearch' && enabled)}
           <p class="muted query-note">{hasIndexedGroup ? 'Direct search uses imported headers in the selected groups.' : needsIndexedHeaders}</p>
+        {/if}
+        {#if !date && applicableEngines.includes('directsearch')}
+          <label class="direct-workers">Direct search workers
+            <select bind:value={directWorkers} onchange={syncURL}>
+              {#each directWorkerChoices as count (count)}<option value={count}>{count}</option>{/each}
+            </select>
+          </label>
         {/if}
         <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
         <div class="group-options">
@@ -1170,6 +1189,7 @@
   .query-summary h1 { margin: 0; font-size: clamp(1.2rem, 2vw, 1.65rem); overflow-wrap: anywhere; }
   .query-summary p { margin-block: .375rem 0; color: var(--lichen); overflow-wrap: anywhere; }
   .query-summary { border-inline-start: .2rem solid var(--action); }
+  .direct-workers { display: flex; align-items: center; gap: .75rem; margin-block: .5rem; }
   .engine-details { border: 1px solid var(--line); border-radius: var(--panel-radius); background: var(--petrol-raised); }
   .engine-details summary { padding: .75rem 1rem; min-block-size: 2.75rem; font-weight: 700; cursor: pointer; }
   .engine-details summary::marker { color: var(--lichen); }

@@ -16,10 +16,7 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-const (
-	overviewWorkers        = 4
-	overviewHeadersPerStep = 500_000
-)
+const overviewHeadersPerStep = 500_000
 
 // ErrTooManyIndexMatches means the search exceeded its article row limit.
 var ErrTooManyIndexMatches = errors.New("too many matching indexed headers")
@@ -39,7 +36,10 @@ type overviewGroup struct {
 // VisitMatchingOverview searches one committed snapshot without contacting the
 // provider. Visits and progress callbacks are serialized. Matches can arrive
 // out of order and must be assembled only after the scan succeeds.
-func (p *IndexPilot) VisitMatchingOverview(ctx context.Context, provider string, groups []string, needle string, limit int, visit func(string, nntp.Overview) error, progress func(domain.ArchiveScanProgress)) (int, error) {
+func (p *IndexPilot) VisitMatchingOverview(ctx context.Context, provider string, groups []string, needle string, limit, workers int, visit func(string, nntp.Overview) error, progress func(domain.ArchiveScanProgress)) (int, error) {
+	if workers < 1 || workers > domain.MaxDirectWorkers {
+		return 0, errors.New("invalid direct search worker count")
+	}
 	needle = strings.ToLower(strings.TrimSpace(needle))
 	if needle == "" {
 		return 0, errors.New("a search header is required")
@@ -54,8 +54,8 @@ func (p *IndexPilot) VisitMatchingOverview(ctx context.Context, provider string,
 		return 0, err
 	}
 	defer db.Close()
-	db.SetMaxOpenConns(overviewWorkers)
-	readers, err := p.index.openOverviewSnapshots(ctx, db)
+	db.SetMaxOpenConns(workers)
+	readers, err := p.index.openOverviewSnapshots(ctx, db, workers)
 	for _, reader := range readers {
 		defer reader.Rollback()
 	}
@@ -81,7 +81,7 @@ func (p *IndexPilot) VisitMatchingOverview(ctx context.Context, provider string,
 	var mu sync.Mutex
 	query := overviewMatchQuery(db.format)
 	for _, entry := range plan {
-		spans := divideOverviewBatches(entry.batches, entry.headers)
+		spans := divideOverviewBatches(entry.batches, entry.headers, workers)
 		state.Group = entry.name
 		state.Workers = make([]domain.ArchiveScanWorker, len(spans))
 		for i, span := range spans {
@@ -132,13 +132,13 @@ func (p *IndexPilot) VisitMatchingOverview(ctx context.Context, provider string,
 	return visited, ctx.Err()
 }
 
-func (i *ArchiveIndex) openOverviewSnapshots(ctx context.Context, db *indexDatabase) ([]*sql.Tx, error) {
-	// Pin the four read transactions before imports can commit another batch.
+func (i *ArchiveIndex) openOverviewSnapshots(ctx context.Context, db *indexDatabase, workers int) ([]*sql.Tx, error) {
+	// Pin all worker read transactions before imports can commit another batch.
 	// WAL permits writes again as soon as the snapshots have been opened.
 	i.searchSnapshots.RLock()
 	defer i.searchSnapshots.RUnlock()
-	readers := make([]*sql.Tx, 0, overviewWorkers)
-	for range overviewWorkers {
+	readers := make([]*sql.Tx, 0, workers)
+	for range workers {
 		tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 		if err != nil {
 			return readers, fmt.Errorf("begin header search snapshot: %w", err)
@@ -206,8 +206,8 @@ func planOverviewGroup(ctx context.Context, tx *sql.Tx, format int, provider, gr
 	return entry, nil
 }
 
-func divideOverviewBatches(batches []overviewBatch, headers int64) [][]overviewBatch {
-	workers := min(overviewWorkers, len(batches))
+func divideOverviewBatches(batches []overviewBatch, headers int64, workers int) [][]overviewBatch {
+	workers = min(workers, len(batches))
 	spans := make([][]overviewBatch, 0, workers)
 	for remaining := workers; remaining > 0; remaining-- {
 		target := headers / int64(remaining)

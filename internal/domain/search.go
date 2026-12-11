@@ -13,18 +13,25 @@ func ValidSourceBoard(slug string) bool {
 	return len(slug) <= 128 && sourceBoardSlug.MatchString(slug)
 }
 
+// DefaultDirectWorkers and MaxDirectWorkers bound local archive readers.
+const (
+	DefaultDirectWorkers = 4
+	MaxDirectWorkers     = 8
+)
+
 // Query specifies a header search. The archive password is private to the job.
 type Query struct {
-	Header      string   `json:"header"`
-	Title       string   `json:"title"`
-	Password    string   `json:"-"`
-	Groups      []string `json:"groups,omitempty"`
-	Date        string   `json:"date,omitempty"`
-	Engines     []string `json:"engines,omitempty"`
-	FirstHit    bool     `json:"firstHit"`
-	SourceURL   string   `json:"sourceUrl,omitempty"`
-	SourceBoard string   `json:"sourceBoard,omitempty"`
-	LimitGroups bool     `json:"limitGroups,omitempty"`
+	Header        string   `json:"header"`
+	Title         string   `json:"title"`
+	Password      string   `json:"-"`
+	Groups        []string `json:"groups,omitempty"`
+	Date          string   `json:"date,omitempty"`
+	Engines       []string `json:"engines,omitempty"`
+	FirstHit      bool     `json:"firstHit"`
+	SourceURL     string   `json:"sourceUrl,omitempty"`
+	SourceBoard   string   `json:"sourceBoard,omitempty"`
+	LimitGroups   bool     `json:"limitGroups,omitempty"`
+	DirectWorkers int      `json:"directWorkers,omitempty"`
 }
 
 // Result is an indexer candidate. Its reference and cache hashes are internal.
@@ -54,12 +61,19 @@ type ArchiveScanWorker struct {
 	Total   int64 `json:"total"`
 }
 
+// ArchiveScanMatch identifies an article in the assembled Direct search result.
+type ArchiveScanMatch struct {
+	Position int64     `json:"position,string"`
+	PostedAt time.Time `json:"postedAt"`
+}
+
 // ArchiveScanProgress describes the current group's workers and overall counts.
 type ArchiveScanProgress struct {
 	Group   string              `json:"group"`
 	Workers []ArchiveScanWorker `json:"workers"`
 	Scanned int64               `json:"-"`
 	Total   int64               `json:"-"`
+	Match   *ArchiveScanMatch   `json:"match,omitempty"`
 }
 
 // EngineState records the status of a single engine in a job.

@@ -2448,6 +2448,44 @@ test('local Direct search shows four worker pointers, committed header counts an
   await page.screenshot({ path: testInfo.outputPath('parallel-direct-search.png'), animations: 'disabled' });
 });
 
+test('a completed Direct search keeps the worker bar and the article marker', async ({ page }) => {
+  await mockAPI(page);
+  const running: Job = {
+    ...job, query: { ...job.query, date: undefined }, status: 'running', results: [], hit: undefined,
+    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+  };
+  const found = { status: 'found', count: 1, durationMs: 76_000 } as const;
+  let opened = false;
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
+    const current = opened ? { ...job, query: running.query, engines: { directsearch: found } } : running;
+    opened = true;
+    return route.fulfill({ json: current });
+  });
+  const archive = {
+    group: 'alt.binaries.fixture',
+    workers: [
+      { first: '1', last: '21', scanned: 21, total: 21 },
+      { first: '9007199254740993', last: '9007199254741013', scanned: 21, total: 21 },
+    ],
+    match: { position: '9007199254741003', postedAt: '2023-11-02T15:10:00Z' },
+  };
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: [
+      `event: snapshot\ndata: ${JSON.stringify(running)}\n\n`,
+      `event: progress\ndata: ${JSON.stringify({ engine: 'directsearch', scanned: 42, total: 42, archive })}\n\n`,
+      `event: engine\ndata: ${JSON.stringify({ engine: 'directsearch', ...found })}\n\n`,
+      'event: done\ndata: {"status":"done"}\n\n',
+    ].join(''),
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  const lane = page.getByRole('button', { name: /Direct search.*Found 1 in 1 min 16 s.*2023-11-02/ });
+  await expect(lane).toBeVisible();
+  await expect(lane.locator('.worker-span').first().locator('.worker-hit')).toHaveCount(0);
+  const marker = lane.locator('.worker-span').nth(1).locator('.worker-hit');
+  await expect(marker).toHaveAttribute('title', 'Matched article 9,007,199,254,741,003 · Posted 2023-11-02');
+  await expect(marker).toHaveAttribute('style', /left: 50%/);
+});
+
 test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }) => {
   await mockAPI(page);
   const broad: Job = {
@@ -2538,16 +2576,21 @@ test('Search enables undated Direct search for groups with indexed headers', asy
   const direct = page.getByRole('checkbox', { name: 'Direct search', exact: true });
   const indexedGroup = page.getByRole('checkbox', { name: indexed, exact: true });
   await expect(direct).toBeChecked();
+  const workers = page.getByLabel('Direct search workers');
+  await expect(workers).toHaveValue('4');
   await indexedGroup.uncheck();
   await expect(direct).toBeDisabled();
+  await expect(workers).toHaveCount(0);
   await expect(page.getByText('Import saved headers for a selected group from Headers to use Direct search.')).toBeVisible();
   await indexedGroup.check();
   await expect(direct).toBeEnabled();
+  await workers.selectOption('8');
+  await expect(page).toHaveURL(/direct_workers=8/);
   await expect(page.getByText('Direct search uses imported headers in the selected groups.')).toBeVisible();
   await page.getByRole('checkbox', { name: 'NZBIndex', exact: true }).uncheck();
   await page.getByLabel('Header', { exact: true }).fill('EXAMPLE123');
   await page.getByRole('button', { name: 'Search', exact: true }).click();
-  await expect.poll(() => searches).toEqual([expect.objectContaining({ engines: ['directsearch'] })]);
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ engines: ['directsearch'], directWorkers: 8 })]);
   expect(searches[0]).not.toHaveProperty('date');
 
   let resolveCapabilities!: () => void;
@@ -2556,12 +2599,12 @@ test('Search enables undated Direct search for groups with indexed headers', asy
     await pendingCapabilities;
     await route.fulfill({ json: { sabConfigured: true, checksAvailable: true, directArchiveGroups: [indexed] } });
   });
-  await page.goto('/search?header=EXAMPLE123&engines=directsearch');
+  await page.goto('/search?header=EXAMPLE123&engines=directsearch&direct_workers=2');
   await expect(page.getByLabel('Header', { exact: true })).toHaveValue('EXAMPLE123');
   expect(searches).toHaveLength(1);
   resolveCapabilities();
   await expect.poll(() => searches).toHaveLength(2);
-  expect(searches[1]).toMatchObject({ engines: ['directsearch'] });
+  expect(searches[1]).toMatchObject({ engines: ['directsearch'], directWorkers: 2 });
   expect(searches[1]).not.toHaveProperty('date');
 });
 

@@ -159,6 +159,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M105 | **Parallel Direct search.** Scan disjoint SQLite ranges with up to four workers and show completed batch progress. | Verify cumulative progress, cancellation, one shared budget, and multipart matches across worker boundaries. |
 
-| M106 | **Compact Direct search progress counts.** Shorten the header totals shown beside the four-worker bar. | Verify million-scale counts, exact totals on hover, and unchanged percentage and timing. |
+| M106 | **Direct search progress and worker tuning.** Shorten the header totals, mark the matched article, and select the number of workers for each search. | Verify compact counts, exact totals, the result marker, default and explicit worker counts, and replay. |
 
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

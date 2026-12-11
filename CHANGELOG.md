@@ -1,8 +1,10 @@
 # Changelog
 
-## 0.30.1
+## 0.31.0
 
+- Choose one to eight workers per local Direct search in Search engine options. The default is four.
 - Keep Direct search progress easier to scan with compact header counts. Hover for exact totals.
+- Keep the worker bar visible when Direct search finds a post and mark where it matched, with the posting date and elapsed time.
 
 ## 0.30.0
 

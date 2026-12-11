@@ -53,7 +53,7 @@ func TestVisitMatchingOverviewReadsCommittedLegacyAndCompactHeaders(t *testing.T
 			var matches []nntp.Overview
 			add := func(_ string, item nntp.Overview) error { matches = append(matches, item); return nil }
 			var progress domain.ArchiveScanProgress
-			count, err := index.VisitMatchingOverview(ctx, indexTestProvider, groups, "CAFÉ %_", 2, add, func(state domain.ArchiveScanProgress) {
+			count, err := index.VisitMatchingOverview(ctx, indexTestProvider, groups, "CAFÉ %_", 2, domain.DefaultDirectWorkers, add, func(state domain.ArchiveScanProgress) {
 				progress = state
 				if state.Scanned == 0 {
 					// A fresh commit is searchable in the next search, across all workers.
@@ -71,13 +71,13 @@ func TestVisitMatchingOverviewReadsCommittedLegacyAndCompactHeaders(t *testing.T
 				t.Fatalf("full overview = %+v, %d, %v", matches, count, err)
 			}
 			matches = nil
-			count, err = index.VisitMatchingOverview(ctx, indexTestProvider, groups, "CAFÉ %_", 1, add, nil)
+			count, err = index.VisitMatchingOverview(ctx, indexTestProvider, groups, "CAFÉ %_", 1, domain.DefaultDirectWorkers, add, nil)
 			if !errors.Is(err, ErrTooManyIndexMatches) || count != 1 || len(matches) != 1 {
 				t.Fatalf("bound overview lookup = %+v, %d, %v", matches, count, err)
 			}
 			cancellable, cancel := context.WithCancel(ctx)
 			defer cancel()
-			count, err = index.VisitMatchingOverview(cancellable, indexTestProvider, groups, "CAFÉ %_", 10, func(string, nntp.Overview) error {
+			count, err = index.VisitMatchingOverview(cancellable, indexTestProvider, groups, "CAFÉ %_", 10, domain.DefaultDirectWorkers, func(string, nntp.Overview) error {
 				cancel()
 				return nil
 			}, nil)

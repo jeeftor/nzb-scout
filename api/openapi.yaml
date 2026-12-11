@@ -81,6 +81,10 @@ paths:
           explode: false
           description: Eligible engines use the configured stages. The default runs public indexers first, then Easynews, then Direct search.
           schema: {type: array, items: {type: string}}
+        - name: direct_workers
+          in: query
+          description: Worker count for local Direct search. The default is four.
+          schema: {type: integer, minimum: 1, maximum: 8}
         - name: first_hit
           in: query
           schema: {type: boolean}
@@ -263,7 +267,7 @@ paths:
                   - `engine` carries `engine`, `status`, and optional `count`, `error`, and `durationMs`.
                   - `result` carries a Result to add or update.
                   - `results` carries `{ "results": [Result] }` to replace the result list after exact deduplication.
-                  - `progress` carries `engine`, `scanned`, and `total` for Direct search. An archive scan may include `archive` with `group` and `workers`. Each worker reports `first` and `last` as decimal strings and `scanned` and `total` as header counts.
+                  - `progress` carries `engine`, `scanned`, and `total` for Direct search. An archive scan may include `archive` with `group` and `workers`. Each worker reports `first` and `last` as decimal strings and `scanned` and `total` as header counts. The final archive progress update can include `match` with a decimal string `position` and `postedAt` timestamp.
                   - `check` carries `checkId`, `resultId`, and the fields of ProviderCheck.
                   - `sent` carries a SendRecord.
                   - `done` carries `{ "status": string }`.
@@ -1328,6 +1332,7 @@ components:
         date: {type: string, description: A post date is required for Direct search.}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        directWorkers: {type: integer, minimum: 1, maximum: 8, description: Worker count for local Direct search. The default is four.}
         limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Query:
       type: object
@@ -1342,6 +1347,7 @@ components:
         date: {type: string}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
+        directWorkers: {type: integer, minimum: 1, maximum: 8, description: Worker count for local Direct search. The default is four.}
         limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Result:
       type: object
