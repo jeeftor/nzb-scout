@@ -155,4 +155,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M103 | **Production readiness.** Recover failed local job writes, preserve the archive range ledger through compact publication, and require exact-tree integration evidence for releases. Improve archive and SABnzbd status in the UI and document setup and upgrade. | Verify SQLite faults and archive migration, exact job sends, History expiry, archive coverage at large article numbers, and the CI proof and fallback paths. Ship a pre-1.0 build for deployed acceptance. |
 
+| M104 | **Direct search feedback.** Give local searches time to finish, allow cancellation, and explain how to refine a search that hits the match budget. | Verify local cancellation, live-scan timeout, and the status and refinement messages in Search. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

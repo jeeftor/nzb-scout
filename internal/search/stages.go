@@ -119,9 +119,13 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 	if parent.Err() != nil {
 		return
 	}
-	ctx, cancel := context.WithTimeout(parent, registration.Timeout)
-	defer cancel()
 	name := registration.Engine.Name()
+	ctx := parent
+	if name != "directsearch" || query.Date != "" {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(parent, registration.Timeout)
+		defer cancel()
+	}
 	started := time.Now()
 	results, err := registration.Engine.Search(ctx, query, func(scanned, total int64) {
 		if ctx.Err() != nil {

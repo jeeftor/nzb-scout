@@ -303,3 +303,39 @@ func waitForStageValue[T any](t *testing.T, events <-chan T) T {
 		return zero
 	}
 }
+
+func TestDirectSearchDeadlineAndCancellation(t *testing.T) {
+	for _, date := range []string{"", "2026-12-08"} {
+		t.Run("date="+date, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			entered := make(chan bool, 1)
+			stopped := make(chan error, 1)
+			engine := stagedEngine{name: "directsearch", search: func(ctx context.Context) ([]domain.Result, error) {
+				_, hasDeadline := ctx.Deadline()
+				entered <- hasDeadline
+				<-ctx.Done()
+				stopped <- ctx.Err()
+				return nil, ctx.Err()
+			}}
+			updates := make(chan stageUpdate, 1)
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				searchStageEngine(ctx, Registration{Engine: engine, Timeout: time.Millisecond}, domain.Query{Date: date}, updates)
+			}()
+			if got := <-entered; got != (date != "") {
+				t.Errorf("engine context deadline present = %v", got)
+			}
+			if date == "" {
+				cancel()
+				if err := <-stopped; err != context.Canceled {
+					t.Fatalf("local search returned %v after cancellation", err)
+				}
+			} else if err := <-stopped; err != context.DeadlineExceeded {
+				t.Fatalf("live search returned %v after the configured deadline", err)
+			}
+			<-done
+		})
+	}
+}
