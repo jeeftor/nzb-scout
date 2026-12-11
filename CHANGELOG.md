@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.1
+
+- Keep Direct search progress easier to scan with compact header counts. Hover for exact totals.
+
 ## 0.30.0
 
 - Search local headers with up to four workers. See each worker's scanned range, the total headers searched, percentage, and elapsed time in Search.

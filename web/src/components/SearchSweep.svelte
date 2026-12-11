@@ -92,7 +92,7 @@
         if (name === 'directsearch') {
           if (!job.query.date) {
             if (scan?.archive?.workers.length) {
-              return `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers · ${scanPercent()}% · ${duration(elapsed(name))}`
+              return `${headers.format(scan.scanned)} of ${headers.format(scan.total)} headers · ${scanPercent()}% · ${duration(elapsed(name))}`
             }
             const scope = scan?.total ? ` · ${headers.format(scan.total)} in scope` : ''
             return `Searching local headers${scope} · ${duration(elapsed(name))}`
@@ -157,7 +157,12 @@
           {:else}
             <span class="lane-track" class:elapsed-track={!directActive} class:indeterminate={directActive && !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
           {/if}
-          <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
+          <span
+            class="lane-status"
+            title={localActive && scan?.archive?.workers.length
+              ? `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers searched`
+              : undefined}
+          >{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
     </div>

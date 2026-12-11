@@ -2421,28 +2421,29 @@ test('local Direct search shows four worker pointers, committed header counts an
     ...job, query: { ...job.query, date: undefined }, status: 'running', results: [], hit: undefined,
     engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
   };
-  const workers = [25, 50, 75, 100].map((scanned, worker) => {
-    const first = 9007199254740993n + 1000n * BigInt(worker);
-    return { first: String(first), last: String(first + 999n), total: 100, scanned };
+  const workers = [0, 5_000_000, 6_000_000, 9_500_000].map((scanned, worker) => {
+    const first = 9007199254740993n + 40_000_000n * BigInt(worker);
+    return { first: String(first), last: String(first + 39_999_999n), total: worker === 3 ? 37_612_359 : 37_612_360, scanned };
   });
   await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: running }));
   await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
     contentType: 'text/event-stream', body: [
       `event: snapshot\ndata: ${JSON.stringify(running)}\n\n`,
       `event: progress\ndata: ${JSON.stringify({
-        engine: 'directsearch', scanned: 250, total: 400, archive: { group: 'alt.binaries.fixture', workers },
+        engine: 'directsearch', scanned: 20_500_000, total: 150_449_439, archive: { group: 'alt.binaries.fixture', workers },
       })}\n\n`,
     ].join(''),
   }));
   await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*250 of 400 headers.*62%.*[\d.]+ s/ });
+  const lane = page.getByRole('button', { name: /Direct search.*20\.5M of 150\.4M headers.*13%.*[\d.]+ s/ });
   await expect(lane).toBeVisible();
+  await expect(lane.locator('.lane-status')).toHaveAttribute('title', '20,500,000 of 150,449,439 headers searched');
   await expect(page.locator('.lane-axis')).toHaveCount(0);
   const spans = lane.locator('.worker-span');
   await expect(spans).toHaveCount(4);
-  await expect(spans.first()).toHaveAttribute('title', /Worker 1.*9,007,199,254,740,993.*25 of 100 headers/);
+  await expect(spans.first()).toHaveAttribute('title', /Worker 1.*9,007,199,254,740,993.*0 of 37,612,360 headers/);
   for (const [i, worker] of workers.entries()) {
-    await expect(spans.nth(i).locator('.worker-pointer')).toHaveCSS('--worker-progress', `${worker.scanned}%`);
+    await expect(spans.nth(i).locator('.worker-pointer')).toHaveCSS('--worker-progress', `${Math.floor(100 * worker.scanned / worker.total)}%`);
   }
   await page.screenshot({ path: testInfo.outputPath('parallel-direct-search.png'), animations: 'disabled' });
 });
