@@ -76,10 +76,8 @@
       case 'searching':
         if (name === 'directsearch') {
           if (!job.query.date) {
-            const scope = scan?.total
-              ? `Searching ${headers.format(scan.total)} indexed headers`
-              : 'Searching indexed headers'
-            return `${scope}… ${duration(elapsed(name))}`
+            const scope = scan?.total ? ` · ${headers.format(scan.total)} in scope` : ''
+            return `Searching local headers${scope} · ${duration(elapsed(name))}`
           }
           if (scan?.total) return `Scanning ${scanPercent()}% of ${headers.format(scan.total)} positions`
           return `Locating the date range… ${duration(elapsed(name))}`
@@ -111,6 +109,7 @@
       {#each lanes as lane (lane.name)}
         {@const favicon = favicons.get(lane.name)}
         {@const directActive = lane.name === 'directsearch' && lane.state?.status === 'searching'}
+        {@const localActive = directActive && !job.query.date}
         <button
           type="button"
           class="lane"
@@ -124,7 +123,11 @@
             {#if favicon}<img class="lane-icon" src={favicon} alt="" width="20" height="20" />{/if}
             {engineName(lane.name)}
           </span>
-          <span class="lane-track" class:elapsed-track={!directActive} class:indeterminate={directActive && !(job.query.date && scan?.total)} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
+          {#if localActive}
+            <span class="local-spinner" aria-hidden="true"></span>
+          {:else}
+            <span class="lane-track" class:elapsed-track={!directActive} class:indeterminate={directActive && !scan?.total} aria-hidden="true"><span class="lane-fill" style:--fill={width(lane.name, lane.state)}></span></span>
+          {/if}
           <span class="lane-status">{label(lane.name, lane.state, lane.reason)}</span>
         </button>
       {/each}
@@ -151,6 +154,17 @@
   .sweep-lanes { border-block-start: 1px solid var(--line); }
   .lane-track.elapsed-track { background-image: linear-gradient(to right, transparent calc(100% - 1px), var(--control-line) 0); background-size: calc(100% / 3) 100%; }
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
+  .local-spinner {
+    justify-self: center;
+    align-self: center;
+    width: 1rem;
+    height: 1rem;
+    border: 2px solid var(--control-line);
+    border-block-start-color: currentColor;
+    border-radius: 50%;
+    animation: spin 900ms linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
   .indeterminate { overflow: hidden; }
   .indeterminate .lane-fill { animation: lookup 1.4s ease-in-out infinite alternate; }
   @keyframes lookup {
@@ -171,6 +185,7 @@
   .axis-ticks span:last-child { grid-column: 6; justify-self: end; }
   .sr-update { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
   @media (prefers-reduced-motion: reduce) {
+    .local-spinner { animation: none; }
     .indeterminate .lane-fill { animation: none; left: 35%; }
   }
   @media (max-width: 639px) {

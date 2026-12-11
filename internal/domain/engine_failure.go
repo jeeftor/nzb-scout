@@ -38,7 +38,7 @@ func (e *EngineFailure) Error() string {
 	case "direct_index_read":
 		return "Could not read the local header index."
 	case "direct_index_limit":
-		return "Too many indexed articles matched. Try a more specific header."
+		return "Search too broad. Paste the full Usenet header or enter a more specific term."
 	case "engine_unavailable":
 		return "The engine that provided this result is unavailable."
 	case "cancelled":

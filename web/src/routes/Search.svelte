@@ -59,6 +59,7 @@
   let confirmSend = $state(false)
   let editing = $state(true)
   let busy = $state(false)
+  let cancelling = $state(false)
   let job = $state<Job | null>(null)
   let target = $state<Result | null>(null)
   let capabilities = $state<Capabilities | null>()
@@ -83,6 +84,9 @@
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
   const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
+  const directFailureShown = $derived(job?.error?.code === 'engine_failed' &&
+    Object.keys(job.engines).length === 1 && !!job.engines.directsearch?.error)
+  const searchError = $derived(error || (directFailureShown ? '' : job?.error?.message) || job?.send?.error?.message)
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
@@ -537,6 +541,23 @@
     syncURL()
   }
 
+  async function cancelSearch() {
+    if (!job || job.status !== 'running' || cancelling) return
+    const id = job.id
+    cancelling = true
+    error = ''
+    try {
+      const path = `/api/v1/jobs/${encodeURIComponent(id)}`
+      await request<void>(path, { method: 'DELETE' })
+      const current = await request<Job>(path)
+      if (job?.id === id && job.status === 'running') receive(current)
+    } catch (failure) {
+      if (job?.id === id && job.status === 'running') error = message(failure, 'Could not cancel the search.')
+    } finally {
+      cancelling = false
+    }
+  }
+
   function edit() {
     editing = true
     confirmSend = false
@@ -892,15 +913,19 @@
       </div>
       <div class="form-actions">
         <button type="button" class="button-ghost" onclick={() => edit()}>Edit</button>
-        <button type="button" onclick={repeatSearch} disabled={busy}>Search again</button>
+        {#if job.status === 'running'}
+          <button type="button" onclick={cancelSearch} disabled={cancelling}>Cancel search</button>
+        {:else}
+          <button type="button" onclick={repeatSearch} disabled={busy}>Search again</button>
+        {/if}
       </div>
     </div>
     {#if !noMatches}{@render engineDetails(job)}{/if}
   {/if}
 
-  {#if error || job?.error || job?.send?.error}
+  {#if searchError}
     <div class="search-error" role="alert">
-      <EnvironmentText text={error || job?.error?.message || job?.send?.error?.message || ''} />
+      <EnvironmentText text={searchError} />
       {#if error}<button type="button" class="button-ghost" onclick={() => { error = '' }}>Dismiss</button>{/if}
     </div>
   {/if}
@@ -1041,6 +1066,8 @@
         {/if}
       {:else if job.status === 'running'}
         <p class="empty-state" role="status">Searching for posts…</p>
+      {:else if job.status === 'cancelled'}
+        <p class="empty-state" role="status">Search cancelled.</p>
       {:else if job.status === 'done'}
         <div class="empty-outcome">
           <div>

@@ -110,7 +110,7 @@ curl --get 'http://127.0.0.1:8080/api/v1/search' \
 
 ## Build locally
 
-Use Go 1.26.11 or a newer supported release, Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
+Use Go 1.27.5 or a newer supported release, Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
 
 ```sh
 bin/nzb-scout config example

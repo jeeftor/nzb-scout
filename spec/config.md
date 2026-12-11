@@ -103,6 +103,8 @@ In **Settings → Search & engines**, choose **Search first**, **Search next**, 
 
 The YAML field is `engines[].stage` and accepts `first`, `next`, or `last`. For example, use `NZBSCOUT_ENGINES_EASYNEWS_STAGE=first` to set Easynews through the deployment environment. Configurations that omit the field keep the defaults shown above.
 
+The Direct search engine timeout applies to dated live scans. Undated local index searches can be cancelled while they run.
+
 ## Environment overrides
 - **Scalars:** `NZBSCOUT_` + the YAML path, with `.` → `_` and upper-cased. Examples: `NZBSCOUT_SABNZBD_URL`, `NZBSCOUT_SABNZBD_API_KEY`, `NZBSCOUT_LOG_LEVEL`.
 - **List items are addressed by `name`:**

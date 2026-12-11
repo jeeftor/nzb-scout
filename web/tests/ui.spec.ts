@@ -2402,18 +2402,64 @@ for (const date of ['2026-12-08', undefined]) {
     }));
     await page.goto(`/jobs/${jobId}`);
     const lane = page.getByRole('button', {
-      name: date ? /Direct search.*Scanning 41% of .*positions/ : /Direct search.*Searching .* indexed headers/,
+      name: date ? /Direct search.*Scanning 41% of .*positions/ : /Direct search.*Searching local headers.*2.1M in scope/,
     });
     await expect(lane).toBeVisible();
     if (date) {
       await expect(lane.locator('.lane-fill')).toHaveCSS('--fill', '41%');
     } else {
-      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', /lookup$/);
+      await expect(lane.locator('.local-spinner')).toHaveCSS('animation-name', /spin$/);
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await expect(lane.locator('.lane-fill')).toHaveCSS('animation-name', 'none');
+      await expect(lane.locator('.local-spinner')).toHaveCSS('animation-name', 'none');
     }
   });
 }
+
+test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }) => {
+  await mockAPI(page);
+  const broad: Job = {
+    ...job, status: 'failed', results: [], hit: undefined,
+    error: { code: 'engine_failed', message: 'The selected engines could not complete the search.' },
+    engines: { directsearch: {
+      status: 'error', count: 0, durationMs: 4500,
+      error: 'Search too broad. Paste the full Usenet header or enter a more specific term.',
+    } },
+  };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: broad }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(broad)}\n\n`,
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  await expect(page.getByRole('button', { name: /Direct search.*Search too broad.*full Usenet header/ })).toBeVisible();
+  await expect(page.getByText('The selected engines could not complete the search.')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Download NZB' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await expect(page.getByLabel('Header', { exact: true })).toBeFocused();
+});
+
+test('a running Direct search can be cancelled', async ({ page }) => {
+  await mockAPI(page);
+  let current: Job = {
+    ...job, status: 'running', results: [], hit: undefined,
+    engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
+  };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
+    if (route.request().method() === 'DELETE') {
+      current = { ...current, status: 'cancelled', engines: {
+        directsearch: { status: 'skipped', count: 0, durationMs: 100 },
+      } };
+      return route.fulfill({ status: 204 });
+    }
+    return route.fulfill({ json: current });
+  });
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(current)}\n\n`,
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Cancel search' }).click();
+  await expect(page.getByRole('status').filter({ hasText: 'Search cancelled.' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Search again' })).toBeVisible();
+});
 
 test('a search with no matches offers diagnostics without prompting for a date', async ({ page }, testInfo) => {
   const { searches } = await mockAPI(page);
