@@ -163,4 +163,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M107 | **Steady Direct search progress.** Keep live header counts and elapsed seconds aligned as values change. | Verify trailing zeroes, tabular digits, stable count and percent widths, and exact counts on hover. |
 
+| M108 | **Search progress, posting dates, and userscript detection.** Share the Headers progress ring, show saved result dates in History, and use the page-wide userscript report in the installation panel. | Verify both progress rings, one or several History dates, and the userscript warning, installation, and update states. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

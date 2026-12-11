@@ -3,6 +3,7 @@
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
+  import { parsePostDate, postTimestampFormat } from '../lib/post-date'
   import SearchSweep, { type DirectScan } from '../components/SearchSweep.svelte'
   import SetupChecklist from '../components/SetupChecklist.svelte'
   import { post, request } from '../lib/api'
@@ -686,9 +687,7 @@
     return `${new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(bytes / 1000 ** position)} ${['B', 'KB', 'MB', 'GB', 'TB'][position]}`
   }
 
-  function age(postedAt: string) {
-    const posted = Date.parse(postedAt)
-    if (!Number.isFinite(posted) || posted <= 0) return '—'
+  function age(posted: number) {
     const days = Math.max(0, Math.floor((Date.now() - posted) / 86400000))
     return days ? `${days} d` : 'Today'
   }
@@ -751,6 +750,15 @@
         <a href={`https://abook.link/t/${board}`} target="_blank" rel="noopener noreferrer"><span>Board</span> <code>{board}</code></a>
       {/if}
     </div>
+  {/if}
+{/snippet}
+
+{#snippet resultAge(postedAt: string)}
+  {@const posted = parsePostDate(postedAt)}
+  {#if posted !== undefined}
+    <time datetime={postedAt} title={`Posted ${postTimestampFormat.format(posted)}`}>{age(posted)}</time>
+  {:else}
+    —
   {/if}
 {/snippet}
 
@@ -1008,11 +1016,11 @@
                         {#if result.engines.length > 1}<p class="merged-result muted">Combined using matching message IDs</p>{/if}
                       </div>
                     {/if}
-                    <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {age(result.postedAt)}</p>
+                    <p class="mobile-result-meta muted">{size(result.size)}, {result.files} files, {@render resultAge(result.postedAt)}</p>
                   </td>
                   <td class="desktop-result-meta">{size(result.size)}</td>
                   <td class="desktop-result-meta">{result.files}</td>
-                  <td class="desktop-result-meta">{age(result.postedAt)}</td>
+                  <td class="desktop-result-meta">{@render resultAge(result.postedAt)}</td>
                   <td class="desktop-result-meta">
                     {@render checkBadge(result)}
                     {@render indexerEstimate(result)}

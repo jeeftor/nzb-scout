@@ -14,6 +14,8 @@
   import binsearchIcon from '../../../assets/search-engines/binsearch.png'
   import easynewsIcon from '../../../assets/search-engines/easynews.png'
   import nzbindexIcon from '../../../assets/search-engines/nzbindex.png'
+  import ProgressRing from './ProgressRing.svelte'
+  import { postDateFormat, postTimestampFormat } from '../lib/post-date'
   import { engineName } from '../lib/engine-name'
   import type { components } from '../lib/schema'
 
@@ -61,8 +63,6 @@
   const decimals = { minimumFractionDigits: 1, maximumFractionDigits: 1 }
   const liveHeaders = new Intl.NumberFormat(undefined, { notation: 'compact', ...decimals })
   const liveSeconds = new Intl.NumberFormat(undefined, { useGrouping: false, ...decimals })
-  const postDate = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeZone: 'UTC' })
-  const postTimestamp = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC' })
   const formatLiveHeaders = (count: number) => (count < 1000 ? positions : liveHeaders).format(count)
   const percent = (scanned: number, total: number) =>
     total > 0 ? Math.min(100, Math.floor(100 * scanned / total)) : 0
@@ -122,7 +122,7 @@
         return `Searching… ${duration(elapsed(name))}`
       case 'found': {
         const date = name === 'directsearch' && completedArchiveMatch?.postedAt
-        return `Found ${state.count} in ${duration(state.durationMs / 1000)}${date ? ` · ${postDate.format(new Date(date))}` : ''}`
+        return `Found ${state.count} in ${duration(state.durationMs / 1000)}${date ? ` · Posted ${postDateFormat.format(new Date(date))}` : ''}`
       }
       case 'none': return `Nothing found in ${duration(state.durationMs / 1000)}`
       case 'skipped':
@@ -176,7 +176,7 @@
                   <span class="worker-fill"></span>
                   {#if offset && completedArchiveMatch}
                     <span class="worker-hit" style:left={offset}
-                      title={`Matched article ${positions.format(BigInt(completedArchiveMatch.position))} · Posted ${postTimestamp.format(new Date(completedArchiveMatch.postedAt))}`}
+                      title={`Matched article ${positions.format(BigInt(completedArchiveMatch.position))} · Posted ${postTimestampFormat.format(new Date(completedArchiveMatch.postedAt))}`}
                     ><span></span></span>
                   {:else if localActive}
                     <span class="worker-pointer"></span>
@@ -194,7 +194,7 @@
             title={localActive && scan?.archive?.workers.length
               ? `${positions.format(scan.scanned)} of ${positions.format(scan.total)} headers searched`
               : lane.name === 'directsearch' && completedArchiveMatch
-                ? postTimestamp.format(new Date(completedArchiveMatch.postedAt))
+                ? postTimestampFormat.format(new Date(completedArchiveMatch.postedAt))
                 : undefined}
           >
             {#if localActive && scan?.archive?.workers.length}
@@ -205,11 +205,8 @@
                     <span>{formatLiveHeaders(scan.scanned)}</span>
                   </span> of {formatLiveHeaders(scan.total)} headers
                 </span>
-                <span class="archive-metric">· <span class="archive-value">
-                  <span aria-hidden="true" class="archive-reserve">100%</span>
-                  <span>{scanPercent()}%</span>
-                </span></span>
-                <span class="archive-metric">· {liveSeconds.format(elapsed(lane.name))} s</span>
+                <ProgressRing percent={scanPercent()} />
+                <span class="archive-metric">{liveSeconds.format(elapsed(lane.name))} s</span>
               </span>
             {:else}
               {label(lane.name, lane.state, lane.reason)}
@@ -244,9 +241,9 @@
   .lane:is([data-status="skipped"], [data-status="disabled"]) .elapsed-track { background-image: none; }
   .archive-progress {
     display: inline-flex;
-    align-items: baseline;
+    align-items: center;
     flex-wrap: wrap;
-    gap: 0 .3em;
+    gap: .25rem .45em;
     font-variant-numeric: tabular-nums;
   }
   .archive-metric { white-space: nowrap; }

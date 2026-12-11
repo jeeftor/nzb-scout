@@ -3,6 +3,7 @@
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import { request } from '../lib/api'
+  import { parsePostDate, postDateFormat, postTimestampFormat } from '../lib/post-date'
   import { createSABStatusPoller, sabStatusLabel } from '../lib/sab-status'
   import type { components } from '../lib/schema'
 
@@ -141,6 +142,23 @@
       : { day: dayFormat.format(date), time: timeFormat.format(date) }
   }
 
+  function postingDates(results: HistoryItem['job']['results']) {
+    let first = Infinity
+    let last = -Infinity
+    for (const { postedAt } of results ?? []) {
+      const posted = parsePostDate(postedAt)
+      if (posted !== undefined) {
+        first = Math.min(first, posted)
+        last = Math.max(last, posted)
+      }
+    }
+    if (!Number.isFinite(first)) return undefined
+    return {
+      label: postDateFormat.formatRange(first, last),
+      exact: postTimestampFormat.formatRange(first, last),
+    }
+  }
+
   function contributingEngines(job: HistoryItem['job']) {
     const found = new Set((job.results ?? []).flatMap(({ engines }) => engines ?? []))
     for (const [engine, state] of Object.entries(job.engines ?? {})) {
@@ -215,7 +233,7 @@
   <div class="history-surface">
     <!-- svelte-ignore a11y_no_redundant_roles (Mobile display overrides can remove native table semantics.) -->
     <table class="history-table" aria-label="Search history" role="table">
-      <thead><tr><th scope="col">Search</th><th scope="col">When</th><th scope="col">Outcome</th><th scope="col">SABnzbd</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Search</th><th scope="col">Searched</th><th scope="col">Outcome</th><th scope="col">SABnzbd</th><th scope="col">Actions</th></tr></thead>
       <!-- svelte-ignore a11y_no_redundant_roles (Keep rowgroup semantics with block layout.) -->
       <tbody role="rowgroup">
         {#each items as { job, sends } (job.id)}
@@ -225,6 +243,7 @@
           {@const jobLink = `/jobs/${encodeURIComponent(job.id)}`}
           {@const date = dateParts(job.createdAt)}
           {@const engines = job.status === 'done' ? contributingEngines(job) : []}
+          {@const posted = job.status === 'done' ? postingDates(job.results) : undefined}
           <!-- svelte-ignore a11y_no_redundant_roles (Keep row semantics with grid layout.) -->
           <tr role="row">
             <td class="history-search" role="cell">
@@ -246,6 +265,9 @@
             <td class="history-outcome" role="cell">
               {#if engines.length}
                 <EngineBadges {engines} label="Engines that found results" />
+                {#if posted}
+                  <small class="history-posted muted" title={posted.exact}>Posted {posted.label}</small>
+                {/if}
               {:else}
                 <span class="outcome-badge" data-outcome={job.status}>{outcomeLabels[job.status]}</span>
               {/if}
@@ -333,6 +355,7 @@
   .history-header { margin-block-start: 4px; font-size: var(--t-small); }
   .history-source { display: block; width: fit-content; margin-block-start: .25rem; font-size: var(--t-small); }
   .history-date time { display: block; }
+  .history-posted { display: block; margin-block-start: .25rem; }
   .history-sends { color: var(--lichen); }
   .outcome-badge[data-outcome='running'] { --outcome-color: var(--timeline); }
   .outcome-badge[data-outcome='cancelled'] { --outcome-color: var(--action); }
@@ -354,7 +377,7 @@
     .history-search, .history-sends, .history-actions { grid-column: 1 / -1; }
     .history-search { margin-block-end: 4px; }
     .history-date { font-size: var(--t-small); }
-    .history-outcome { --engine-badges-align: flex-end; justify-self: end; }
+    .history-outcome { --engine-badges-align: flex-end; justify-self: end; text-align: end; }
     .history-actions { margin-block-start: 4px; }
   }
   @media (max-width: 639px) {

@@ -5,7 +5,11 @@
   import sendImage from '../../../docs/images/04-send.webp';
   import { bundledUserscriptVersion, userscriptUpdateAvailable } from '../lib/userscript';
 
-  let { onInstalledVersion }: { onInstalledVersion: (version: string) => void } = $props();
+  let { reportedVersion, detectionReady, onInstalledVersion }: {
+    reportedVersion?: string;
+    detectionReady: boolean;
+    onInstalledVersion: (version: string) => void;
+  } = $props();
   const title = 'User Script';
   const destination = document.querySelector<HTMLMetaElement>('meta[name="nzb-scout-user-script-origin"]')?.content
     || window.location.origin;
@@ -21,7 +25,8 @@
 
   const browser = browserName(navigator.userAgent);
   let installStatus = $state<HTMLElement>();
-  let installedVersion = $state<string>();
+  let statusVersion = $state<string>();
+  const installedVersion = $derived(statusVersion ?? reportedVersion);
   const updateAvailable = $derived(userscriptUpdateAvailable(installedVersion));
 
   // Older installed scripts report by updating this element's text.
@@ -32,7 +37,7 @@
       const reportedVersion = status.dataset.userscriptState === 'installed'
         ? /v(\d+\.\d+\.\d+)$/.exec(status.textContent?.trim() ?? '')?.[1]
         : undefined;
-      installedVersion = reportedVersion;
+      statusVersion = reportedVersion;
       if (reportedVersion) onInstalledVersion(reportedVersion);
     };
     const observer = new MutationObserver(readVersion);
@@ -93,8 +98,11 @@
         <h3 class="warning-title">Userscript update available</h3>
         <p>You have v{installedVersion}. This server offers v{bundledUserscriptVersion}.</p>
       </div>
+    {:else if reportedVersion && !statusVersion}
+      <div class="install-status installed-status" role="status">Installed — userscript v{reportedVersion}</div>
     {/if}
-    <div class="install-status" bind:this={installStatus} hidden={updateAvailable} data-userscript-status data-userscript-state="missing" role="status">
+    <div class="install-status" bind:this={installStatus}
+      hidden={updateAvailable || (!statusVersion && (!!reportedVersion || !detectionReady))} data-userscript-status data-userscript-state="missing" role="status">
       <h3 class="warning-title"><span aria-hidden="true">!</span> Warning</h3>
       {#if browser === 'Safari'}
         <p><strong>You’re using Safari.</strong> We haven’t verified this userscript setup in Safari.</p>
@@ -104,9 +112,10 @@
         <p><strong>Userscript not detected in {browser ?? 'this browser'}.</strong></p>
         <p>Need a userscript manager? Try <a href="https://violentmonkey.github.io/get-it/" target="_blank" rel="noopener noreferrer">Violentmonkey</a>
           or <a href="https://www.tampermonkey.net/" target="_blank" rel="noopener noreferrer">Tampermonkey</a>.</p>
+        <p>Already installed? Check that the script is enabled for this site in your manager, then reload this page.</p>
       {/if}
     </div>
-    <div class="install-target" class:update-target={updateAvailable}>
+    <div class="install-target" class:installed={!!installedVersion && !updateAvailable}>
       <dl>
         <dt>Search destination</dt>
         <dd><code>{destination}</code></dd>
@@ -252,7 +261,7 @@
   .install-status p { margin: 0; }
   .install-status p + p { margin-block-start: .375rem; }
   .install-status a { color: var(--action); font-weight: 650; }
-  .install-status:global([data-userscript-state='installed']) {
+  .installed-status, .install-status:global([data-userscript-state='installed']) {
     border-color: var(--verdigris);
     background: var(--success-wash);
     color: var(--verdigris);
@@ -260,14 +269,14 @@
   }
 
   .reinstall-label { display: none; }
-  .install-status:global([data-userscript-state='installed']) + .install-target:not(.update-target) .install-link {
+  .install-target.installed .install-link {
     border-color: transparent;
     background: transparent;
     color: var(--action);
     text-decoration: underline;
   }
-  .install-status:global([data-userscript-state='installed']) + .install-target .install-label { display: none; }
-  .install-status:global([data-userscript-state='installed']) + .install-target .reinstall-label { display: inline; }
+  .install-target.installed .install-label { display: none; }
+  .install-target.installed .reinstall-label { display: inline; }
 
   details { border-block-start: 1px solid var(--line); }
   summary { min-block-size: 2.75rem; align-content: center; font-weight: 650; }

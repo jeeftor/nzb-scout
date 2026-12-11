@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.31.2
+
+- Use the userscript’s page-wide version report to detect installation, and flag missing detection on the User Script tab while its setup page is open.
+- Show the Direct search percentage inside a progress ring alongside the worker bars.
+- Show the posting date or date range of saved matches in History, and expose exact posting times on result ages.
+
 ## 0.31.1
 
 - Keep Direct search progress steady with aligned digits and one decimal place for large counts and elapsed seconds.
