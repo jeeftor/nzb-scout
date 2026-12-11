@@ -139,7 +139,7 @@ Search result rows show one badge per contributing engine below the subject, inc
 This is the signature element. Each engine is one horizontal lane: the engine name, a track, and a one-line summary. Where a bundled favicon is available, show it decoratively beside the engine name. Serve these icons with the app and always show the text name.
 
 - **Time axis:** lanes that show elapsed time share the same x-axis. The scale starts at 0–3 s and widens in steps (10 s, 30 s, 2 min, 10 min) so the slowest running lane always fits. Faint `--line` ticks label the axis.
-- **Direct search:** while looking up archived headers, show a spinner, elapsed time, and the indexed header count as the search scope when available. Let the user cancel a running search. When a Direct-only search fails, its engine row provides the specific message. Live scans show a percentage of article positions once the date window is located. Use a steady indicator with reduced motion. When the search finishes, show its result and elapsed time.
+- **Direct search:** while preparing an archive lookup, show a spinner. During an archive lookup, show a divided progress bar with one section and progress pointer per active worker. Show elapsed time, committed headers searched, total indexed headers, and the percentage. If multiple groups are selected the bar represents the current group and the counts cover the whole search. Let the user cancel a running search. When a Direct-only search fails, its engine row provides the specific message. Live scans show a percentage of article positions once the date window is located. Use a steady indicator with reduced motion. When the search finishes, show its result and elapsed time.
 
 | State | Track | Summary text (examples) |
 |---|---|---|

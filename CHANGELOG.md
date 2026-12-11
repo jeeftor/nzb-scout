@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.30.0
+
+- Search local headers with up to four workers. See each worker's scanned range, the total headers searched, percentage, and elapsed time in Search.
+
 ## 0.29.1
 
 - Build the container with Go 1.27.5 to include the latest Go security fixes.

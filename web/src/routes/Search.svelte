@@ -3,7 +3,7 @@
   import EnvironmentText from '../components/EnvironmentText.svelte'
   import { onMount } from 'svelte'
   import SendDrawer from '../components/SendDrawer.svelte'
-  import SearchSweep from '../components/SearchSweep.svelte'
+  import SearchSweep, { type DirectScan } from '../components/SearchSweep.svelte'
   import SetupChecklist from '../components/SetupChecklist.svelte'
   import { post, request } from '../lib/api'
   import { engineName } from '../lib/engine-name'
@@ -69,7 +69,7 @@
   let sent = $state<Record<string, Send>>({})
   let status = $state<Record<string, SABStatus>>({})
   const sabStatusPoller = createSABStatusPoller((id, state) => { status[id] = state })
-  let scan = $state<{ scanned: number; total: number }>()
+  let scan = $state<DirectScan>()
   let checks = $state<Record<string, CheckReport>>({})
   let activeChecks = $state<Record<string, string>>({})
   let startingChecks = $state<Record<string, boolean>>({})
@@ -415,7 +415,7 @@
     listen<EngineState & { engine: string }>('engine', ({ engine, ...state }) => {
       if (job) job.engines = { ...job.engines, [engine]: state }
     })
-    listen<{ engine: string; scanned: number; total: number }>('progress', ({ engine, ...progress }) => {
+    listen<DirectScan & { engine: string }>('progress', ({ engine, ...progress }) => {
       if (engine === 'directsearch') scan = progress
     })
     listen<{ checkId: string; resultId: string }>('check', ({ checkId, resultId }) => {

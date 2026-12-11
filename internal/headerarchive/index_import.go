@@ -86,6 +86,7 @@ func (i *ArchiveIndex) importBatches(ctx context.Context, provider, group string
 		return nil
 	}
 	defer db.Close()
+	db.searchSnapshots = &i.searchSnapshots
 	indexed, err := indexedChunkStamps(ctx, db, provider, group, chunks, selection == nil)
 	if err != nil {
 		return err
@@ -305,6 +306,10 @@ VALUES (?, ?, ?, ?, ?)`
 	stamp := indexChunkStamp(chunk.info)
 	if _, err := tx.ExecContext(ctx, ledgerQuery, append(datasetArgs, chunk.name, stamp.size, stamp.modifiedNS, count)...); err != nil {
 		return 0, fmt.Errorf("record indexed chunk: %w", err)
+	}
+	if db.searchSnapshots != nil {
+		db.searchSnapshots.Lock()
+		defer db.searchSnapshots.Unlock()
 	}
 	if err := tx.Commit(); err != nil {
 		return 0, fmt.Errorf("commit indexed chunk: %w", err)

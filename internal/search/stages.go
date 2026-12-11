@@ -127,17 +127,31 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 		defer cancel()
 	}
 	started := time.Now()
-	results, err := registration.Engine.Search(ctx, query, func(scanned, total int64) {
+	publishProgress := func(progress progressEvent) {
 		if ctx.Err() != nil {
 			return
 		}
-		update := stageUpdate{progress: progressEvent{Engine: name, Scanned: scanned, Total: total}}
+		update := stageUpdate{progress: progress}
 		// Progress is cumulative. Keep searches running while a candidate NZB is fetched.
 		select {
 		case updates <- update:
 		default:
 		}
+	}
+	var results []domain.Result
+	var err error
+	archive, supportsArchive := registration.Engine.(interface {
+		SearchArchive(context.Context, domain.Query, func(domain.ArchiveScanProgress)) ([]domain.Result, error)
 	})
+	if supportsArchive && query.Date == "" {
+		results, err = archive.SearchArchive(ctx, query, func(state domain.ArchiveScanProgress) {
+			publishProgress(progressEvent{Engine: name, Scanned: state.Scanned, Total: state.Total, Archive: &state})
+		})
+	} else {
+		results, err = registration.Engine.Search(ctx, query, func(scanned, total int64) {
+			publishProgress(progressEvent{Engine: name, Scanned: scanned, Total: total})
+		})
+	}
 	if err == nil && query.LimitGroups {
 		results = slices.DeleteFunc(results, func(result domain.Result) bool {
 			return !slices.ContainsFunc(result.Groups, func(group string) bool { return slices.Contains(query.Groups, group) })

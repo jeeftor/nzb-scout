@@ -142,9 +142,10 @@ type engineEvent struct {
 }
 
 type progressEvent struct {
-	Engine  string `json:"engine"`
-	Scanned int64  `json:"scanned"`
-	Total   int64  `json:"total"`
+	Engine  string                      `json:"engine"`
+	Scanned int64                       `json:"scanned"`
+	Total   int64                       `json:"total"`
+	Archive *domain.ArchiveScanProgress `json:"archive,omitempty"`
 }
 
 type resultsEvent struct {

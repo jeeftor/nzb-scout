@@ -89,8 +89,9 @@ PRAGMA user_version = 2;
 
 type indexDatabase struct {
 	*sql.DB
-	path   string
-	format int
+	path            string
+	format          int
+	searchSnapshots *sync.RWMutex
 }
 
 // ErrIndexNotLegacy means there is no V1 database to rebuild.
@@ -104,10 +105,11 @@ var ErrIndexBusy = errors.New("a header index import is already active")
 
 // ArchiveIndex imports saved records into a local SQLite database.
 type ArchiveIndex struct {
-	archiveRoot   string
-	dataDir       string
-	importMu      sync.Mutex
-	archiveRanges *RangeIndex
+	archiveRoot     string
+	dataDir         string
+	importMu        sync.Mutex
+	searchSnapshots sync.RWMutex
+	archiveRanges   *RangeIndex
 }
 
 // IndexStats reports committed records by group and the size of the whole index.

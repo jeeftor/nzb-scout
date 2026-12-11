@@ -65,11 +65,15 @@ func (d *Direct) Test(ctx context.Context) error { return d.provider.Test(ctx) }
 
 // Search searches selected groups and caches generated NZBs.
 func (d *Direct) Search(ctx context.Context, query domain.Query, progress func(int64, int64)) ([]domain.Result, error) {
+	if query.Date == "" {
+		return d.SearchArchive(ctx, query, func(state domain.ArchiveScanProgress) {
+			if progress != nil {
+				progress(state.Scanned, state.Total)
+			}
+		})
+	}
 	if err := d.Validate(query); err != nil {
 		return nil, err
-	}
-	if query.Date == "" {
-		return d.searchArchive(ctx, query, progress)
 	}
 	if d.settings.Step < 1 || d.settings.Connections < 1 {
 		return nil, errors.New("direct search requires positive batch and connection limits")

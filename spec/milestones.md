@@ -157,4 +157,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M104 | **Direct search feedback.** Give local searches time to finish, allow cancellation, and explain how to refine a search that hits the match budget. | Verify local cancellation, live-scan timeout, and the status and refinement messages in Search. |
 
+| M105 | **Parallel Direct search.** Scan disjoint SQLite ranges with up to four workers and show completed batch progress. | Verify cumulative progress, cancellation, one shared budget, and multipart matches across worker boundaries. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.
