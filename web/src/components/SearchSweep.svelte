@@ -51,6 +51,7 @@
     ...Object.entries(job.engines).filter(([name]) => !engines.some((engine) => name === engine.name))
       .map(([name, state]) => ({ name, state, reason: undefined })),
   ])
+  const showingWorkerProgress = $derived(!job.query.date && job.engines.directsearch?.status === 'searching' && !!scan?.archive?.workers.length)
   let firstFound = $state<string>()
   const headers = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 })
   const positions = new Intl.NumberFormat()
@@ -160,11 +161,13 @@
         </button>
       {/each}
     </div>
-    <div class="lane-axis muted" aria-hidden="true">
-      <div class="axis-ticks">
-        <span>0 s</span><span>{duration(scale / 3)}</span><span>{duration(scale * 2 / 3)}</span><span>{duration(scale)}</span>
+    {#if !showingWorkerProgress}
+      <div class="lane-axis muted" aria-hidden="true">
+        <div class="axis-ticks">
+          <span>0 s</span><span>{duration(scale / 3)}</span><span>{duration(scale * 2 / 3)}</span><span>{duration(scale)}</span>
+        </div>
       </div>
-    </div>
+    {/if}
     <div class="sr-update" aria-live="polite" aria-relevant="additions">
       {#each lanes.filter(({ state }) => state && !['queued', 'searching'].includes(state.status)) as { name, state, reason } (name)}
         <p>{engineName(name)}. {label(name, state, reason)}</p>

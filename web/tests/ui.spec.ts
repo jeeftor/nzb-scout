@@ -2418,7 +2418,7 @@ for (const date of ['2026-12-08', undefined]) {
 test('local Direct search shows four worker pointers, committed header counts and elapsed time', async ({ page }, testInfo) => {
   await mockAPI(page);
   const running: Job = {
-    ...job, query: { ...job.query, date: undefined }, status: 'running', results: [],
+    ...job, query: { ...job.query, date: undefined }, status: 'running', results: [], hit: undefined,
     engines: { directsearch: { status: 'searching', count: 0, durationMs: 0 } },
   };
   const workers = [25, 50, 75, 100].map((scanned, worker) => {
@@ -2437,6 +2437,7 @@ test('local Direct search shows four worker pointers, committed header counts an
   await page.goto(`/jobs/${jobId}`);
   const lane = page.getByRole('button', { name: /Direct search.*250 of 400 headers.*62%.*[\d.]+ s/ });
   await expect(lane).toBeVisible();
+  await expect(page.locator('.lane-axis')).toHaveCount(0);
   const spans = lane.locator('.worker-span');
   await expect(spans).toHaveCount(4);
   await expect(spans.first()).toHaveAttribute('title', /Worker 1.*9,007,199,254,740,993.*25 of 100 headers/);
