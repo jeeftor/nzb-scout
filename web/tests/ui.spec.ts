@@ -2480,11 +2480,11 @@ test('a completed Direct search keeps the worker bar and the article marker', as
     ].join(''),
   }));
   await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*Found 1 in 1 min 16 s.*2023-11-02/ });
+  const lane = page.getByRole('button', { name: /Direct search.*Found 1 in 1 min 16 s.*Nov 2, 2023/ });
   await expect(lane).toBeVisible();
   await expect(lane.locator('.worker-span').first().locator('.worker-hit')).toHaveCount(0);
   const marker = lane.locator('.worker-span').nth(1).locator('.worker-hit');
-  await expect(marker).toHaveAttribute('title', 'Matched article 9,007,199,254,741,003 · Posted 2023-11-02');
+  await expect(marker).toHaveAttribute('title', /Matched article 9,007,199,254,741,003 · Posted Nov 2, 2023.*3:10:00\sPM UTC/);
   await expect(marker).toHaveAttribute('style', /left: 50%/);
 });
 
