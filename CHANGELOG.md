@@ -2,6 +2,8 @@
 
 ## 0.29.1
 
+- Build the container with Go 1.27.5 to include the latest Go security fixes.
+
 - Let local Direct search finish looking through the selected groups and cancel it from Search. Dated live scans still use the configured timeout.
 - Show the indexed header scope beside a spinner. If too many articles match, ask for a more specific header without returning a partial NZB.
 

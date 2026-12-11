@@ -9,7 +9,7 @@ COPY docs/images/ /src/docs/images/
 COPY api/openapi.yaml /src/api/openapi.yaml
 RUN npm run generate && npm run build
 
-FROM --platform=$BUILDPLATFORM golang:1.26.11-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS build
 WORKDIR /src
 ENV CGO_ENABLED=0 GOTOOLCHAIN=local
 
