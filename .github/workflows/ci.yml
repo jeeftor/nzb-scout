@@ -84,7 +84,7 @@ jobs:
         with:
           name: ui-screenshots-${{ github.run_attempt }}
           path: web/test-results/**/*.png
-          retention-days: 7
+          retention-days: 30
           if-no-files-found: ignore
 
   image-amd64:

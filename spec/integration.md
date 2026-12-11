@@ -11,7 +11,7 @@ The integration job starts real NZB Scout and SABnzbd alongside a deterministic 
 
 The fixture serves a small yEnc article with the opening of Lewis Carroll’s [Alice’s Adventures in Wonderland](https://www.gutenberg.org/ebooks/11) from a local synthetic newsgroup. It only needs commands exercised by these clients. No local provider or personal credentials are required. This scenario covers HTTP setup, NNTP, indexing, and a real download with known bytes. Deployed acceptance separately verifies actual providers and deployment configuration.
 
-The GitHub Actions workflow **Integration screenshots** runs on pull requests. The release workflow reuses its successful exact-tree evidence or runs the same test on the tagged commit when that evidence is unavailable. Download its numbered screenshots from the run page to follow setup, archiving, search, availability, sending, completion, and History. The artifact also includes the browser trace when a test fails. Capture only fixture data.
+The GitHub Actions workflow **Integration screenshots** runs on pull requests. The release workflow reuses its successful exact-tree evidence or runs the same test on the tagged commit when that evidence is unavailable. Download **integration-screenshots** from the run page’s **Artifacts** section. Its numbered screenshots follow setup (including the lock and saved settings), discovery, archive confirmation and progress, Direct search selection, availability, the paused send, completion, and History. See [the UI screenshot guide](testing.md) for individual settings and troubleshooting states. The artifact also includes the browser trace when a test fails. Capture only fixture data.
 
 ## Run locally
 

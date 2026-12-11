@@ -20,7 +20,16 @@
 
 `make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.
 
-The UI fixture suite captures Search, History, Headers, Settings, User Script, and the send drawer at desktop and phone sizes in both themes. It also captures selected states such as the first-visit guide, merged search results, history outcomes, catalogue setup and pagination, and the walkthrough preview. The suite checks focus restoration, reduced motion, 320px layout, and axe accessibility. Download the `ui-screenshots-<attempt>` artifact from the pull request’s **CI** run page after the run completes. Images show fixture data, including captures from failing runs.
+The UI fixture suite captures Search, History, Headers, Settings, User Script, and the send drawer at desktop and phone sizes in both themes. Capture interaction states from existing tests after their assertions pass, including the following documentation examples.
+
+| Flow | Example files in the artifact |
+|---|---|
+| Userscript setup | `userscript-firefox-not-detected.png`, `userscript-safari-setup.png`, `userscript-installed.png`, `userscript-update-available.png` |
+| abook.link | `abook-developer-key-instructions.png`, `abook-catalogue-access-verified.png`, `history-forum-backlinks.png` |
+| Downloads and archive settings | `downloads-category-mapping-phone.png`, `weekly-archive-schedule.png`, `archive-coverage-failed-range.png` |
+| Search diagnostics | `parallel-direct-search.png`, `direct-search-posted-match.png`, `direct-search-refine-query.png`, `engine-test-http-error.png` |
+
+On the pull request, open the **CI** run and download **ui-screenshots-<attempt>** under **Artifacts**. GitHub keeps it for 30 days. For the full setup-to-download sequence, open the separate [Integration screenshots](integration.md) run. Both packs use fixture data. A failed run may contain only the images captured before the failure.
 
 ## Deployed checks
 

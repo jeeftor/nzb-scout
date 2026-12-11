@@ -153,6 +153,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await expect(connection.getByText('NZBSCOUT_ABOOK_API_KEY_FILE', { exact: true })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
   await expect(connection.getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
+  await connection.screenshot({ path: testInfo.outputPath('abook-developer-key-instructions.png'), animations: 'disabled' });
 
   await page.route('**/api/v1/abook/status', (route) => route.fulfill({ json: { configured: true } }));
   await page.reload();
@@ -161,6 +162,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await connection.getByRole('button', { name: 'Test abook.link connection' }).click();
   await expect(connection.getByRole('status')).toHaveText('Catalogue access verified.');
   await expect(connection.getByText('catalogue:read', { exact: true })).toBeVisible();
+  await connection.screenshot({ path: testInfo.outputPath('abook-catalogue-access-verified.png'), animations: 'disabled' });
   expect(capabilityCalls).toBe(1);
 
   await page.getByRole('button', { name: 'Advanced', exact: true }).click();
@@ -177,7 +179,7 @@ test('directs an unconfigured catalogue to Settings and checks a configured key 
   await expect(page.getByText('No settings match your search.')).toBeVisible();
 });
 
-test('saves the abook.link API key through authenticated setup without displaying it again', async ({ page }) => {
+test('saves the abook.link API key through authenticated setup without displaying it again', async ({ page }, testInfo) => {
   await mockShell(page, false);
   await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields: {}, setupEnabled: true } }));
   await page.route('**/api/v1/providers', (route) => route.fulfill({ json: [] }));
@@ -215,6 +217,7 @@ test('saves the abook.link API key through authenticated setup without displayin
   await expect(form.getByRole('status')).toHaveText('Connection settings saved. Restart nzb-scout to apply them.');
   await expect(keyField).toHaveValue('');
   await expect(form.getByText('Credential saved for restart')).toBeVisible();
+  await form.screenshot({ path: testInfo.outputPath('abook-key-saved-for-restart.png'), animations: 'disabled' });
   await expect(page.getByRole('region', { name: 'abook.link', exact: true }).getByRole('button', { name: 'Test abook.link connection' })).toHaveCount(0);
   expect(patches).toEqual([{ abook: { api_key: developerKey } }]);
 });
