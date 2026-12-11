@@ -576,6 +576,43 @@ test('the navigation announces updates across pages and clears after the install
   await expect(update).toHaveCount(0);
 });
 
+test('the User Script page recognizes the page-wide signal without a status element update', async ({ page }) => {
+  await page.route('**/version', (route) => route.fulfill({ json: { version: 'dev' } }));
+  await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+  const version = await scriptVersion();
+  await page.addInitScript((installed) => {
+    const reportVersion = () => {
+      if (!document.documentElement) return;
+      document.documentElement.dataset.nzbScoutUserscriptVersion = installed;
+      observer.disconnect();
+    };
+    const observer = new MutationObserver(reportVersion);
+    observer.observe(document, { childList: true });
+    reportVersion();
+  }, version);
+  await page.goto('/user-script');
+  await expect(page.getByRole('status').filter({ hasText: 'Installed — userscript' })).toHaveText(`Installed — userscript v${version}`);
+  await expect(page.getByRole('link', { name: 'Reinstall script' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Warning' })).toHaveCount(0);
+});
+
+test('the User Script navigation warns only on the setup page and clears on detection', async ({ page }) => {
+  await page.route('**/version', (route) => route.fulfill({ json: { version: 'dev' } }));
+  await page.route('**/api/**', (route) => route.fulfill({ json: {} }));
+  const tab = page.getByRole('navigation', { name: 'Main navigation' }).getByRole('link', { name: 'User Script', exact: true });
+  const warning = tab.getByTitle('Userscript not detected');
+  await page.goto('/');
+  await expect(warning).toHaveCount(0);
+  await tab.click();
+  await expect(warning).toBeVisible();
+  await expect(tab).toHaveAccessibleDescription('Userscript not detected');
+  await page.evaluate((installed) => {
+    document.documentElement.dataset.nzbScoutUserscriptVersion = installed;
+  }, await scriptVersion());
+  await expect(warning).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Reinstall script' })).toBeVisible();
+});
+
 test('the User Script warning shows Safari setup guidance', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(navigator, 'userAgent', {

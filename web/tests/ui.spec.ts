@@ -572,10 +572,17 @@ for (const colorScheme of ['dark', 'light'] as const) {
           nzbking: { status: 'error', count: 0, durationMs: 50 },
         },
         results: [
-          { ...job.results[0], engines: ['easynews', 'directsearch'] },
-          { ...job.results[0], id: resultId + '2', engines: ['easynews'] },
+          { ...job.results[0], engines: ['easynews', 'directsearch'], postedAt: '2023-11-02T15:10:00Z' },
+          { ...job.results[0], id: resultId + '2', engines: ['easynews'], postedAt: '2023-11-04T06:15:00Z' },
         ],
         hit: { engine: 'easynews', resultId },
+      },
+      {
+        ...job, id: jobId + '-one', query: { ...job.query, title: 'Single posting date' },
+        results: [
+          { ...job.results[0], postedAt: '2023-11-02T15:10:00Z' },
+          { ...job.results[0], id: resultId + '-unknown', postedAt: '0001-01-01T00:00:00Z' },
+        ],
       },
       ...([
         ['Legacy result', 'done'],
@@ -606,6 +613,10 @@ for (const colorScheme of ['dark', 'light'] as const) {
     await expect(badges.first()).toHaveCSS('white-space', 'nowrap');
     const badgeColors = await badges.evaluateAll((elements) => elements.map((element) => getComputedStyle(element).color));
     expect(new Set(badgeColors).size).toBe(3);
+    await expect(page.getByRole('columnheader', { name: 'Searched' })).toHaveCount(1);
+    await expect(row('Multiple finders').getByText(/Posted Nov 2\s*–\s*4, 2023/)).toBeVisible();
+    await expect(row('Single posting date').getByText('Posted Nov 2, 2023')).toHaveAttribute('title', /3:10:00\sPM UTC/);
+    await expect(row('Legacy result').getByText(/Posted/)).toHaveCount(0);
     await expect(row('Legacy result').getByRole('listitem')).toHaveText('NZBKing');
     await expect(row('Failed search').getByText('Failed', { exact: true })).toHaveCSS(
       'color', await themeColor(page, '--signal-text'),
@@ -2439,7 +2450,10 @@ test('local Direct search shows four worker pointers, committed header counts an
   await expect(lane).toBeVisible();
   await expect(lane.locator('.lane-status')).toHaveAttribute('title', '20,000,000 of 150,449,439 headers searched');
   await expect(lane.locator('.archive-progress')).toHaveCSS('font-variant-numeric', 'tabular-nums');
-  await expect(lane.locator('.archive-reserve')).toHaveText(['150.4M', '100%']);
+  await expect(lane.locator('.archive-reserve')).toHaveText('150.4M');
+  const ring = lane.locator('.progress-ring');
+  await expect(ring).toHaveText('13%');
+  await expect(ring).toHaveCSS('--progress-ring-value', '13%');
   await expect(page.locator('.lane-axis')).toHaveCount(0);
   const spans = lane.locator('.worker-span');
   await expect(spans).toHaveCount(4);
@@ -2459,7 +2473,8 @@ test('a completed Direct search keeps the worker bar and the article marker', as
   const found = { status: 'found', count: 1, durationMs: 76_000 } as const;
   let opened = false;
   await page.route(`**/api/v1/jobs/${jobId}`, (route) => {
-    const current = opened ? { ...job, query: running.query, engines: { directsearch: found } } : running;
+    const current = opened ? { ...job, query: running.query, engines: { directsearch: found },
+      results: [{ ...job.results[0], postedAt: '2023-11-02T15:10:00Z' }] } : running;
     opened = true;
     return route.fulfill({ json: current });
   });
@@ -2480,12 +2495,13 @@ test('a completed Direct search keeps the worker bar and the article marker', as
     ].join(''),
   }));
   await page.goto(`/jobs/${jobId}`);
-  const lane = page.getByRole('button', { name: /Direct search.*Found 1 in 1 min 16 s.*Nov 2, 2023/ });
+  const lane = page.getByRole('button', { name: /Direct search.*Found 1 in 1 min 16 s · Posted Nov 2, 2023/ });
   await expect(lane).toBeVisible();
   await expect(lane.locator('.worker-span').first().locator('.worker-hit')).toHaveCount(0);
   const marker = lane.locator('.worker-span').nth(1).locator('.worker-hit');
   await expect(marker).toHaveAttribute('title', /Matched article 9,007,199,254,741,003 · Posted Nov 2, 2023.*3:10:00\sPM UTC/);
   await expect(marker).toHaveAttribute('style', /left: 50%/);
+  await expect(page.locator('td time[datetime]').filter({ visible: true })).toHaveAttribute('title', /Posted Nov 2, 2023.*3:10:00\sPM UTC/);
 });
 
 test('a broad Direct search explains how to refine it and offers no NZB', async ({ page }) => {

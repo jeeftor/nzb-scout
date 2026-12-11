@@ -150,6 +150,8 @@ Sign in to abook.link in the same browser profile before opening results. With u
 
 An amber dot on **User Script** means this server offers a newer script than the browser last reported. Open the tab, choose **Update script**, and approve the update in your userscript manager. Reload Scout to check that the dot clears. Scripts older than v1.0.12 first report their installed version when you open the **User Script** tab.
 
+An amber exclamation mark on the open **User Script** tab means the page has not detected the script running. If your manager already lists the script, check that it is enabled and appears among the scripts matched to your Scout address, then reload the page.
+
 ![The User Script tab shows an update from v1.0.11 to v1.0.12 and an Update script button](screenshots/user-script.webp)
 
 The manager checks the original installation URL. If your server address changes, install the script from the new address so its search and update links reach the right server.
