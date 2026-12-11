@@ -39,14 +39,26 @@ func (d *Direct) SearchArchive(ctx context.Context, query domain.Query, progress
 
 	articles := make(map[string][]nntp.Overview, len(groups))
 	byteBudget := nzb.MaxSize / 4
-	_, err = d.index.VisitMatchingOverview(ctx, d.settings.Provider, groups, query.Header, maxArchivedMatches, func(group string, item nntp.Overview) error {
+	lastScan := make(map[string]domain.ArchiveScanProgress, len(groups))
+	var completed int64
+	workers := query.DirectWorkers
+	if workers == 0 {
+		workers = domain.DefaultDirectWorkers
+	}
+	_, err = d.index.VisitMatchingOverview(ctx, d.settings.Provider, groups, query.Header, maxArchivedMatches, workers, func(group string, item nntp.Overview) error {
 		byteBudget -= overviewStorage(item)
 		if byteBudget < 0 {
 			return errDirectMatchBudget
 		}
 		articles[group] = append(articles[group], item)
 		return nil
-	}, progress)
+	}, func(state domain.ArchiveScanProgress) {
+		lastScan[state.Group] = state
+		completed = state.Scanned
+		if progress != nil {
+			progress(state)
+		}
+	})
 	if errors.Is(err, headerarchive.ErrTooManyIndexMatches) || errors.Is(err, errDirectMatchBudget) {
 		return nil, &domain.EngineFailure{Code: "direct_index_limit", Cause: err}
 	}
@@ -55,6 +67,7 @@ func (d *Direct) SearchArchive(ctx context.Context, query domain.Query, progress
 	}
 
 	var results []domain.Result
+	var matchedScan domain.ArchiveScanProgress
 	for _, group := range groups {
 		items := articles[group]
 		slices.SortFunc(items, func(a, b nntp.Overview) int {
@@ -70,14 +83,29 @@ func (d *Direct) SearchArchive(ctx context.Context, query domain.Query, progress
 			}
 		}
 		delete(articles, group)
-		candidates, err := d.buildResults(ctx, query, group, matches.ordered())
+		posts := matches.ordered()
+		candidates, err := d.buildResults(ctx, query, group, posts)
 		if err != nil {
 			return nil, err
+		}
+		if len(results) == 0 && len(candidates) > 0 {
+			first := 0
+			for i := range candidates {
+				if candidates[i].PostedAt.After(candidates[first].PostedAt) {
+					first = i
+				}
+			}
+			matchedScan = lastScan[group]
+			matchedScan.Scanned = completed
+			matchedScan.Match = &domain.ArchiveScanMatch{Position: posts[first].first, PostedAt: candidates[first].PostedAt}
 		}
 		slices.SortStableFunc(candidates, func(left, right domain.Result) int {
 			return right.PostedAt.Compare(left.PostedAt)
 		})
 		results = append(results, candidates...)
+	}
+	if progress != nil && matchedScan.Match != nil {
+		progress(matchedScan)
 	}
 	return results, nil
 }

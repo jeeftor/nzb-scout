@@ -144,7 +144,7 @@ func TestNZBLNKJobFallsBackToEasynews(t *testing.T) {
 	}
 }
 
-func TestRepeatJobPreservesStoredArchivePassword(t *testing.T) {
+func TestRepeatJobPreservesStoredSearchOptions(t *testing.T) {
 	const password = "fixture-repeat-password"
 	index := &fixtureIndex{results: []domain.Result{{Ref: "good", Subject: "fixture"}}}
 	handler, _ := setupSearchFixture(t, index, func(w http.ResponseWriter, _ *http.Request) {
@@ -152,7 +152,7 @@ func TestRepeatJobPreservesStoredArchivePassword(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	})
 	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs",
-		`{"header":"ABC","title":"Fixture title","password":"`+password+`","firstHit":false,"groups":["alt.binaries.test"]}`)
+		`{"header":"ABC","title":"Fixture title","password":"`+password+`","firstHit":false,"directWorkers":8,"groups":["alt.binaries.test"]}`)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
 	}
@@ -166,7 +166,7 @@ func TestRepeatJobPreservesStoredArchivePassword(t *testing.T) {
 		t.Fatal("repeat response exposed the archive password")
 	}
 	job := pollJob(t, handler, repeated.Header().Get("Location"))
-	if job.ID == original.ID || job.Query.Title != original.Query.Title || job.Query.FirstHit ||
+	if job.ID == original.ID || job.Query.Title != original.Query.Title || job.Query.FirstHit || job.Query.DirectWorkers != 8 ||
 		len(job.Query.Groups) != 1 || job.Query.Groups[0] != "alt.binaries.test" || job.Hit == nil || job.Send != nil {
 		t.Fatalf("unexpected repeated job: %+v", job)
 	}
@@ -574,5 +574,26 @@ func TestRememberResultBoardCategoryAppliesWithoutRestart(t *testing.T) {
 	settings := requestAPI(handler, http.MethodGet, "/api/v1/config", "")
 	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `"restartRequired":false`) {
 		t.Fatalf("mapping unexpectedly requires a restart: %s", settings.Body)
+	}
+}
+
+func TestDirectWorkerCountInput(t *testing.T) {
+	for _, tc := range []struct {
+		form, link string
+		want       int
+		valid      bool
+	}{
+		{`{"header":"Fixture"}`, "header=Fixture", 0, true},
+		{`{"header":"Fixture","directWorkers":8}`, "header=Fixture&direct_workers=8", 8, true},
+		{`{"header":"Fixture","directWorkers":0}`, "header=Fixture&direct_workers=0", 0, false},
+		{`{"header":"Fixture","directWorkers":9}`, "header=Fixture&direct_workers=9", 0, false},
+		{`{"header":"Fixture","directWorkers":2.5}`, "header=Fixture&direct_workers=2&direct_workers=4", 0, false},
+	} {
+		body, bodyErr := parseJobInput(json.RawMessage(tc.form), false)
+		url, _, _, _, urlErr := parseOneShot(tc.link, false)
+		if (bodyErr == nil) != tc.valid || (urlErr == nil) != tc.valid ||
+			body.DirectWorkers != tc.want || url.DirectWorkers != tc.want {
+			t.Errorf("worker count (body/url): %d (%v), %d (%v), want %d, valid %v", body.DirectWorkers, bodyErr, url.DirectWorkers, urlErr, tc.want, tc.valid)
+		}
 	}
 }

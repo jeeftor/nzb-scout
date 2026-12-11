@@ -19,16 +19,17 @@ import (
 var sourcePermalink = regexp.MustCompile(`^https://abook[.]link/d/[1-9][0-9]{0,19}(/[1-9][0-9]{0,19})?$`)
 
 type queryInput struct {
-	Header      string   `json:"header"`
-	Title       string   `json:"title"`
-	Password    string   `json:"password"`
-	Groups      []string `json:"groups"`
-	Date        string   `json:"date"`
-	Engines     []string `json:"engines"`
-	FirstHit    *bool    `json:"firstHit"`
-	SourceURL   string   `json:"sourceUrl"`
-	SourceBoard string   `json:"sourceBoard"`
-	LimitGroups bool     `json:"limitGroups"`
+	Header        string   `json:"header"`
+	Title         string   `json:"title"`
+	Password      string   `json:"password"`
+	Groups        []string `json:"groups"`
+	Date          string   `json:"date"`
+	Engines       []string `json:"engines"`
+	FirstHit      *bool    `json:"firstHit"`
+	SourceURL     string   `json:"sourceUrl"`
+	SourceBoard   string   `json:"sourceBoard"`
+	LimitGroups   bool     `json:"limitGroups"`
+	DirectWorkers *int     `json:"directWorkers"`
 }
 
 type sendInput struct {
@@ -99,6 +100,16 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 			return domain.Query{}, nil, false, 0, invalidQuery("Set first_hit to true or false.")
 		}
 		input.FirstHit = &value
+	}
+	if raw, specified := values["direct_workers"]; specified {
+		if len(raw) != 1 {
+			return domain.Query{}, nil, false, 0, invalidQuery("Specify at most one Direct search worker count.")
+		}
+		workers, err := strconv.Atoi(raw[0])
+		if err != nil {
+			return domain.Query{}, nil, false, 0, invalidQuery("Choose one to eight Direct search workers.")
+		}
+		input.DirectWorkers = &workers
 	}
 	input.LimitGroups, err = flag(values, "limit_groups")
 	if err != nil {
@@ -214,8 +225,16 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	if input.FirstHit != nil {
 		defaultFirstHit = *input.FirstHit
 	}
+	workers := 0
+	if input.DirectWorkers != nil {
+		workers = *input.DirectWorkers
+		if workers < 1 || workers > domain.MaxDirectWorkers {
+			return domain.Query{}, invalidQuery("Choose one to eight Direct search workers.")
+		}
+	}
 	return domain.Query{
-		Header: input.Header, Title: input.Title, Password: input.Password, Groups: groups,
+		DirectWorkers: workers,
+		Header:        input.Header, Title: input.Title, Password: input.Password, Groups: groups,
 		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups,
 		SourceURL: input.SourceURL, SourceBoard: input.SourceBoard,
 	}, nil

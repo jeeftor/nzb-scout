@@ -51,7 +51,7 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 		})
 	}
 	items = append(items, old)
-	for chunk := range slices.Chunk(items, 17) {
+	for chunk := range slices.Chunk(items, 9) {
 		first, last := chunk[0].Number, chunk[len(chunk)-1].Number
 		path := filepath.Join(dataset, fmt.Sprintf("%d-%d.jsonl.gz", first, last))
 		file, err := os.Create(path)
@@ -149,6 +149,17 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 		t.Fatalf("archive search did not scan the full index: %+v, %v", last, err)
 	}
 
+	_, err = engine.SearchArchive(t.Context(), domain.Query{Header: "target", DirectWorkers: 8}, func(progress domain.ArchiveScanProgress) {
+		if len(progress.Workers) != 8 {
+			t.Errorf("explicit worker count: %+v", progress)
+		}
+		last = progress
+	})
+	if err != nil || last.Match == nil || last.Match.Position != 1 ||
+		!last.Match.PostedAt.Equal(posted.Add(32*time.Minute)) {
+		t.Fatalf("newest assembled result marker = %+v, %v", last.Match, err)
+	}
+
 	postJob := func(payload string) string {
 		t.Helper()
 		response := requestAPI(handler, http.MethodPost, "/api/v1/jobs", payload)
@@ -162,9 +173,9 @@ func TestUndatedDirectSearchBuildsDownloadableNZBsFromImportedHeaders(t *testing
 	if missingJob.Status != "failed" || missingJob.Engines["directsearch"].Error != "Import saved headers for a selected group from Headers to use Direct search." {
 		t.Fatalf("unindexed group = %+v", missingJob)
 	}
-	normal := postJob(`{"header":"TARGET","title":"Fixture Audio","engines":["directsearch"],"limitGroups":true}`)
+	normal := postJob(`{"header":"TARGET","title":"Fixture Audio","engines":["directsearch"],"limitGroups":true,"directWorkers":8}`)
 	job := pollJob(t, handler, normal)
-	if job.Status != "done" || len(job.Results) != 2 || job.Hit == nil ||
+	if job.Status != "done" || job.Query.DirectWorkers != 8 || len(job.Results) != 2 || job.Hit == nil ||
 		job.Hit.ResultID != job.Results[0].ID || job.Results[0].Size != 9*segmentCount || job.Results[1].Size != 7 {
 		t.Fatalf("archive search = %+v", job)
 	}

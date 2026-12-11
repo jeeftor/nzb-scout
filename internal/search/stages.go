@@ -132,6 +132,15 @@ func searchStageEngine(parent context.Context, registration Registration, query 
 			return
 		}
 		update := stageUpdate{progress: progress}
+		// The final marker identifies a result and should reach the UI even
+		// when other progress updates temporarily fill the channel.
+		if progress.Archive != nil && progress.Archive.Match != nil {
+			select {
+			case updates <- update:
+			case <-ctx.Done():
+			}
+			return
+		}
 		// Progress is cumulative. Keep searches running while a candidate NZB is fetched.
 		select {
 		case updates <- update:

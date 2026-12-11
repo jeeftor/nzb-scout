@@ -22,6 +22,8 @@ curl --get 'http://nzb.example.net:8080/api/v1/search' \
 
 The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20awesome`. The title needs no literal quotation marks. Add `--data-urlencode 'send=1'` to queue the hit. Responses from the query-string entry points use `Cache-Control: no-store`.
 
+Set `direct_workers` on a search URL or `directWorkers` in a JSON job request to choose one to eight workers for a local Direct search. Omit the field to use four. Saving or repeating a job preserves explicit choices. Dated live scans use their existing provider connection limits.
+
 Set `limit_groups=1` on a search URL or `limitGroups: true` in a JSON job request to require the selected newsgroups. Use the explicit groups when supplied and configured groups otherwise. A strict search with neither returns `400 invalid_query`. Disabling the option keeps existing engine behavior, including how NZBIndex uses explicit groups. The existing NZBLNK format still carries its group list independently.
 
 Set `source_url` on a search URL or `sourceUrl` in a JSON query to save an abook.link permalink with the job. Supply `https://abook.link/d/<discussion-id>` or `https://abook.link/d/<discussion-id>/<post-number>` using positive decimal identifiers. Invalid URLs return `400 invalid_query`. This metadata is included in job and History responses. The server makes no request to the forum.
@@ -119,7 +121,7 @@ event: check     data: { checkId, resultId, provider, checked, present, total, d
 event: sent      data: SendRecord
 event: done      data: { status }
 ```
-- For a live Direct search, `progress` counts visited article positions. For archive Direct search, `total` is the committed indexed header count in scope, and `scanned` counts headers in completed batches. An optional `archive` object contains the current `group` and `workers`, each with decimal string `first` and `last` article positions and numeric `scanned` and `total` header counts. The latest progress for an active engine follows the snapshot for late or reconnecting clients.
+- For a live Direct search, `progress` counts visited article positions. For archive Direct search, `total` is the committed indexed header count in scope, and `scanned` counts headers in completed batches. An optional `archive` object contains the current `group` and `workers`, each with decimal string `first` and `last` article positions and numeric `scanned` and `total` header counts. The last progress update for a successful archive search can include `archive.match` with the matched article `position` as a decimal string and the assembled result's `postedAt` timestamp. The latest progress for an active engine follows the snapshot for late or reconnecting clients.
 - A keepalive comment is sent every 15 s.
 - The stream stays open after `done`, so later check and send events still arrive. The client closes it.
 - `results` replaces the result list after exact deduplication. On reconnect, the client gets a fresh snapshot. A slow client can reconnect if it falls behind the event buffer.

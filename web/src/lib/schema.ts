@@ -882,6 +882,8 @@ export interface components {
             date?: string;
             engines?: string[];
             firstHit?: boolean;
+            /** @description Worker count for local Direct search. The default is four. */
+            directWorkers?: number;
             /** @description Limit supported engines to explicit groups or configured defaults. */
             limitGroups?: boolean;
         };
@@ -894,6 +896,8 @@ export interface components {
             date?: string;
             engines?: string[];
             firstHit: boolean;
+            /** @description Worker count for local Direct search. The default is four. */
+            directWorkers?: number;
             /** @description Limit supported engines to explicit groups or configured defaults. */
             limitGroups?: boolean;
         };
@@ -1626,6 +1630,8 @@ export interface operations {
                 date?: string;
                 /** @description Eligible engines use the configured stages. The default runs public indexers first, then Easynews, then Direct search. */
                 engines?: string[];
+                /** @description Worker count for local Direct search. The default is four. */
+                direct_workers?: number;
                 first_hit?: boolean;
                 source_url?: components["schemas"]["SourceURL"];
                 source_board?: components["schemas"]["SourceBoard"];
