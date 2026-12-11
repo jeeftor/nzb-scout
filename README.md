@@ -6,6 +6,10 @@ A self-hosted app for finding Usenet posts by **header**, checking article avail
 
 [User guide](docs/user-guide.md) · [Releases](https://github.com/jeeftor/nzb-scout/releases)
 
+![A Direct Search result for Alice’s Adventures in Wonderland with 100% sampled availability and a completed SABnzbd download](docs/screenshots/search-results.webp)
+
+The screenshot uses a synthetic Usenet post from the integration walkthrough. [See the setup and send steps](docs/user-guide.md#search-and-send).
+
 ## Features
 
 - **Search engines.** Search NZBIndex and BinSearch, then Easynews and Direct search. Direct search uses indexed headers or scans the provider for a supplied post date. NZBKing is configurable and starts disabled. [Search engines](spec/engines.md)
@@ -36,31 +40,13 @@ docker run -d --name nzb-scout --read-only \
   -p 127.0.0.1:8080:8080 \
   -v nzb-scout-config:/config \
   -v nzb-scout-data:/data \
-  ghcr.io/jeeftor/nzb-scout:0.29.0
+  ghcr.io/jeeftor/nzb-scout:0.31.3
 ```
 
 1. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) on the Docker host. Select **Start searching** if shown, then enter a known Usenet header or paste an NZBLNK. Choose **Search** if the search has not already started.
 2. Select **Download NZB** on a result. To send from nzb-scout, first connect SABnzbd, then select **Send to SABnzbd**. For a first send, select **Start paused** and confirm the job reaches the expected SABnzbd queue and category before resuming it. [Connect SABnzbd](docs/user-guide.md#connect-optional-services)
 
 The command pins a release. To upgrade an existing deployment, keep its mounts and [back them up first](docs/user-guide.md#back-up-before-upgrading). [Releases](https://github.com/jeeftor/nzb-scout/releases)
-
-## Screenshots
-
-The screenshots use synthetic fixture data.
-
-**Search and send**
-
-![A Direct search result with 100% article availability and the Paused SABnzbd status](docs/screenshots/search-results.webp)
-
-**Getting started**
-
-![The first-visit guide with optional setup for SABnzbd, Easynews, a Usenet provider, and header archiving](docs/screenshots/getting-started.webp)
-
-**Resume an archive**
-
-![Headers shows a completed archive run with 10,000 saved positions reused after restart](docs/screenshots/archive-reused.webp)
-
-See the user guide for the [userscript update prompt](docs/user-guide.md#update-the-userscript).
 
 ## Run with Docker Compose
 

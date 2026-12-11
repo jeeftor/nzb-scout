@@ -167,4 +167,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M109 | **Documentation screenshots from CI.** Expand the UI and synthetic download captures and document where to find them. | Verify the new PNGs in both GitHub Actions artifacts. |
 
+| M110 | **Illustrated first search and download.** Use selected CI captures for the README and user guide. | Verify the referenced captures show the documented actions, and publish the documentation patch release. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

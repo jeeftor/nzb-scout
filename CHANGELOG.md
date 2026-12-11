@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.31.3
+
+- Update the README and user guide with a verified setup-to-download example, archive recovery, and troubleshooting screenshots.
+- Expand the GitHub Actions screenshot packs for documentation.
+
 ## 0.31.2
 
 - Use the userscript’s page-wide version report to detect installation, and flag missing detection on the User Script tab while its setup page is open.

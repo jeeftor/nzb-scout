@@ -31,6 +31,10 @@ The UI fixture suite captures Search, History, Headers, Settings, User Script, a
 
 On the pull request, open the **CI** run and download **ui-screenshots-<attempt>** under **Artifacts**. GitHub keeps it for 30 days. For the full setup-to-download sequence, open the separate [Integration screenshots](integration.md) run. Both packs use fixture data. A failed run may contain only the images captured before the failure.
 
+### Screenshots in the documentation
+
+Use selected, cropped WebP copies of fixture captures for the README and user guide. Keep the setup, send, and History examples together by using the same synthetic integration run. Keep the abook.link walkthrough images for the forum controls. Commit the images referenced by the docs so they remain available after the GitHub artifacts expire.
+
 ## Deployed checks
 
 Run these on the deployed test host with its existing secret configuration.
