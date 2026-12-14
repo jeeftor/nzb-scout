@@ -174,7 +174,9 @@ Record the current image tag and keep a copy of your Compose files, overrides, e
 
 ### Upgrade and verify
 
-Change `NZBSCOUT_IMAGE` in `.env` to the exact release you want. Run `docker compose pull` and `docker compose up -d` from the same deployment directory. Check `/version` to confirm the running release. Compose reuses the config and data volumes.
+For upgrades from 0.29.0 onward, keep your deployment files and choose a published release. Keep your current configuration, app data and header archive mounts. You do not need to migrate files manually, re-fetch your headers, or rebuild the header index for this upgrade. The existing original and compact SQLite header indexes both remain usable. If you are upgrading from an earlier version, review the intervening release notes and rehearse the upgrade on copies of your mounts first.
+
+Set `NZBSCOUT_IMAGE` in `.env` to the exact published image tag you want. Run `docker compose pull` and `docker compose up -d` from the same deployment directory with your usual Compose files. Check `/version` for the running release and `/readyz` for readiness.
 
 Open History and check a saved job. If you use Direct search, check saved and indexed counts on Headers, then search for a known indexed header without a date. Use the same Compose files and mounts as before.
 

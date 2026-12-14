@@ -19,11 +19,13 @@
   - inject `X.Y.Z` into the binary and OCI image metadata, and keep aliases on the newest released version they represent;
   - attach an SBOM and provenance attestation;
   - create a GitHub release with release notes. Include a user-facing entry in `CHANGELOG.md` for each version.
+- After publishing 1.0.0, confirm the GitHub release refers to the tagged commit and links to the published image digest. Confirm `:1.0.0`, `:1.0`, and `:latest` resolve to that digest with both Linux architectures and their SBOM and provenance attestations.
 - CI smoke-tests the example Compose deployment using the image built by that run and fixture configuration. Use a two-second healthcheck interval in the disposable Compose fixture.
 - **Image builds:** use a separate BuildKit cache scope for publishing. Import the CI cache as well to reuse common layers. Cross-compile the static Go binary for each target on the builder's native platform.
 - **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The shared app bar labels stable versions and shows a short commit for development builds when available. Settings also shows the full commit and build date. The first startup message begins with `VERSION <version> | Starting nzb-scout` and includes the same structured build metadata before applying the configured log filter.
 
 ## Versioning
+- Keep installation examples pinned to a published release. Update the pins in the final release pull request alongside the versioned changelog entry.
 - **Semver, pre-1.0:** minor versions may break config or API, as long as the release notes say so. The query-string entry points (api.md) are kept backward compatible even before 1.0.
 - **Starting with 1.0:** preserve documented configuration keys, environment variables, secret-file conventions, and their precedence in 1.x releases. Keep the documented `/api/v1` contracts, browser search links, NZBLNK entry point, and userscript installation URL backward compatible. New optional settings and response fields may be added.
 - **Persisted state:** supported upgrades must read or migrate saved configuration, job history, and the header archive without asking operators to discard them. The SQLite schema and derived indexes are internal. Document required migrations and any rebuilds in the release notes. Restore a pre-upgrade backup when rolling back an on-disk migration.
