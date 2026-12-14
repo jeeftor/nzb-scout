@@ -15,7 +15,7 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   version=1.0.0
+   version=0.31.3
    curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
    printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
@@ -37,7 +37,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-version=1.0.0
+version=0.31.3
 curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
@@ -174,9 +174,9 @@ Record the current image tag and keep a copy of your Compose files, overrides, e
 
 ### Upgrade and verify
 
-You can upgrade directly to 1.0.0 from 0.29.0 through 0.31.x. Keep your current configuration, app data and header archive mounts. You do not need to migrate files manually, re-fetch your headers, or rebuild the header index for this upgrade. The existing original and compact SQLite header indexes both remain usable. If you are upgrading from an earlier version, review the intervening release notes and rehearse the upgrade on copies of your mounts first.
+For upgrades from 0.29.0 onward, keep your deployment files and choose a published release. Keep your current configuration, app data and header archive mounts. You do not need to migrate files manually, re-fetch your headers, or rebuild the header index for this upgrade. The existing original and compact SQLite header indexes both remain usable. If you are upgrading from an earlier version, review the intervening release notes and rehearse the upgrade on copies of your mounts first.
 
-Change `NZBSCOUT_IMAGE` in `.env` to `ghcr.io/jeeftor/nzb-scout:1.0.0`. Run `docker compose pull` and `docker compose up -d` from the same deployment directory with your usual Compose files. Check `/version` for the running release and `/readyz` for readiness.
+Set `NZBSCOUT_IMAGE` in `.env` to the exact published image tag you want. Run `docker compose pull` and `docker compose up -d` from the same deployment directory with your usual Compose files. Check `/version` for the running release and `/readyz` for readiness.
 
 Open History and check a saved job. If you use Direct search, check saved and indexed counts on Headers, then search for a known indexed header without a date. Use the same Compose files and mounts as before.
 
