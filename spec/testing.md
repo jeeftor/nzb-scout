@@ -46,7 +46,7 @@ Run these on the deployed test host with its existing secret configuration.
 3. Upgrade the isolated deployment to the candidate tag. Verify `/version`, `/readyz`, the existing history job, the saved archive coverage, and the indexed counts. Search for the known header without a date with only Direct search selected. Verify it returns an NZB.
 4. Start a bounded archive run that overlaps saved positions and has an unsaved range. Stop it after at least one new batch is saved. Restart the container, run the same archive action, and check that completed work is reused and remaining positions are fetched. Confirm the SQLite index catches up.
 5. Send the known result to the SABnzbd test category with **Start paused**. Verify the title, category, and paused state in SABnzbd before resuming it if download completion is part of the check.
-6. Record the image versions and a pass or fail for each check. Keep deployment credentials and private example searches out of the report.
+6. Record the original image version, candidate version and digest, and a pass or fail for each check in the release pull request. Keep deployment credentials and private example searches out of the report.
 
 Rollback is optional. Record it as untested if skipped. To exercise it, stop the rehearsal deployment, restore the pre-upgrade backup to separate paths or volumes, and boot the original image. Check readiness, history, saved coverage, and the known Direct search hit.
 

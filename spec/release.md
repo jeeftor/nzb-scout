@@ -19,6 +19,7 @@
   - inject `X.Y.Z` into the binary and OCI image metadata, and keep aliases on the newest released version they represent;
   - attach an SBOM and provenance attestation;
   - create a GitHub release with release notes. Include a user-facing entry in `CHANGELOG.md` for each version.
+- After publishing 1.0.0, confirm the GitHub release refers to the tagged commit and links to the published image digest. Confirm `:1.0.0`, `:1.0`, and `:latest` resolve to that digest with both Linux architectures and their SBOM and provenance attestations.
 - CI smoke-tests the example Compose deployment using the image built by that run and fixture configuration. Use a two-second healthcheck interval in the disposable Compose fixture.
 - **Image builds:** use a separate BuildKit cache scope for publishing. Import the CI cache as well to reuse common layers. Cross-compile the static Go binary for each target on the builder's native platform.
 - **Version info:** version, commit and date are injected with ldflags and exposed by `nzb-scout version` and `GET /version`. The M1 placeholder shows the version in its footer. The shared app bar labels stable versions and shows a short commit for development builds when available. Settings also shows the full commit and build date. The first startup message begins with `VERSION <version> | Starting nzb-scout` and includes the same structured build metadata before applying the configured log filter.
