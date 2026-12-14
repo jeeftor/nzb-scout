@@ -1,8 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.31.4
 
 - Correct the Direct search API documentation, config example, deployment instructions, and SABnzbd smoke-test examples.
+
+## Unreleased
 - For 1.0.0, establish 1.x compatibility for documented configuration, the REST API, search and NZBLNK links, and the userscript installation URL.
 - The planned 1.0.0 upgrade supports 0.29.0 through 0.31.x with your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
 
