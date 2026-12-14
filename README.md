@@ -16,7 +16,7 @@ The screenshot uses a synthetic Usenet post from the integration walkthrough. [S
 - **Live results and history.** See which engines ran, reopen past jobs, and run sample or full article checks against your NNTP providers. Clear finished searches from History when you no longer need their records.
 - **NZB export and SABnzbd.** Download an NZB with an optional password in the filename, or send it to SABnzbd with a category and priority. Follow its download status from nzb-scout. [SABnzbd integration](spec/sabnzbd.md)
 - **Browser links and userscript.** Open `/search?header=XYZ`, paste an NZBLNK, or start a search from a release you thanked on abook.link. Add `&auto=0` to a browser search URL to review the form before searching.
-- **LAN API.** Use `GET /api/v1/search?header=XYZ&title=Example` for JSON results, or add `&send=1` to queue a hit. The REST API also provides live events over SSE. Use it on a trusted LAN. [API reference](spec/api.md)
+- **LAN API.** Use `GET /api/v1/search?header=XYZ&title=Example` for JSON results, or add `&send=1` to queue a hit. The REST API also provides live events over SSE. Use it on a trusted LAN. [API reference](spec/api.md) · [Read-only MCP tools](spec/mcp.md)
 - **Settings and deployment.** Edit YAML-backed settings, see which fields are locked by environment overrides, and test your connections. The Docker image runs as a non-root user. [Configuration](spec/config.md) · [Container](spec/container.md)
 
 ## What you need
@@ -36,7 +36,7 @@ The web UI and API have no built-in sign-in. Keep nzb-scout on loopback or a tru
 Start nzb-scout with public indexer search and NZB downloads. Docker creates the volumes and nzb-scout writes the default configuration on first start.
 
 ```sh
-docker run -d --name nzb-scout --read-only \
+docker run -d --name nzb-scout --read-only --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -v nzb-scout-config:/config \
   -v nzb-scout-data:/data \

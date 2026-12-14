@@ -18,7 +18,7 @@
 | Config mounts | A writable file bind keeps its inode and activates the saved setting after restart. A read-only bind refuses the edit. | Linux Docker fixture smoke in CI |
 | Live smoke | Real engines with real credentials; sends go to SAB **paused** in a `test` category | Run manually on the deployed test host. Never use live credentials or services in GitHub Actions. |
 
-`make test` runs the available project tests for the current milestone. `make ci` runs the automated tests and checks in CI, including the container smoke test. Live provider checks run separately on a deployed test host.
+`make test` runs the available project tests for the current milestone. `make ci` runs the local checks and container smoke test. GitHub Actions also runs the Compose and config-mount smoke tests, scans both Linux image binaries, and runs the separate [synthetic integration](integration.md). Live provider checks run separately on a deployed test host.
 
 The UI fixture suite captures Search, History, Headers, Settings, User Script, and the send drawer at desktop and phone sizes in both themes. Capture interaction states from existing tests after their assertions pass, including the following documentation examples.
 
@@ -63,7 +63,7 @@ curl -i --get 'http://127.0.0.1:8080/api/v1/search' \
   --data-urlencode 'send=1' --data-urlencode 'paused=1' --data-urlencode 'cat=test'
 ```
 
-If the archive needs a password, include the `password` parameter. If the response is `202`, poll its `Location` URL. Verify `send.record.nzoId` in the SABnzbd queue and check the title, category, paused state, and unpacking password. If the outcome is `unknown`, inspect the SABnzbd queue before submitting again.
+If the archive needs a password, include the `password` parameter. For a completed `200` response, read `sent.nzoId` in the one-shot response. After a `202`, poll its `Location` URL and read `send.record.nzoId` on the completed job. Verify that ID, the title, category, paused state, and unpacking password in SABnzbd. If the outcome is `unknown`, inspect the SABnzbd queue before submitting again.
 
 ### Easynews, NZBLNK, and job events
 

@@ -74,6 +74,7 @@ paths:
           schema: {type: array, items: {type: string}}
         - name: date
           in: query
+          description: Post date for a live Direct search. Omit it to search indexed headers.
           schema: {type: string}
         - name: engines
           in: query
@@ -1329,7 +1330,7 @@ components:
         sourceUrl: {$ref: '#/components/schemas/SourceURL'}
         sourceBoard: {$ref: '#/components/schemas/SourceBoard'}
         groups: {type: array, items: {type: string}, description: Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch.}
-        date: {type: string, description: A post date is required for Direct search.}
+        date: {type: string, description: Post date for a live Direct search. Omit it to search indexed headers.}
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
         directWorkers: {type: integer, minimum: 1, maximum: 8, description: Worker count for local Direct search. The default is four.}

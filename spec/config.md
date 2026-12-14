@@ -37,15 +37,20 @@ Saving a new credential through setup restricts the saved YAML to its owner. Ord
 Save the key through authenticated Connection setup, or set `abook.api_key`, `NZBSCOUT_ABOOK_API_KEY`, or `NZBSCOUT_ABOOK_API_KEY_FILE` to enable [read-only catalogue search](abook-catalogue.md). The key takes effect after restart.
 
 ## Schema
-`internal/config/config.example.yaml` is committed, embedded, and printed by `nzb-scout config example`:
+[The example YAML](../internal/config/config.example.yaml) is committed, embedded, and printed by `nzb-scout config example`:
 ```yaml
 server:
   listen: ":8080"
   base_url: ""                  # browser-facing URL for share links and Origin checks
-  setup_key: ""                 # secret, enables authenticated connection setup
+  setup_key: ""                 # secret, configure through the deployment
   trusted_user_headers: [X-Authentik-Username, Remote-User, X-Forwarded-User]
 
 data_dir: /data
+header_archive_schedule: "off" # off|30m|nightly|weekly
+header_archive_schedule_time: "00:00" # for nightly and weekly
+header_archive_schedule_timezone: "UTC" # IANA name, e.g. America/Denver
+header_archive_schedule_weekday: "sunday" # for weekly
+header_index_auto_import: true  # import saved batches when an archive is configured
 
 log:
   level: info                   # debug|info|warn|error
@@ -63,6 +68,9 @@ sabnzbd:
 easynews:                       # web search API
   username: ""
   password: ""                  # secret
+
+abook:
+  api_key: ""                   # read-only abook.link developer key
 
 providers:                      # NNTP: directsearch + completeness check
   - name: primary
@@ -113,7 +121,7 @@ The Direct search engine timeout applies to dated live scans. Undated local inde
   - Setting `NZBSCOUT_PROVIDERS_<NAME>_HOST` for a name not in the file creates that provider. Unset fields take the provider defaults (port 563, TLS on, 20 connections).
 - **String lists:** comma-separated, e.g. `NZBSCOUT_CHECK_PROVIDERS=primary,backup`.
 - **Direct search groups:** edit the Direct search engine's `groups` list or set `NZBSCOUT_ENGINES_DIRECTSEARCH_GROUPS` to a comma-separated list. Use up to 32 group names in priority order. The sole default is `alt.binaries.mp3.abooks`. An empty list means each direct search must specify its own groups.
-- **Secret files:** any variable plus `_FILE`, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`.
+- **Secret files:** add `_FILE` to a secret variable, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`.
 - **Unknown variables:** an `NZBSCOUT_*` variable that matches no field is a validation error, which catches typos.
 
 ## Settings API
