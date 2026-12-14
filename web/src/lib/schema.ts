@@ -878,7 +878,7 @@ export interface components {
             sourceBoard?: components["schemas"]["SourceBoard"];
             /** @description Explicit groups for Direct search and NZBIndex. With limitGroups they also apply to BinSearch. */
             groups?: string[];
-            /** @description A post date is required for Direct search. */
+            /** @description Post date for a live Direct search. Omit it to search indexed headers. */
             date?: string;
             engines?: string[];
             firstHit?: boolean;
@@ -1627,6 +1627,7 @@ export interface operations {
                 /** @description Optional archive password. */
                 password?: string;
                 group?: string[];
+                /** @description Post date for a live Direct search. Omit it to search indexed headers. */
                 date?: string;
                 /** @description Eligible engines use the configured stages. The default runs public indexers first, then Easynews, then Direct search. */
                 engines?: string[];

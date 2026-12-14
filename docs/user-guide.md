@@ -46,7 +46,7 @@ chmod 0444 secrets/setup_key
 docker compose -f compose.yaml -f compose.setup.yaml up -d
 ```
 
-Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/troubleshoot-and-support/faqs/general/#how-do-i-connect-from-a-container-to-a-service-on-the-host)
+Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
 
 ![Connection setup showing a verified SABnzbd API key and the Save SABnzbd settings button](screenshots/sabnzbd-verified.webp)
 
@@ -54,7 +54,7 @@ Use the same `-f` arguments when updating or restarting this deployment. For a d
 
 ### Access from another device
 
-nzb-scout's UI and API have no built-in sign-in. Keep the published port private. To use an existing HTTPS reverse proxy, authenticate the entire site, including the API and userscript routes, and disable buffering for `/api/v1/jobs/*/events`. For a proxy running on the Docker host, use the app's loopback port as its upstream. Set the browser-facing origin in a `compose.override.yaml` alongside `compose.yaml` and recreate the container.
+nzb-scout's UI and API have no built-in sign-in. Keep the published port private. To use an existing HTTPS reverse proxy, authenticate the entire site, including the API, read-only MCP at `/mcp`, and userscript routes, and disable buffering for `/api/v1/jobs/*/events`. For a proxy running on the Docker host, use the app's loopback port as its upstream. Set the browser-facing origin in a `compose.override.yaml` alongside `compose.yaml` and recreate the container.
 
    ```yaml
    services:
@@ -143,7 +143,7 @@ Version 0.9.4 reads and writes batches under `<group>/<provider>/` relative to t
 
 ## Browse the abook.link catalogue
 
-Create a read-only abook.link developer key with `catalogue:read`. See [Making an API key](https://abook.link/d/112498-making-an-api-key). Save it through authenticated **Settings → Connections → Connection setup**, or set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
+Sign in to abook.link and create a read-only developer key with `catalogue:read`. See [Making an API key](https://abook.link/d/112498-making-an-api-key). Save it through authenticated **Settings → Connections → Connection setup**, or set `NZBSCOUT_ABOOK_API_KEY_FILE` to a mounted secret file, or supply `NZBSCOUT_ABOOK_API_KEY` in your deployment environment. Restart Scout and use **Settings → Connections → Test abook.link connection**.
 
 Sign in to abook.link in the same browser profile before opening results. With userscript 1.0.11 or later, the catalogue shows a recent sign-in observation for up to ten minutes. Use **Check sign-in** to open the forum and refresh the observation. In the **abook.link** tab, search by title, author, narrator, series, or board slug. Use **More filters** to show narrator, series, and board. Any one filter can run a search. **Open discussion** takes you to the original forum thread. From there, thank the post and use **Search in nzb-scout**. [Catalogue integration](../spec/abook-catalogue.md)
 

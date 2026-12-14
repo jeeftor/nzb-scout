@@ -35,7 +35,8 @@ nzb-scout/
 ├─ compose.setup.yaml           # opt in to browser connection setup
 ├─ compose.example.yaml         # environment-managed SABnzbd example
 ├─ .github/workflows/
-│   ├─ ci.yml                   # go test/vet, golangci-lint, web check+build
+│   ├─ ci.yml                   # Go, web, image and container checks
+│   ├─ integration.yml          # fixture NNTP and SABnzbd download
 │   └─ release.yml              # multi-arch image → ghcr.io/<owner>/nzb-scout
 ├─ go.mod
 ├─ main.go                      # root entry point for `go run main.go`
@@ -70,10 +71,11 @@ type Query struct {
   Header   string     // required
   Title    string     // display + SAB job name; default = Header
   Password string     // optional archive password, saved with the job; omitted from job responses
-  Groups   []string   // optional; required by directsearch
-  Date     string     // optional post date as entered; required by directsearch
+  Groups   []string   // optional; Direct search uses configured defaults when omitted
+  Date     string     // optional; selects live NNTP for Direct search
   Engines  []string   // optional subset; defaults to all enabled engines
   FirstHit bool       // stop the staged search after the first non-empty result
+  DirectWorkers int   // optional worker count for local Direct search
 }
 
 type Result struct {

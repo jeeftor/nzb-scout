@@ -2,12 +2,12 @@
 
 ## Image
 A multi-stage `Dockerfile`:
-1. **web:** `node:22-alpine` runs `npm ci && npm run build`, producing `web/dist`.
-2. **build:** a patched Go 1.26 Alpine image cross-compiles the static binary and collects the runtime license notices.
+1. **web:** `node:22-alpine` runs `npm ci`, generates the OpenAPI types, and builds the frontend, producing `web/dist`.
+2. **build:** the patched Go Alpine image pinned in the [Dockerfile](../Dockerfile) cross-compiles the static binary and collects the runtime license notices.
    - The binary imports `time/tzdata`, so `TZ` works without zoneinfo files.
 3. **final:** `FROM scratch` with:
    - `/nzb-scout` (the binary)
-   - `/LICENSE` and `/NOTICE`
+   - `/LICENSE`, `/NOTICE`, and dependency notices under `/licenses`
    - `/etc/ssl/certs/ca-certificates.crt`, copied from the build stage
    - `USER 65532:65532`
    - `WORKDIR /data`, `VOLUME ["/config", "/data"]`, `EXPOSE 8080`
@@ -57,12 +57,12 @@ volumes:
   data:
 ```
 
-The named volumes inherit ownership for the image's default UID and GID. The app creates `/config/config.yaml` on first start. Set `NZBSCOUT_IMAGE` to a commit-specific tag for candidate testing. Deployments that replace the volumes with bind mounts must make the host paths writable by their configured container UID and GID.
+The named volumes inherit ownership for the image's default UID and GID. The app creates `/config/config.yaml` on first start. For deployed acceptance, set `NZBSCOUT_IMAGE` to the published candidate version or its image digest from the GitHub release. Deployments that replace the volumes with bind mounts must make the host paths writable by their configured container UID and GID.
 
 Put the SABnzbd API key in `secrets/sab_api_key`. Keep `secrets/` mode `0700` on the host and the file mode `0444` so Docker's non-root container user can read the single mounted file. Set `SABNZBD_URL` to an address reachable from the container.
 
 ## Reverse proxy
-- **Placement:** for proxy deployments, keep the app port private. A proxy can authenticate visitors and set a trusted user header for send attribution.
+- **Placement:** for proxy deployments, keep the app port private. Authenticate the entire origin, including `/api/v1`, `/mcp`, and the userscript route. The proxy can set a trusted user header for send attribution.
 - **SSE:** proxies must not buffer `/api/v1/jobs/*/events`. The app sends `X-Accel-Buffering: no` and `Cache-Control: no-cache`.
 - **LAN access:** the Compose example binds to loopback. For direct LAN access, bind to the host's trusted LAN address and restrict access to that network. The initial API requires no credentials. See api.md §Auth.
 

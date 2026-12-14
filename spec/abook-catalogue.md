@@ -1,6 +1,6 @@
 # abook.link catalogue search
 
-**Status.** Read-only prototype. Live acceptance requires a developer key with `catalogue:read`.
+**Status.** Optional read-only integration. Live acceptance requires a developer key with `catalogue:read`. Sign in to abook.link before opening the forum guides.
 
 Let users search the abook.link release catalogue from nzb-scout and open a matching forum discussion. The forum handles sign-in and the Thanks gate. After thanking the post, users can start a Usenet search with the existing **Search in nzb-scout** userscript. [abook.link API guide](https://abook.link/d/112480-api-guide-for-uploaders-and-developers)
 
@@ -35,7 +35,7 @@ Show the submitted filters above the results, including when a search finds no r
 
 The authenticated contract follows the forum guide and is exercised with fixtures. Confirm the capability response, search and cursor shapes, and canonical links with a read-only key during live acceptance.
 
-Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. Publish the optional prototype after fixture checks pass so operators can test it with their own key. For live acceptance, verify a real read-only lookup, open a result in a signed-in browser, and verify the manual Thanks and userscript handoff.
+Use local HTTP fixtures for credential redaction, a key without scope, expiry or revocation, pagination, missing metadata, rate limits, and unavailable upstream. Test the web flow on desktop and mobile, including empty results and a failed next page. For live acceptance, verify a real read-only lookup, open a result in a signed-in browser, and verify the manual Thanks and userscript handoff.
 
 ## Shareable search URLs
 
