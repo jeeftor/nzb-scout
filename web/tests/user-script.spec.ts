@@ -207,6 +207,35 @@ test('the unlocked action fits narrow layouts and adapts to the forum theme', as
   await expect(link).toHaveCSS('box-shadow', 'none');
 });
 
+test('userscript reads table-rendered search and password fields', async ({ page }) => {
+  await loadForum(page, '/d/107-table-release', `
+    <h1 class="DiscussionHero-title">Table discussion</h1>
+    <article class="PostStream-item" data-number="1"><div class="Post-body">
+      <table><tbody><tr><td class="abook-release-info">
+        <strong>General Information</strong><br>
+        Title: Table Book<br>
+        Author: Sample Author
+      </td></tr></tbody></table>
+      <div class="abook-gate abook-gate-open">
+        <div class="abook-gate-lbl"><span class="abook-gate-badge abook-gate-badge--open">Unlocked</span></div>
+        <div class="abook-gate-body">
+          <table><tbody>
+            <tr><td><br>Search:<br></td><td><br><strong>TABLE SEARCH VALUE</strong><br></td></tr>
+            <tr><td><br>Password:<br></td><td><br><strong>table.password</strong><br></td></tr>
+          </tbody></table>
+        </div>
+      </div>
+    </div></article>`);
+  await installFixture(page, fixtureOrigin);
+  const link = page.locator('.abook-gate-lbl').getByRole('link', { name: searchLink, exact: true });
+  await expect(link).toHaveCount(1);
+  const params = new URL(await link.getAttribute('href') ?? '').searchParams;
+  expect(params.get('header')).toBe('TABLE SEARCH VALUE');
+  expect(params.get('password')).toBe('table.password');
+  expect(params.get('title')).toBe('Sample Author - Table Book');
+  expect(params.get('source_url')).toBe(`${forum}/d/107/1`);
+});
+
 test('userscript reads General Information per post and fills in missing metadata', async ({ page }) => {
   await loadForum(page, '/d/103-multiple-releases', `
     <h1 class="DiscussionHero-title">Series Discussion</h1>

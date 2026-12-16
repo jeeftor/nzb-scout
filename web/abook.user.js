@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.12
+// @version      1.0.13
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.12';
+  const USER_SCRIPT_VERSION = '1.0.13';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -77,33 +77,51 @@
     let current;
     let bookTitle = '';
     let passwordPending = false;
-    for (const element of body.querySelectorAll('table, p')) {
-      if (element.closest('.abook-gate-body') !== body) continue;
-      if (element.matches('table')) {
-        if (element.parentElement === body) {
-          bookTitle = element.querySelector('td strong')?.textContent.trim() ?? '';
-          current = undefined;
-          passwordPending = false;
-        }
-        continue;
-      }
-      const label = /^(search(?:\s+key)?|code|password)[\s\u200b]*(?::\s*(.*))?$/i.exec(element.textContent.trim());
-      if (!label) continue;
-      const kind = label[1].toLowerCase();
+    const labelFor = (text) => /^(search(?:\s+key)?|code|password)[\s\u200b]*(?::\s*(.*))?$/i.exec(text.trim());
+    const addField = (kind, value, field, placement = field) => {
       if (kind === 'password') passwordPending = true;
       else if (kind.startsWith('search')) passwordPending = false;
-      const next = element.nextElementSibling;
-      const code = next?.matches('pre') ? next.querySelector('code')?.textContent.trim() : '';
-      const inline = label[2]?.trim();
-      const value = inline || code;
-      if (!value) continue;
+      if (!value) return;
       if (passwordPending) {
         if (current) current.password ||= value;
         passwordPending = false;
       } else {
-        current = { header: value, password: '', bookTitle, searchField: inline ? element : next };
+        current = { header: value, password: '', bookTitle, searchField: field, placement };
         releases.push(current);
       }
+    };
+    for (const element of body.querySelectorAll('table, p')) {
+      if (element.closest('.abook-gate-body') !== body) continue;
+      if (element.matches('table')) {
+        if (element.parentElement === body) {
+          const fields = [];
+          for (const row of element.rows) {
+            const cells = Array.from(row.cells);
+            if (cells.length < 2) continue;
+            const label = labelFor(cells[0].textContent);
+            if (label) {
+              const valueCell = cells[cells.length - 1];
+              const value = valueCell.querySelector('strong, code')?.textContent.trim() || valueCell.textContent.trim();
+              fields.push({ kind: label[1].toLowerCase(), value, row });
+            }
+          }
+          if (fields.length) {
+            for (const field of fields) addField(field.kind, field.value, field.row, element);
+          } else {
+            bookTitle = element.querySelector('td strong')?.textContent.trim() ?? '';
+            current = undefined;
+            passwordPending = false;
+          }
+        }
+        continue;
+      }
+      const label = labelFor(element.textContent);
+      if (!label) continue;
+      const kind = label[1].toLowerCase();
+      const next = element.nextElementSibling;
+      const code = next?.matches('pre') ? next.querySelector('code')?.textContent.trim() : '';
+      const inline = label[2]?.trim();
+      addField(kind, inline || code, inline ? element : next);
     }
     return releases;
   }
@@ -218,8 +236,9 @@
     if (label?.querySelector('.abook-gate-badge--open')) {
       if (row.parentElement !== label) label.append(row);
     } else {
-      const next = release.searchField.nextElementSibling;
-      const anchor = next?.matches('button.abook-copy-btn') ? next : release.searchField;
+      const placement = release.placement ?? release.searchField;
+      const next = placement.nextElementSibling;
+      const anchor = next?.matches('button.abook-copy-btn') ? next : placement;
       if (anchor.nextElementSibling !== row) anchor.after(row);
     }
     return row;
