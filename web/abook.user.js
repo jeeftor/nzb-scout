@@ -49,6 +49,7 @@
     }
     [data-nzb-scout-search] img { flex: none; }
     .abook-rail-actions > [data-nzb-scout-search] { margin-block: .5em 0; }
+    .abook-rail-thanked[hidden] { display: none !important; }
     [data-theme^="light"] [data-nzb-scout-search] > a.abook-btn {
       color: #3d2700;
       background: #ffedbd;

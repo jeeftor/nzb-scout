@@ -350,6 +350,7 @@ test('a shared unlock block gives each book its own search key, title, and optio
 
 test('userscript adds a rail search button only for a thanked single-release post', async ({ page }) => {
   await loadForum(page, '/d/106-rail', `
+    <style>.abook-rail-thanked { display: flex; }</style>
     <div class="abook-showcase-layout">
       <aside class="abook-showcase-rail"><div class="abook-rail-actions">
         <div class="abook-rail-thanked">Thanked ✓</div>
