@@ -100,7 +100,33 @@ func (h searchHandlers) history(w http.ResponseWriter, r *http.Request) {
 		h.failure(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, page)
+	response := historyPage{NextCursor: page.NextCursor, Items: make([]historyItem, 0, len(page.Items))}
+	for _, item := range page.Items {
+		entry := historyItem{Job: item.Job, Sends: make([]historySend, 0, len(item.Sends))}
+		for _, send := range item.Sends {
+			entry.Sends = append(entry.Sends, historySend{SendRecord: send, Password: send.Password})
+		}
+		response.Items = append(response.Items, entry)
+	}
+	writeJSON(w, http.StatusOK, response)
+}
+
+// historySend exposes the archive password used for a confirmed send. It is
+// the only API surface that returns it; job, event, and send responses keep
+// SendRecord.Password hidden.
+type historySend struct {
+	domain.SendRecord
+	Password string `json:"password,omitempty"`
+}
+
+type historyItem struct {
+	Job   *domain.Job   `json:"job"`
+	Sends []historySend `json:"sends"`
+}
+
+type historyPage struct {
+	Items      []historyItem `json:"items"`
+	NextCursor string        `json:"nextCursor,omitempty"`
 }
 
 func (h searchHandlers) clearHistory(w http.ResponseWriter, r *http.Request) {

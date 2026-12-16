@@ -90,7 +90,7 @@ func historyIDs(ctx context.Context, tx *sql.Tx, limit int, cursor, query string
 func historySends(ctx context.Context, tx *sql.Tx, jobID string) ([]domain.SendRecord, error) {
 	// An aliased result remains a result row so an older send retains its result ID.
 	rows, err := tx.QueryContext(ctx, `SELECT sends.id, sends.result_id, sends.nzo_id, sends.category,
-		sends.priority, sends.paused, sends.name, sends.user, sends.sent_at, sends.last_status
+		sends.priority, sends.paused, sends.name, sends.user, sends.password, sends.sent_at, sends.last_status
 		FROM sends JOIN results ON sends.result_id = results.id
 		WHERE results.job_id = ? ORDER BY rtrim(sends.sent_at, 'Z') DESC, sends.id DESC`, jobID)
 	if err != nil {
@@ -102,7 +102,7 @@ func historySends(ctx context.Context, tx *sql.Tx, jobID string) ([]domain.SendR
 		var send domain.SendRecord
 		var sentAt string
 		if err := rows.Scan(&send.ID, &send.ResultID, &send.NzoID, &send.Category, &send.Priority, &send.Paused,
-			&send.Name, &send.User, &sentAt, &send.Status); err != nil {
+			&send.Name, &send.User, &send.Password, &sentAt, &send.Status); err != nil {
 			return nil, fmt.Errorf("read history send: %w", err)
 		}
 		send.SentAt, err = time.Parse(time.RFC3339Nano, sentAt)

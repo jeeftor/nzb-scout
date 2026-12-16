@@ -1766,6 +1766,7 @@ components:
         category: {type: string}
         name: {type: string}
         user: {type: string}
+        password: {type: string}
         priority: {$ref: '#/components/schemas/Priority'}
         paused: {type: boolean}
         sentAt: {type: string, format: date-time}

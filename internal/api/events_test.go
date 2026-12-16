@@ -176,12 +176,23 @@ func TestJobEventsRemainOpenForSendAndHistory(t *testing.T) {
 	}
 
 	history := requestAPI(handler, http.MethodGet, "/api/v1/history?q=history", "")
-	var page domain.HistoryPage
+	var page struct {
+		Items []struct {
+			Job   json.RawMessage `json:"job"`
+			Sends []struct {
+				NzoID    string `json:"nzoId"`
+				Password string `json:"password"`
+			} `json:"sends"`
+		} `json:"items"`
+	}
 	if err := json.Unmarshal(history.Body.Bytes(), &page); err != nil || history.Code != http.StatusOK || len(page.Items) != 1 {
 		t.Fatalf("history returned %d: %s (%v)", history.Code, history.Body, err)
 	}
-	if len(page.Items[0].Sends) != 1 || page.Items[0].Sends[0].NzoID != "history_send" || strings.Contains(history.Body.String(), "hidden-from-events") {
-		t.Fatal("history did not retain the send with redacted job details")
+	if len(page.Items[0].Sends) != 1 || page.Items[0].Sends[0].NzoID != "history_send" || page.Items[0].Sends[0].Password != "hidden-from-events" {
+		t.Fatal("history did not retain the send with its archive password")
+	}
+	if strings.Contains(string(page.Items[0].Job), "hidden-from-events") {
+		t.Fatal("history job details leaked the archive password")
 	}
 }
 

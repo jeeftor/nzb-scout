@@ -36,7 +36,7 @@ Omit the post date to search indexed headers with Direct search. Supply a post d
 
 The search uses configured engine stages. The default runs public indexers, then Easynews, then Direct search, and stops at the first hit. Direct search uses the configured groups when the request omits them. See [search orchestration](engines.md#orchestration).
 
-The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job, history and event responses omit the password.
+The optional archive password can be supplied in a search request or when sending a result. The search password is saved with the job for resend and NZB export after a restart. Job and event responses omit the password. Send records persist the archive password used for that upload; only the history endpoint returns it on each send so History can display it — job, event, and send responses keep it hidden.
 
 One-shot response fields:
 ```json

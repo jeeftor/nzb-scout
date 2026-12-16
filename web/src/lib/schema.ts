@@ -1355,6 +1355,7 @@ export interface components {
             category: string;
             name: string;
             user?: string;
+            password?: string;
             priority: components["schemas"]["Priority"];
             paused: boolean;
             /** Format: date-time */
