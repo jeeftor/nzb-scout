@@ -45,7 +45,7 @@ func TestOpenMigratesAndReopensDatabase(t *testing.T) {
 	}
 	defer database.Close()
 	var version int
-	if err := database.db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 4 {
+	if err := database.db.QueryRowContext(t.Context(), "PRAGMA user_version").Scan(&version); err != nil || version != 5 {
 		t.Fatalf("schema version = %d, error = %v", version, err)
 	}
 	var status string

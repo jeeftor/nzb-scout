@@ -204,7 +204,7 @@ func (s *Service) upload(ctx context.Context, id string, query domain.Query, nor
 	}
 	record := &domain.SendRecord{
 		ID: ulid.Make().String(), ResultID: id, NzoID: nzoID, Category: category, Name: name, User: options.User,
-		Priority: priority, Paused: priority == -2, SentAt: time.Now().UTC(), Status: status,
+		Password: password, Priority: priority, Paused: priority == -2, SentAt: time.Now().UTC(), Status: status,
 	}
 	s.options.Logger.Info("NZB sent to SABnzbd", "resultId", id, "user", record.User, "name", name, "category", category)
 	return record, nil

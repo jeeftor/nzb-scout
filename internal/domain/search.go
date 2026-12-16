@@ -97,6 +97,7 @@ type SendRecord struct {
 	Category string    `json:"category"`
 	Name     string    `json:"name"`
 	User     string    `json:"user,omitempty"`
+	Password string    `json:"-"`
 	Priority int       `json:"priority"`
 	Paused   bool      `json:"paused"`
 	SentAt   time.Time `json:"sentAt"`

@@ -283,7 +283,7 @@
               {#if sends.length}
                 <ul role="list" aria-label="SABnzbd sends">
                   {#each sends as send (send.id)}
-                    <li><span>{send.name}</span> <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
+                    <li><span>{send.name}</span>{#if send.password} <code class="send-password" title="Archive password">{send.password}</code>{/if} <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
                   {/each}
                 </ul>
               {:else}<span class="muted">No sends</span>{/if}
@@ -369,6 +369,7 @@
   .history-sends ul { list-style: none; padding: 0; margin: 0; }
   .history-sends li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
   .history-sends li + li { margin-top: 4px; }
+  .send-password { font-size: var(--t-small); color: var(--lichen); }
   .history-sends .status-pill { background: color-mix(in oklch, currentColor 9%, var(--petrol-raised)); white-space: normal; }
   .history-sends .status-pill[data-status='paused'] { background: var(--sodium-wash); }
   .history-actions .row-actions { align-items: stretch; }

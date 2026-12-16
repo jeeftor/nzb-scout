@@ -191,9 +191,9 @@ func (s *Store) RecordSend(ctx context.Context, record *domain.SendRecord) error
 
 func insertSend(ctx context.Context, writer sendWriter, record *domain.SendRecord) error {
 	_, err := writer.ExecContext(ctx, `INSERT INTO sends (id, result_id, nzo_id, category, priority,
-		paused, name, user, sent_at, last_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
+		paused, name, user, password, sent_at, last_status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING`,
 		record.ID, record.ResultID, record.NzoID, record.Category, record.Priority, record.Paused, record.Name,
-		record.User, formatTime(record.SentAt), record.Status)
+		record.User, record.Password, formatTime(record.SentAt), record.Status)
 	if err != nil {
 		return fmt.Errorf("insert confirmed send: %w", err)
 	}
