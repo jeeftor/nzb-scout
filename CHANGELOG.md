@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.5
+
+- History now records and shows the archive password used for each SABnzbd send. The password is stored with the send record and returned only by the history endpoint — job, event, and send responses keep it hidden.
+
 ## 0.31.4
 
 - Correct the Direct search API documentation, config example, deployment instructions, and SABnzbd smoke-test examples.
