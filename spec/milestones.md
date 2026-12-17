@@ -171,4 +171,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M114 | **Send & Close for userscript jobs.** When a job carries an abook.link source permalink, the send drawer offers **Send & Close** between **Send to SABnzbd** and **Download NZB**; the userscript opens search tabs with `window.open` so they stay script-closable. | Verify the button appears only for source-linked jobs, the send completes, the tab closes when the browser allows it, and a refused close leaves the normal sent state. |
 
+| M115 | **Embedded modal search on abook.link.** Each release keeps the amber **Search in nzb-scout** button opening a full tab and gains a compact secondary button that opens the search in a modal overlaying the forum. The app serves an embeddable layout with `embed=1`, frames are limited to the abook.link origin, and a postMessage bridge closes the modal after **Send & Close** or the modal's own close control. Failed embedding falls back to the tab. | Verify both buttons, modal load, close on control and Send & Close, expand-to-tab, tab fallback with framing blocked, and unchanged behavior with no modal support. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

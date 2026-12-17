@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.15
+// @version      1.0.16
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.15';
+  const USER_SCRIPT_VERSION = '1.0.16';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -31,7 +31,7 @@
       flex-wrap: wrap;
       gap: .5rem .75rem;
     }
-    [data-nzb-scout-search] { margin-block: .5em; max-width: 100%; }
+    [data-nzb-scout-search] { margin-block: .5em; max-width: 100%; display: flex; flex-wrap: wrap; gap: .35em; align-items: center; }
     .abook-gate-lbl > [data-nzb-scout-search] { margin-block: 0; }
     [data-nzb-scout-search] > a.abook-btn {
       display: inline-flex;
@@ -50,6 +50,62 @@
     [data-nzb-scout-search] img { flex: none; }
     .abook-rail-actions > [data-nzb-scout-search] { margin-block: .5em 0; }
     .abook-rail-thanked[hidden] { display: none !important; }
+    [data-nzb-scout-search] .abook-modal-open {
+      padding-inline: .45em;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    [data-nzb-scout-search] .abook-modal-open svg { display: block; width: 14px; height: 14px; }
+    .nzb-scout-modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 999999;
+      background: rgba(10, 14, 20, .62);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: clamp(.5rem, 2vw, 1.5rem);
+      box-sizing: border-box;
+    }
+    .nzb-scout-modal {
+      display: flex;
+      flex-direction: column;
+      width: min(1100px, 100%);
+      height: min(860px, 92vh);
+      background: #fff;
+      border-radius: 10px;
+      overflow: hidden;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+    }
+    .nzb-scout-modal-chrome {
+      flex: none;
+      display: flex;
+      justify-content: flex-end;
+      gap: .35rem;
+      padding: .3rem .45rem;
+      background: #1a233a;
+    }
+    .nzb-scout-modal-chrome button {
+      appearance: none;
+      border: 1px solid rgba(255, 255, 255, .35);
+      background: transparent;
+      color: #fff;
+      border-radius: 6px;
+      font: inherit;
+      font-size: 13px;
+      line-height: 1;
+      padding: .35rem .6rem;
+      cursor: pointer;
+    }
+    .nzb-scout-modal-chrome button:hover { background: rgba(255, 255, 255, .14); }
+    .nzb-scout-modal iframe {
+      flex: 1 1 auto;
+      width: 100%;
+      border: 0;
+      display: block;
+      background: #fff;
+    }
     [data-theme^="light"] [data-nzb-scout-search] > a.abook-btn {
       color: #3d2700;
       background: #ffedbd;
@@ -212,6 +268,63 @@
     return destination.href;
   }
 
+  let openModal = null;
+
+  function closeModal() {
+    if (!openModal) return;
+    clearTimeout(openModal.timer);
+    openModal.backdrop.remove();
+    openModal = null;
+  }
+
+  function showModal(searchUrl) {
+    closeModal();
+    const backdrop = document.createElement('div');
+    backdrop.className = 'nzb-scout-modal-backdrop';
+    const modal = document.createElement('div');
+    modal.className = 'nzb-scout-modal';
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-label', 'nzb-scout search');
+    const chrome = document.createElement('div');
+    chrome.className = 'nzb-scout-modal-chrome';
+    const expand = document.createElement('button');
+    expand.type = 'button';
+    expand.textContent = 'Open in tab \u2197';
+    const close = document.createElement('button');
+    close.type = 'button';
+    close.textContent = '\u00d7 Close';
+    const frame = document.createElement('iframe');
+    const embedUrl = new URL(searchUrl);
+    embedUrl.searchParams.set('embed', '1');
+    frame.src = embedUrl.href;
+    chrome.append(expand, close);
+    modal.append(chrome, frame);
+    backdrop.append(modal);
+    backdrop.addEventListener('click', (event) => { if (event.target === backdrop) closeModal(); });
+    close.addEventListener('click', closeModal);
+    expand.addEventListener('click', () => {
+      window.open(searchUrl, '_blank', 'noopener,noreferrer');
+      closeModal();
+    });
+    document.body.append(backdrop);
+    const state = { backdrop, timer: 0 };
+    state.timer = setTimeout(() => {
+      if (openModal === state) {
+        closeModal();
+        window.open(searchUrl, '_blank', 'noopener,noreferrer');
+      }
+    }, 5000);
+    openModal = state;
+  }
+
+  window.addEventListener('message', (event) => {
+    if (!openModal || event.origin !== scoutOrigin) return;
+    const data = event.data;
+    if (!data || data.source !== 'nzb-scout') return;
+    if (data.kind === 'ready') clearTimeout(openModal.timer);
+    if (data.kind === 'close') closeModal();
+  });
+
   function searchRow(row) {
     if (!row) {
       row = document.createElement('div');
@@ -231,7 +344,14 @@
       icon.width = 20;
       icon.height = 20;
       link.append(icon, 'Search in nzb-scout');
-      row.append(link);
+      const modalButton = document.createElement('button');
+      modalButton.type = 'button';
+      modalButton.className = 'abook-btn ghost sm abook-modal-open';
+      modalButton.title = 'Search here';
+      modalButton.setAttribute('aria-label', 'Search here in a modal');
+      modalButton.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><rect x="5.5" y="5.5" width="6" height="6" rx="1"/></svg>';
+      modalButton.addEventListener('click', () => showModal(link.href));
+      row.append(link, modalButton);
     }
     return row;
   }
