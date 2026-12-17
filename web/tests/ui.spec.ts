@@ -850,6 +850,38 @@ test('short Send drawer keeps Close and the form reachable with a long subject',
   await expect(dialog.getByLabel('Start paused')).toBeChecked();
 });
 
+test('Send & Close appears only for source-linked jobs, sends, and closes the tab', async ({ page }) => {
+  const { sent } = await mockAPI(page);
+  await page.addInitScript(() => {
+    (window as unknown as { closeCalls: number }).closeCalls = 0;
+    window.close = () => { (window as unknown as { closeCalls: number }).closeCalls++; };
+  });
+  const linkedJob: Job = { ...job, query: { ...job.query, sourceUrl: 'https://abook.link/d/101/1', sourceBoard: 'fantasy-4' } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: linkedJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(linkedJob)}\n\n`,
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  const closeSend = drawer.getByRole('button', { name: 'Send & Close', exact: true });
+  await expect(closeSend).toBeVisible();
+  await closeSend.click();
+  await expect.poll(() => sent.length).toBe(1);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { closeCalls: number }).closeCalls)).toBe(1);
+  await expect(drawer).not.toBeVisible();
+});
+
+test('Send & Close stays hidden for jobs without a forum source', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto(`/jobs/${jobId}`);
+  await page.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const drawer = page.getByRole('dialog', { name: 'Send to SABnzbd' });
+  await expect(drawer).toBeVisible();
+  await expect(drawer.getByRole('button', { name: 'Send & Close', exact: true })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: 'Download NZB', exact: true })).toBeVisible();
+});
+
 test('a failed NZB download shows its error in the result row', async ({ page }) => {
   await mockAPI(page);
   let downloads = 0;

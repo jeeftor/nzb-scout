@@ -169,4 +169,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M110 | **Illustrated first search and download.** Use selected CI captures for the README and user guide. | Verify the referenced captures show the documented actions, and publish the documentation patch release. |
 
+| M114 | **Send & Close for userscript jobs.** When a job carries an abook.link source permalink, the send drawer offers **Send & Close** between **Send to SABnzbd** and **Download NZB**; the userscript opens search tabs with `window.open` so they stay script-closable. | Verify the button appears only for source-linked jobs, the send completes, the tab closes when the browser allows it, and a refused close leaves the normal sent state. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

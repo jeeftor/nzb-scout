@@ -1119,6 +1119,7 @@
         ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(board + '='))?.slice(board.length + 1)
         : undefined}
       canRememberBoard={capabilities?.sabCanRememberBoard}
+      closable={!!job?.query.sourceUrl}
       {refreshCapabilities}
       onRemember={rememberBoardCategory}
       defaultCategory={capabilities?.sabDefaultCategory}
