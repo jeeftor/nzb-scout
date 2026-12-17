@@ -3298,6 +3298,11 @@ test('an embedded Send & Close posts ready and close messages to the embedder', 
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
   )).toContain('ready');
+  // The frame reports its location so the embedder's expand control can follow it.
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { embedMessages: { kind?: string; path?: string }[] }).embedMessages
+      .filter((m) => m?.kind === 'navigate').map((m) => m.path),
+  )).toContain(`/jobs/${jobId}?embed=1`);
   await send.click();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),

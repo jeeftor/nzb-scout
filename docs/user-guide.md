@@ -15,7 +15,7 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   version=0.34.0
+   version=0.35.0
    curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
    printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
@@ -37,7 +37,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-version=0.34.0
+version=0.35.0
 curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets

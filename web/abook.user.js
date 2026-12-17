@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.17
+// @version      1.0.18
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.17';
+  const USER_SCRIPT_VERSION = '1.0.18';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -196,12 +196,26 @@
     return releases;
   }
 
+  // innerText forces synchronous layout; walk the DOM instead and treat <br> as a line break.
+  function textLines(element) {
+    const lines = [''];
+    const walker = document.createTreeWalker(element, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node.nodeType === Node.TEXT_NODE) lines[lines.length - 1] += node.nodeValue;
+      else if (node.tagName === 'BR') lines.push('');
+      else if (/^(P|DIV|TR|LI|H[1-6]|TABLE|UL|OL|PRE|BLOCKQUOTE)$/.test(node.tagName)) {
+        if (lines[lines.length - 1] !== '') lines.push('');
+      }
+    }
+    return lines;
+  }
+
   function postMetadata(body) {
     const post = body.closest('.Post-body');
     const info = post?.querySelector('.abook-release-info');
     const metadata = { title: '', author: '' };
     let reading = Boolean(info);
-    for (const text of (info ?? post)?.innerText?.split('\n') ?? []) {
+    for (const text of (info ?? post) ? textLines(info ?? post) : []) {
       const line = text.replace(/^[\s\u200b]+/, '').trimEnd();
       if (/^general information\s*:?$/i.test(line)) {
         reading = true;
@@ -286,6 +300,7 @@
   function closeModal() {
     if (!openModal) return;
     clearTimeout(openModal.timer);
+    document.removeEventListener('keydown', openModal.onEscape);
     openModal.backdrop.remove();
     openModal = null;
   }
@@ -325,11 +340,17 @@
     backdrop.addEventListener('click', (event) => { if (event.target === backdrop) closeModal(); });
     close.addEventListener('click', closeModal);
     expand.addEventListener('click', () => {
-      window.open(searchUrl, '_blank', 'noopener,noreferrer');
+      const destination = new URL(openModal?.path ? `${scoutOrigin}${openModal.path}` : searchUrl);
+      destination.searchParams.delete('embed');
+      window.open(destination.href, '_blank', 'noopener,noreferrer');
       closeModal();
     });
+    const onEscape = (event) => {
+      if (event.key === 'Escape') closeModal();
+    };
+    document.addEventListener('keydown', onEscape);
     document.body.append(backdrop);
-    const state = { backdrop, timer: 0 };
+    const state = { backdrop, timer: 0, onEscape, path: null };
     state.timer = setTimeout(() => {
       if (openModal === state) {
         closeModal();
@@ -345,6 +366,7 @@
     if (!data || data.source !== 'nzb-scout') return;
     if (data.kind === 'ready') clearTimeout(openModal.timer);
     if (data.kind === 'close') closeModal();
+    if (data.kind === 'navigate' && typeof data.path === 'string' && data.path.startsWith('/')) openModal.path = data.path;
   });
 
   function searchRow(row) {
@@ -589,16 +611,48 @@
     if (session) saveForumSession(session);
   }
 
+  function ownUI(element) {
+    return element instanceof Element && Boolean(element.closest('[data-nzb-scout-search], .nzb-scout-modal-backdrop, [data-nzb-scout-signin]'));
+  }
+
+  // Most forum mutations are irrelevant to releases: our own injected UI, text churn
+  // (timestamps, counters) outside release areas, and attribute noise elsewhere.
+  // Structural edits are scan-worthy conservatively, since posts render lazily.
+  function scanWorthy(mutations) {
+    for (const mutation of mutations) {
+      const element = mutation.target instanceof Element ? mutation.target : mutation.target.parentElement;
+      if (!element || ownUI(element)) continue;
+      const releaseArea = element.closest('.abook-gate, .abook-showcase-rail, .PostStream-item');
+      if (mutation.type === 'attributes') {
+        if (releaseArea) return true;
+        continue;
+      }
+      if (mutation.type === 'characterData') {
+        if (element.closest('.abook-gate, .abook-showcase-rail')) return true;
+        continue;
+      }
+      // childList: leaf text swaps are irrelevant; element insertions may be new posts.
+      if (releaseArea) return true;
+      if ([...mutation.addedNodes, ...mutation.removedNodes].some((node) => node.nodeType === 1)) return true;
+    }
+    return false;
+  }
+
   let scanQueued = false;
+  let scanCount = 0;
   function queueScan() {
     if (scanQueued) return;
     scanQueued = true;
     requestAnimationFrame(() => {
       scanQueued = false;
       scan();
+      scanCount += 1;
+      document.documentElement.dataset.nzbScoutScans = String(scanCount);
     });
   }
-  new MutationObserver(queueScan).observe(document.body, {
+  new MutationObserver((mutations) => {
+    if (scanWorthy(mutations)) queueScan();
+  }).observe(document.body, {
     childList: true,
     subtree: true,
     characterData: true,

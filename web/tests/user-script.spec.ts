@@ -891,3 +891,88 @@ test('a ready message cancels the tab fallback', async ({ page }) => {
   await backdrop.getByRole('button', { name: '× Close' }).click();
   await expect(backdrop).toHaveCount(0);
 });
+
+test('irrelevant mutations do not trigger rescans but gate changes do', async ({ page }) => {
+  await loadForum(page, '/d/117-scan-filtering', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await expect(page.getByRole('link', { name: searchLink, exact: true }).first()).toHaveCount(1);
+  const scans = () => page.evaluate(() => Number(document.documentElement.dataset.nzbScoutScans ?? 0));
+  const baseline = await scans();
+
+  // Timestamp-style text churn outside release gates is irrelevant: both direct
+  // text edits and leaf textContent swaps, which are how forum timers update.
+  await page.evaluate(() => {
+    const stamp = document.createElement('time');
+    stamp.textContent = 'just now';
+    document.body.append(stamp);
+  });
+  await expect.poll(scans).toBeGreaterThan(baseline);
+  const settled = await scans();
+  await page.evaluate(() => {
+    const stamp = document.querySelector('time')!;
+    stamp.textContent = 'a minute ago';
+    stamp.firstChild!.nodeValue = 'two minutes ago';
+    const hero = document.querySelector('.DiscussionHero-title')!;
+    hero.textContent = `Modal discussion ${Math.random()}`;
+  });
+  await page.waitForTimeout(300);
+  expect(await scans()).toBe(settled);
+
+  // Text edits inside a release gate still rescan.
+  await page.evaluate(() => {
+    document.querySelector('.abook-gate-body p')!.textContent = 'Search: MODAL HEADER';
+  });
+  await expect.poll(scans).toBeGreaterThan(settled);
+});
+
+test('Escape dismisses the modal', async ({ page }) => {
+  await loadForum(page, '/d/118-modal-escape', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+  }, fixtureOrigin);
+  await page.keyboard.press('Escape');
+  await expect(backdrop).toHaveCount(0);
+});
+
+test('expand follows the frame navigation and strips the embed marker', async ({ page }) => {
+  await loadForum(page, '/d/119-modal-navigate', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await stubWindowOpen(page);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'navigate', path: '/jobs/01JOB123?embed=1' }, origin }));
+  }, fixtureOrigin);
+  await backdrop.getByRole('button', { name: /Open in tab/ }).click();
+  const calls = await openCalls(page);
+  expect(calls).toHaveLength(1);
+  const opened = new URL(String(calls[0][0]));
+  expect(opened.origin).toBe(fixtureOrigin);
+  expect(opened.pathname).toBe('/jobs/01JOB123');
+  expect(opened.searchParams.has('embed')).toBe(false);
+});
+
+test('expand ignores navigate paths that are not site paths', async ({ page }) => {
+  await loadForum(page, '/d/120-modal-navigate-guard', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await stubWindowOpen(page);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'navigate', path: 'javascript:alert(1)' }, origin }));
+  }, fixtureOrigin);
+  await backdrop.getByRole('button', { name: /Open in tab/ }).click();
+  const calls = await openCalls(page);
+  expect(calls).toHaveLength(1);
+  const opened = new URL(String(calls[0][0]));
+  expect(opened.pathname).toBe('/search');
+  expect(opened.searchParams.get('header')).toBe('MODAL HEADER');
+});

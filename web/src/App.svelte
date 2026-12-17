@@ -73,7 +73,26 @@
   }
 
   onMount(() => {
-    if (embedded) postToEmbedder('ready');
+    if (embedded) {
+      postToEmbedder('ready');
+      let reportedAddress = '';
+      const reportNavigation = () => {
+        const address = location.pathname + location.search;
+        if (address === reportedAddress) return;
+        reportedAddress = address;
+        postToEmbedder('navigate', address);
+      };
+      reportNavigation();
+      for (const method of ['pushState', 'replaceState'] as const) {
+        const original = history[method];
+        history[method] = function (...args: Parameters<typeof original>) {
+          const result = original.apply(this, args);
+          reportNavigation();
+          return result;
+        };
+      }
+      window.addEventListener('popstate', reportNavigation);
+    }
     try { installedUserscriptVersion = localStorage.getItem(userscriptVersionKey) ?? undefined; } catch {
       // The installed script can still report directly.
     }

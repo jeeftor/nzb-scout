@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.35.0
+
+- The abook.link userscript no longer reparses every release on every page mutation. Scans now skip the script's own injected UI, timestamp-style text churn outside release areas, and attribute noise elsewhere — forum timer updates and the script's own writes cost nothing, while gate unlocks and lazy post rendering still rescan as before. Post metadata extraction no longer forces synchronous layout. The modal closes with `Esc`, and its expand-to-tab control follows the embedded search into its job instead of starting a fresh search. Userscript 1.0.18.
+
 ## 0.34.0
 
 - Polish the embedded modal search: the navy chrome bar now carries the radar mark and wordmark with a brand-amber outline around the frame, the compact modal-open button uses a radar glyph derived from the logo, and the embedded send drawer collapses to a single **Send to SABnzbd** action that closes the modal after a successful send — completing the send is the natural end of the modal flow. Userscript 1.0.17.
