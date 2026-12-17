@@ -395,6 +395,58 @@ test('userscript adds a rail search button only for a thanked single-release pos
   await expect(page.getByRole('link', { name: searchLink, exact: true })).toHaveCount(5);
 });
 
+test('the rail search button stays in the DOM and survives a slow click', async ({ page }) => {
+  await loadForum(page, '/d/108-rail-churn', `
+    <style>.abook-rail-thanked { display: flex; }</style>
+    <div class="abook-showcase-layout">
+      <aside class="abook-showcase-rail"><div class="abook-rail-actions">
+        <div class="abook-rail-thanked">Thanked ✓</div>
+        <div class="abook-rail-act-row"><button type="button">Reply</button></div>
+      </div></aside>
+      <div class="abook-showcase-main"><article class="PostStream-item" data-number="9">
+        <div class="Post-body"><div class="abook-gate abook-gate-open">
+          <div class="abook-gate-lbl"><span class="abook-gate-badge--open">Unlocked</span></div>
+          <div class="abook-gate-body"><p>Search: RAIL HEADER</p><p>Password: rail-pass</p></div>
+        </div></div>
+      </article></div>
+    </div>
+  `);
+  await installFixture(page, fixtureOrigin);
+  const railLink = page.locator('.abook-showcase-rail [data-nzb-scout-search] a');
+  await expect(railLink).toHaveCount(1);
+
+  const churn = await page.evaluate(async () => {
+    const row = document.querySelector('.abook-rail-actions > [data-nzb-scout-search]');
+    let moves = 0;
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of [...record.removedNodes, ...record.addedNodes]) {
+          if (node === row || (node instanceof Element && node.contains(row))) moves++;
+        }
+      }
+    });
+    observer.observe(document.body, { childList: true, subtree: true });
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    observer.disconnect();
+    return moves;
+  });
+  expect(churn).toBe(0);
+
+  await page.evaluate(() => {
+    (window as unknown as { railClicks: number }).railClicks = 0;
+    document.querySelector('.abook-showcase-rail [data-nzb-scout-search] a')!
+      .addEventListener('click', () => { (window as unknown as { railClicks: number }).railClicks++; });
+  });
+  const box = await railLink.boundingBox();
+  if (!box) throw new Error('rail link has no box');
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.waitForTimeout(200);
+  await page.mouse.up();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { railClicks: number }).railClicks)).toBe(1);
+});
+
+
 const notFoundBody = `<!doctype html><html lang="en"><head><title>abook.link</title></head><body>
   <div class="container">
     <p>The page you requested could not be found.</p>
