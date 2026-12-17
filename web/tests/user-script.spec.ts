@@ -749,3 +749,145 @@ test('the User Script warning shows Safari setup guidance', async ({ page }, tes
   await page.screenshot({ path: testInfo.outputPath('userscript-safari-setup.png'), fullPage: true, animations: 'disabled' });
   await expect(page.getByRole('link', { name: 'Install abook.link script' })).toBeVisible();
 });
+
+const modalFixture = `
+  <h1 class="DiscussionHero-title">Modal discussion</h1>
+  <article class="PostStream-item" data-number="1"><div class="Post-body">
+    <table><tbody><tr><td class="abook-release-info">
+      <strong>General Information</strong><br>
+      Title: Modal Book<br>
+      Author: Sample Author
+    </td></tr></tbody></table>
+    <div class="abook-gate abook-gate-open">
+      <div class="abook-gate-lbl"><span class="abook-gate-badge abook-gate-badge--open">Unlocked</span></div>
+      <div class="abook-gate-body"><p>Search: MODAL HEADER</p><p>Password: modal-pass</p></div>
+    </div>
+  </div></article>`;
+
+async function stubWindowOpen(page: Page) {
+  await page.evaluate(() => {
+    (window as unknown as { openCalls: unknown[][] }).openCalls = [];
+    window.open = (...args: unknown[]) => {
+      (window as unknown as { openCalls: unknown[][] }).openCalls.push(args);
+      return null;
+    };
+  });
+}
+
+async function openCalls(page: Page) {
+  return page.evaluate(() => (window as unknown as { openCalls: unknown[][] }).openCalls);
+}
+
+test('userscript offers a compact modal button beside every search link', async ({ page }) => {
+  await loadForum(page, '/d/110-modal-button', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  const modalButton = page.getByRole('button', { name: 'Search here in a modal' });
+  await expect(modalButton).toHaveCount(1);
+  await expect(modalButton).toHaveAttribute('title', 'Search here');
+  const row = modalButton.locator('..');
+  await expect(row.getByRole('link', { name: searchLink, exact: true })).toHaveCount(1);
+});
+
+test('modal button opens an embedded overlay and the close control dismisses it', async ({ page }) => {
+  await loadForum(page, '/d/111-modal-open', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  const frame = backdrop.locator('iframe');
+  const frameUrl = new URL(await frame.getAttribute('src') ?? '');
+  expect(frameUrl.origin).toBe(fixtureOrigin);
+  expect(frameUrl.pathname).toBe('/search');
+  expect(frameUrl.searchParams.get('embed')).toBe('1');
+  expect(frameUrl.searchParams.get('header')).toBe('MODAL HEADER');
+  expect(frameUrl.searchParams.get('auto')).toBe('1');
+  await expect(backdrop.getByRole('button', { name: '× Close' })).toHaveCount(1);
+  // Send the ready signal so the fallback timer does not fire mid-test.
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+  }, fixtureOrigin);
+  await backdrop.getByRole('button', { name: '× Close' }).click();
+  await expect(backdrop).toHaveCount(0);
+});
+
+test('clicking the modal backdrop dismisses the overlay', async ({ page }) => {
+  await loadForum(page, '/d/112-modal-backdrop', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+  }, fixtureOrigin);
+  // Click the backdrop itself (top-left corner, outside the dialog).
+  await backdrop.click({ position: { x: 4, y: 4 } });
+  await expect(backdrop).toHaveCount(0);
+});
+
+test('the expand control opens the plain search in a tab and closes the modal', async ({ page }) => {
+  await loadForum(page, '/d/113-modal-expand', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await stubWindowOpen(page);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await backdrop.getByRole('button', { name: /Open in tab/ }).click();
+  await expect(backdrop).toHaveCount(0);
+  const calls = await openCalls(page);
+  expect(calls).toHaveLength(1);
+  const opened = new URL(String(calls[0][0]));
+  expect(opened.origin).toBe(fixtureOrigin);
+  expect(opened.searchParams.get('header')).toBe('MODAL HEADER');
+  expect(opened.searchParams.has('embed')).toBe(false);
+});
+
+test('a close message from the scout origin closes the modal, other origins do not', async ({ page }) => {
+  await loadForum(page, '/d/114-modal-message', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'close' }, origin: 'https://evil.example.test' }));
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'other', kind: 'close' }, origin }));
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+  }, fixtureOrigin);
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'close' }, origin }));
+  }, fixtureOrigin);
+  await expect(backdrop).toHaveCount(0);
+});
+
+test('a modal that never signals readiness falls back to opening a tab', async ({ page }) => {
+  test.setTimeout(20000);
+  await loadForum(page, '/d/115-modal-fallback', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await stubWindowOpen(page);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await expect(backdrop).toHaveCount(0, { timeout: 10000 });
+  const calls = await openCalls(page);
+  expect(calls).toHaveLength(1);
+  expect(String(calls[0][0])).toContain(`${fixtureOrigin}/search?`);
+});
+
+test('a ready message cancels the tab fallback', async ({ page }) => {
+  test.setTimeout(20000);
+  await loadForum(page, '/d/116-modal-ready', modalFixture);
+  await installFixture(page, fixtureOrigin);
+  await stubWindowOpen(page);
+  await page.getByRole('button', { name: 'Search here in a modal' }).click();
+  const backdrop = page.locator('.nzb-scout-modal-backdrop');
+  await expect(backdrop).toHaveCount(1);
+  await page.evaluate((origin) => {
+    window.dispatchEvent(new MessageEvent('message', { data: { source: 'nzb-scout', kind: 'ready' }, origin }));
+  }, fixtureOrigin);
+  await page.waitForTimeout(6000);
+  await expect(backdrop).toHaveCount(1);
+  expect(await openCalls(page)).toEqual([]);
+  // Cleanup so the modal does not leak into later assertions.
+  await backdrop.getByRole('button', { name: '× Close' }).click();
+  await expect(backdrop).toHaveCount(0);
+});

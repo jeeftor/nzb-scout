@@ -3,6 +3,7 @@
   import logo from '../../assets/logo.svg?raw';
   import { request } from './lib/api';
   import { userscriptUpdateAvailable } from './lib/userscript';
+  import { embedded, postToEmbedder } from './lib/embed';
   import type { paths } from './lib/schema';
   import ProgressRing from './components/ProgressRing.svelte';
   import Search from './routes/Search.svelte';
@@ -72,6 +73,7 @@
   }
 
   onMount(() => {
+    if (embedded) postToEmbedder('ready');
     try { installedUserscriptVersion = localStorage.getItem(userscriptVersionKey) ?? undefined; } catch {
       // The installed script can still report directly.
     }
@@ -132,6 +134,7 @@
 </script>
 
 <a class="skip-link" href="#main-content">Skip to content</a>
+{#if !embedded}
 <header class="app-bar">
   <div class="app-bar-inner">
     <a class="app-brand" href="/">
@@ -179,8 +182,9 @@
     </button>
   </div>
 </header>
+{/if}
 
-<main class="app-main" id="main-content" tabindex="-1">
+<main class="app-main" id="main-content" tabindex="-1" class:embedded>
   {#if page === '/history'}
     <History />
   {:else if page === '/abook'}

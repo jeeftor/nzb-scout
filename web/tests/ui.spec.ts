@@ -3259,3 +3259,44 @@ test('Settings restarts the server and confirms an active archive run', async ({
   await expect(server.getByRole('button', { name: 'Restart server' })).toBeVisible({ timeout: 15000 });
   expect(restartBodies).toEqual([{}, { confirm: true }]);
 });
+
+test('embed mode hides the navigation header and tightens padding', async ({ page }) => {
+  await mockAPI(page);
+  await page.goto('/search?embed=1');
+  await expect(page.locator('.app-bar')).toHaveCount(0);
+  await expect(page.locator('.app-main.embedded')).toHaveCount(1);
+  await page.goto('/search');
+  await expect(page.locator('.app-bar')).toBeVisible();
+  await expect(page.locator('.app-main.embedded')).toHaveCount(0);
+});
+
+test('an embedded Send & Close posts ready and close messages to the embedder', async ({ page }) => {
+  await mockAPI(page);
+  const linkedJob: Job = { ...job, query: { ...job.query, sourceUrl: 'https://abook.link/d/101/1', sourceBoard: 'fantasy-4' } };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: linkedJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(linkedJob)}\n\n`,
+  }));
+  await page.route('**/embed-host', (route) => route.fulfill({
+    contentType: 'text/html',
+    body: `<!doctype html><html><body><iframe id="modal-frame" src="/jobs/${jobId}?embed=1"></iframe></body></html>`,
+  }));
+  await page.addInitScript(() => {
+    (window as unknown as { embedMessages: unknown[] }).embedMessages = [];
+    window.addEventListener('message', (event) => {
+      (window as unknown as { embedMessages: unknown[] }).embedMessages.push(event.data);
+    });
+  });
+  await page.goto('/embed-host');
+  const frame = page.frameLocator('#modal-frame');
+  await frame.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
+  const closeSend = frame.getByRole('button', { name: 'Send & Close', exact: true });
+  await expect(closeSend).toBeVisible();
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
+  )).toContain('ready');
+  await closeSend.click();
+  await expect.poll(() => page.evaluate(() =>
+    (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
+  )).toContain('close');
+});

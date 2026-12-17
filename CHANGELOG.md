@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.33.0
+
+- abook.link releases gain a compact **Search here** button beside **Search in nzb-scout** that opens the search in a modal overlaying the forum page, with a close control, an expand-to-tab control, and automatic fallback to a full tab when embedding is unavailable. The embedded layout hides navigation and posts a close message to the forum after **Send & Close**, so a completed send dismisses the modal in place. Embedding is limited to the abook.link origin by `frame-ancestors`. Userscript 1.0.16.
+
 ## 0.32.0
 
 - Jobs opened from abook.link offer **Send & Close** in the send drawer, alongside Send to SABnzbd and Download NZB. The userscript now opens searches with `window.open` so the browser allows the tab to close after a successful send. Userscript 1.0.15.

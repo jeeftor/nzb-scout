@@ -94,6 +94,8 @@ func NewHandler(database *store.Store, opts Options) http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
+		// Limit embedding to the app itself and the abook.link forum integration.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self' https://abook.link")
 		mux.ServeHTTP(w, r)
 		// Log the matched pattern so query strings and user-provided paths stay out of logs.
 		logger.DebugContext(r.Context(), "request", "method", r.Method, "route", r.Pattern, "duration", time.Since(started))

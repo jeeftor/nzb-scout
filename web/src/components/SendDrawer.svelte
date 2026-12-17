@@ -3,6 +3,7 @@
   import { onMount } from 'svelte'
   import { post, request } from '../lib/api'
   import { sabCategoryChoices } from '../lib/sabCategories'
+  import { inFrame, postToEmbedder } from '../lib/embed'
   import type { components } from '../lib/schema'
 
   type Result = components['schemas']['Result']
@@ -135,7 +136,10 @@
       const sent = await post<Send>(`${resultPath}/send`, options)
       onSent(sent)
       onClose()
-      if (closeAfter) window.close()
+      if (closeAfter) {
+        if (inFrame()) postToEmbedder('close')
+        else window.close()
+      }
     } catch (failure) {
       error = failure instanceof Error ? failure.message : 'The NZB could not be sent.'
     } finally {
