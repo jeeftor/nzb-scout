@@ -8,6 +8,6 @@ export function inFrame() {
   return window.parent !== window
 }
 
-export function postToEmbedder(kind: 'ready' | 'close') {
-  if (inFrame()) window.parent.postMessage({ source: 'nzb-scout', kind }, '*')
+export function postToEmbedder(kind: 'ready' | 'close' | 'navigate', path?: string) {
+  if (inFrame()) window.parent.postMessage({ source: 'nzb-scout', kind, path }, '*')
 }
