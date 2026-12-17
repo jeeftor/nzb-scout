@@ -9,7 +9,7 @@
   type Send = components['schemas']['SendRecord']
 
   let {
-    result, initialName, initialPassword, initialCategory, board, mappedCategory = '', defaultCategory = '', visibleCategories = [], canRememberBoard = false, refreshCapabilities, onRemember, onClose, onSent, download,
+    result, initialName, initialPassword, initialCategory, board, mappedCategory = '', defaultCategory = '', visibleCategories = [], canRememberBoard = false, closable = false, refreshCapabilities, onRemember, onClose, onSent, download,
   }: {
     result: Result
     initialName: string
@@ -20,6 +20,7 @@
     defaultCategory?: string
     visibleCategories?: string[]
     canRememberBoard?: boolean
+    closable?: boolean
     refreshCapabilities: (signal: AbortSignal) => Promise<unknown>
     onRemember: (board: string, category: string) => void
     onClose: () => void
@@ -103,6 +104,10 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
+    await performSend(false)
+  }
+
+  async function performSend(closeAfter: boolean) {
     if (sending || checkingCategories || waitingForBoard) return
     sending = true
     error = ''
@@ -130,6 +135,7 @@
       const sent = await post<Send>(`${resultPath}/send`, options)
       onSent(sent)
       onClose()
+      if (closeAfter) window.close()
     } catch (failure) {
       error = failure instanceof Error ? failure.message : 'The NZB could not be sent.'
     } finally {
@@ -225,6 +231,9 @@
       {#if error}<p class="search-error" role="alert"><EnvironmentText text={error} /></p>{/if}
       <div class="drawer-actions">
         <button type="submit" class="button-primary" disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
+        {#if closable}
+          <button type="button" onclick={() => performSend(true)} disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send & Close'}</button>
+        {/if}
         <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>
       </div>
       <label class="inline-checkbox"><input type="checkbox" bind:checked={includePassword} /> Include archive password in downloaded filename</label>

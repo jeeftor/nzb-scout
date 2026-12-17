@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.32.0
+
+- Jobs opened from abook.link offer **Send & Close** in the send drawer, alongside Send to SABnzbd and Download NZB. The userscript now opens searches with `window.open` so the browser allows the tab to close after a successful send. Userscript 1.0.15.
+
 ## 0.31.7
 
 - Userscript 1.0.14 stops re-inserting the rail search button on every scan. The button was detached and rebuilt about 60 times per second on thanked posts, which suppressed real mouse clicks (only fast synthetic clicks landed) and burned CPU continuously.

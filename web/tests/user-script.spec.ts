@@ -207,6 +207,40 @@ test('the unlocked action fits narrow layouts and adapts to the forum theme', as
   await expect(link).toHaveCSS('box-shadow', 'none');
 });
 
+test('userscript opens plain clicks with window.open so the tab stays script-closable', async ({ page }) => {
+  await loadForum(page, '/d/109-window-open', `
+    <h1 class="DiscussionHero-title">Window open discussion</h1>
+    <article class="PostStream-item" data-number="1"><div class="Post-body">
+      <table><tbody><tr><td class="abook-release-info">
+        <strong>General Information</strong><br>
+        Title: Window Book<br>
+        Author: Sample Author
+      </td></tr></tbody></table>
+      <div class="abook-gate abook-gate-open">
+        <div class="abook-gate-lbl"><span class="abook-gate-badge abook-gate-badge--open">Unlocked</span></div>
+        <div class="abook-gate-body"><p>Search: WINDOW HEADER</p><p>Password: window-pass</p></div>
+      </div>
+    </div></article>`);
+  await installFixture(page, fixtureOrigin);
+  const link = page.getByRole('link', { name: searchLink, exact: true }).first();
+  await expect(link).toHaveCount(1);
+  await page.evaluate(() => {
+    (window as unknown as { openCalls: unknown[][] }).openCalls = [];
+    window.open = (...args: unknown[]) => {
+      (window as unknown as { openCalls: unknown[][] }).openCalls.push(args);
+      return null;
+    };
+  });
+  await link.click();
+  const calls = await page.evaluate(() => (window as unknown as { openCalls: unknown[][] }).openCalls);
+  expect(calls).toHaveLength(1);
+  expect(String(calls[0][0])).toContain(`${fixtureOrigin}/search?`);
+  expect(new URL(String(calls[0][0])).searchParams.get('header')).toBe('WINDOW HEADER');
+  expect(calls[0][1]).toBe('_blank');
+  expect(String(calls[0][2])).toContain('noopener');
+  expect(page.url()).toBe(`${forum}/d/109-window-open`);
+});
+
 test('userscript reads table-rendered search and password fields', async ({ page }) => {
   await loadForum(page, '/d/107-table-release', `
     <h1 class="DiscussionHero-title">Table discussion</h1>

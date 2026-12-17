@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.14
+// @version      1.0.15
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.14';
+  const USER_SCRIPT_VERSION = '1.0.15';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -220,6 +220,11 @@
       link.className = 'abook-btn ghost sm';
       link.target = '_blank';
       link.rel = 'noopener noreferrer';
+      link.addEventListener('click', (event) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        window.open(link.href, '_blank', 'noopener,noreferrer');
+      });
       const icon = document.createElement('img');
       icon.src = logoURL;
       icon.alt = '';
