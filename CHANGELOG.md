@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.34.0
+
+- Polish the embedded modal search: the navy chrome bar now carries the radar mark and wordmark with a brand-amber outline around the frame, the compact modal-open button uses a radar glyph derived from the logo, and the embedded send drawer collapses to a single **Send to SABnzbd** action that closes the modal after a successful send — completing the send is the natural end of the modal flow. Userscript 1.0.17.
+
 ## 0.33.0
 
 - abook.link releases gain a compact **Search here** button beside **Search in nzb-scout** that opens the search in a modal overlaying the forum page, with a close control, an expand-to-tab control, and automatic fallback to a full tab when embedding is unavailable. The embedded layout hides navigation and posts a close message to the forum after **Send & Close**, so a completed send dismisses the modal in place. Embedding is limited to the abook.link origin by `frame-ancestors`. Userscript 1.0.16.

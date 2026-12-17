@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.16
+// @version      1.0.17
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.16';
+  const USER_SCRIPT_VERSION = '1.0.17';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -74,18 +74,31 @@
       width: min(1100px, 100%);
       height: min(860px, 92vh);
       background: #fff;
+      border: 2px solid #f4b740;
       border-radius: 10px;
       overflow: hidden;
-      box-shadow: 0 18px 60px rgba(0, 0, 0, .45);
+      box-shadow: 0 18px 60px rgba(0, 0, 0, .55), 0 0 0 1px rgba(16, 42, 46, .9);
     }
     .nzb-scout-modal-chrome {
       flex: none;
       display: flex;
-      justify-content: flex-end;
+      align-items: center;
+      justify-content: space-between;
       gap: .35rem;
-      padding: .3rem .45rem;
-      background: #1a233a;
+      padding: .3rem .45rem .3rem .6rem;
+      background: #102a2e;
     }
+    .nzb-scout-modal-brand {
+      display: flex;
+      align-items: center;
+      gap: .4rem;
+      color: #e8e2d0;
+      font-size: 13px;
+      font-weight: 650;
+      letter-spacing: .02em;
+    }
+    .nzb-scout-modal-brand img { display: block; width: 18px; height: 18px; }
+    .nzb-scout-modal-actions { display: flex; gap: .35rem; }
     .nzb-scout-modal-chrome button {
       appearance: none;
       border: 1px solid rgba(255, 255, 255, .35);
@@ -297,7 +310,16 @@
     const embedUrl = new URL(searchUrl);
     embedUrl.searchParams.set('embed', '1');
     frame.src = embedUrl.href;
-    chrome.append(expand, close);
+    const brand = document.createElement('div');
+    brand.className = 'nzb-scout-modal-brand';
+    const brandLogo = document.createElement('img');
+    brandLogo.src = logoURL;
+    brandLogo.alt = '';
+    brand.append(brandLogo, 'nzb-scout');
+    const actions = document.createElement('div');
+    actions.className = 'nzb-scout-modal-actions';
+    actions.append(expand, close);
+    chrome.append(brand, actions);
     modal.append(chrome, frame);
     backdrop.append(modal);
     backdrop.addEventListener('click', (event) => { if (event.target === backdrop) closeModal(); });
@@ -349,7 +371,7 @@
       modalButton.className = 'abook-btn ghost sm abook-modal-open';
       modalButton.title = 'Search here';
       modalButton.setAttribute('aria-label', 'Search here in a modal');
-      modalButton.innerHTML = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="2"/><rect x="5.5" y="5.5" width="6" height="6" rx="1"/></svg>';
+      modalButton.innerHTML = '<svg viewBox="0 0 16 16" fill="none" aria-hidden="true"><circle cx="8" cy="8" r="6" stroke="currentColor" stroke-width="1.3" opacity=".85"/><circle cx="8" cy="8" r="2.8" stroke="currentColor" stroke-width="1" opacity=".45"/><path d="M8 8l4.2-4" stroke="#e0a63b" stroke-width="1.7" stroke-linecap="round"/><circle cx="8" cy="8" r="1.1" fill="currentColor"/><circle cx="11.9" cy="4.3" r="1.3" fill="#e0a63b"/></svg>';
       modalButton.addEventListener('click', () => showModal(link.href));
       row.append(link, modalButton);
     }

@@ -3290,12 +3290,15 @@ test('an embedded Send & Close posts ready and close messages to the embedder', 
   await page.goto('/embed-host');
   const frame = page.frameLocator('#modal-frame');
   await frame.getByRole('button', { name: 'Send to SABnzbd', exact: true }).first().click();
-  const closeSend = frame.getByRole('button', { name: 'Send & Close', exact: true });
-  await expect(closeSend).toBeVisible();
+  const drawer = frame.getByRole('dialog', { name: 'Send to SABnzbd' });
+  // The embedded drawer collapses to a single send action that completes the modal flow.
+  await expect(drawer.getByRole('button', { name: 'Send & Close', exact: true })).toHaveCount(0);
+  const send = drawer.getByRole('button', { name: 'Send to SABnzbd', exact: true });
+  await expect(send).toBeVisible();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
   )).toContain('ready');
-  await closeSend.click();
+  await send.click();
   await expect.poll(() => page.evaluate(() =>
     (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
   )).toContain('close');
