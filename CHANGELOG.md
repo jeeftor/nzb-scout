@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.6
+
+- Userscript 1.0.13 recognizes abook.link releases whose Search and Password fields render as table rows, and the rail search action correctly replaces the Thanked indicator.
+
 ## 0.31.5
 
 - History now records and shows the archive password used for each SABnzbd send. The password is stored with the send record and returned only by the history endpoint — job, event, and send responses keep it hidden.
