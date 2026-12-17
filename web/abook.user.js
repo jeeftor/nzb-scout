@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         nzb-scout for abook.link
 // @namespace    nzb-scout
-// @version      1.0.13
+// @version      1.0.14
 // @description  Start a search in your nzb-scout server from an unlocked release.
 // @match        https://abook.link/*
 // @match        __NZB_SCOUT_MATCH__
@@ -17,7 +17,7 @@
   'use strict';
 
   const scoutOrigin = "__NZB_SCOUT_ORIGIN__";
-  const USER_SCRIPT_VERSION = '1.0.13';
+  const USER_SCRIPT_VERSION = '1.0.14';
   const logoURL = "__NZB_SCOUT_LOGO__";
   const rowSelector = '[data-nzb-scout-search]';
   const boardSlug = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -420,7 +420,7 @@
       const { body, release, sourceURL } = entries[0];
       const row = searchRow(previous);
       row.firstElementChild.href = releaseHref(body, release, sourceURL, sourceBoard);
-      if (thanked.nextElementSibling !== row) thanked.before(row);
+      if (row.nextElementSibling !== thanked) thanked.before(row);
       thanked.hidden = true;
       thanked.dataset.nzbScoutRailSwap = '';
       railRows.set(rail, row);

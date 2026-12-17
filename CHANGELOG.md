@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.31.7
+
+- Userscript 1.0.14 stops re-inserting the rail search button on every scan. The button was detached and rebuilt about 60 times per second on thanked posts, which suppressed real mouse clicks (only fast synthetic clicks landed) and burned CPU continuously.
+
 ## 0.31.6
 
 - Userscript 1.0.13 recognizes abook.link releases whose Search and Password fields render as table rows, and the rail search action correctly replaces the Thanked indicator.
