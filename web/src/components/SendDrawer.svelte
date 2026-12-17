@@ -3,7 +3,7 @@
   import { onMount } from 'svelte'
   import { post, request } from '../lib/api'
   import { sabCategoryChoices } from '../lib/sabCategories'
-  import { inFrame, postToEmbedder } from '../lib/embed'
+  import { embedded, inFrame, postToEmbedder } from '../lib/embed'
   import type { components } from '../lib/schema'
 
   type Result = components['schemas']['Result']
@@ -105,7 +105,7 @@
 
   async function submit(event: SubmitEvent) {
     event.preventDefault()
-    await performSend(false)
+    await performSend(embedded && closable)
   }
 
   async function performSend(closeAfter: boolean) {
@@ -235,7 +235,7 @@
       {#if error}<p class="search-error" role="alert"><EnvironmentText text={error} /></p>{/if}
       <div class="drawer-actions">
         <button type="submit" class="button-primary" disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
-        {#if closable}
+        {#if closable && !embedded}
           <button type="button" onclick={() => performSend(true)} disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send & Close'}</button>
         {/if}
         <button type="button" onclick={saveNZB} disabled={downloading}>{downloading ? 'Downloading…' : 'Download NZB'}</button>

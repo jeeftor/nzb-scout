@@ -95,3 +95,4 @@ These are short records of choices that shape the design. Add new entries at the
 | 89 | 2026-12-11 | Let local Direct search finish or be cancelled | Keep the live provider timeout and local match and memory budgets. Show the known index scope while SQLite runs. |
 | 90 | 2026-12-11 | Parallelize local searches by disjoint archive spans | Use committed batch counts for progress and merge all matches before NZB assembly. Four readers use one committed snapshot. |
 | 91 | 2026-12-11 | Let users tune worker count per local search | Keep four as the default and allow one to eight. Measured throughput depends on the host, cache, and concurrent indexing. |
+| 92 | 2026-12-17 | Version the userscript independently of app releases | Userscript managers update purely on @version changes. A shared number either drifts out of sync on app-only releases or forces pointless reinstalls. The changelog records which userscript version ships in each release for traceability. |
