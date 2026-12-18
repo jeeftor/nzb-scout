@@ -67,7 +67,7 @@ func newMCPServer(deps mcpDeps) *mcp.Server {
 	}, nil)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "header_search",
-		Description: "Search saved archived Usenet headers by literal subject text in the local header index. Returns up to 50 recent matches with subject, poster, and post time. Read-only: does not contact the NNTP provider or start any job.",
+		Description: "Search saved archived Usenet headers by literal subject text in the local header index. Returns up to 50 matches at the newest archived article positions, with subject, poster, and post time. Read-only: does not contact the NNTP provider or start any job.",
 	}, deps.headerSearch)
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "abook_search",

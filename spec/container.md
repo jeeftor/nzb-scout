@@ -15,7 +15,7 @@ A multi-stage `Dockerfile`:
    - `HEALTHCHECK --interval=30s --timeout=3s CMD ["/nzb-scout","healthcheck"]`
    - OCI labels (`org.opencontainers.image.source`, `.version`, `.revision`, `.licenses=MIT`)
 
-**Targets:** `linux/amd64` and `linux/arm64`, with the image under 25 MB.
+**Targets:** `linux/amd64` and `linux/arm64`. The uncompressed regular-file payload of the final root filesystem — the sum of regular-file sizes, not Docker's storage-backend-dependent `.Size` — is under 25,000,000 bytes for each architecture.
 
 ## Runtime contract
 - **Writes:** state goes to `data_dir` (default `/data`). Config creation and edits write to the config directory (default `/config`). NZBs and uploads are handled in memory. The root filesystem supports `read_only: true`.
