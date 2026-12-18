@@ -166,6 +166,46 @@ func TestArchiveIndexRollsBackCorruptChunk(t *testing.T) {
 	}
 }
 
+func TestArchiveIndexPreviewOrdersByArticlePosition(t *testing.T) {
+	for _, format := range []struct {
+		name    string
+		file    string
+		version int
+	}{
+		{"legacy", legacyIndexFilename, legacyIndexFormat},
+		{"compact", compactIndexFilename, compactIndexFormat},
+	} {
+		t.Run(format.name, func(t *testing.T) {
+			pilot, dataset := timelineFixture(t)
+			dir := t.TempDir()
+			ctx := t.Context()
+			db, err := openIndex(ctx, filepath.Join(dir, format.file), format.version, true, true)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			index := NewArchiveIndex(pilot.root, dir)
+			oldPost := time.Date(2020, time.January, 2, 0, 0, 0, 0, time.UTC)
+			newPost := time.Date(2026, time.December, 18, 0, 0, 0, 0, time.UTC)
+			writeTimelineChunk(t, dataset, bounds{1, 2},
+				indexArticle(1, newPost, "position preview older article"),
+				indexArticle(2, oldPost, "position preview newer article"))
+			if err := index.Import(ctx, indexTestProvider, indexTestGroup, nil); err != nil {
+				t.Fatal(err)
+			}
+			result, err := index.Search(ctx, indexTestProvider, indexTestGroup, "position preview")
+			if err != nil || len(result.Matches) != 2 {
+				t.Fatalf("position preview = %+v, %v", result, err)
+			}
+			if result.Matches[0].Number != "2" || result.Matches[1].Number != "1" {
+				t.Fatalf("preview did not scan backward by article position: %+v", result.Matches)
+			}
+		})
+	}
+}
+
 func TestArchiveIndexPreviewLimit(t *testing.T) {
 	pilot, dataset := timelineFixture(t)
 	index := NewArchiveIndex(pilot.root, t.TempDir())

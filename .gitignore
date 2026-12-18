@@ -27,3 +27,7 @@ config.yaml
 
 # local manual-test corpus
 /.local/
+
+# Python test cache
+__pycache__/
+*.pyc

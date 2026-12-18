@@ -157,7 +157,8 @@ func (i *ArchiveIndex) Stats(ctx context.Context, provider, group string) (Index
 	return db.stats(ctx, provider, group)
 }
 
-// Search returns up to 50 recent rows whose subjects contain the literal query.
+// Search returns up to 50 rows whose subjects contain the literal query,
+// scanning backward from the newest archived article positions.
 func (i *ArchiveIndex) Search(ctx context.Context, provider, group, needle string) (result IndexMatches, err error) {
 	started := time.Now()
 	result.Matches = []IndexMatch{}
@@ -178,23 +179,17 @@ func (i *ArchiveIndex) Search(ctx context.Context, provider, group, needle strin
 SELECT number, subject, posted_at, poster
 FROM indexed_headers
 WHERE provider = ? AND newsgroup = ? AND instr(subject_normalized, ?) > 0
-ORDER BY posted_at DESC, number DESC
+ORDER BY number DESC
 LIMIT ?`
 	if db.format == compactIndexFormat {
 		query = `
-WITH matches AS MATERIALIZED (
-	SELECT h.dataset_id, h.number, h.posted_at
-	FROM indexed_headers h
-	WHERE h.dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)
-	AND instr(COALESCE(h.subject_normalized, h.subject), ?) > 0
-	ORDER BY h.posted_at DESC, h.number DESC
-	LIMIT ?
-)
 SELECT h.number, h.subject, h.posted_at, p.name
-FROM matches m
-JOIN indexed_headers h ON h.dataset_id = m.dataset_id AND h.number = m.number
+FROM indexed_headers h
 JOIN index_posters p ON p.id = h.poster_id
-ORDER BY m.posted_at DESC, m.number DESC`
+WHERE h.dataset_id = (SELECT id FROM index_datasets WHERE provider = ? AND newsgroup = ?)
+AND instr(COALESCE(h.subject_normalized, h.subject), ?) > 0
+ORDER BY h.number DESC
+LIMIT ?`
 	}
 	rows, err := db.QueryContext(ctx, query, provider, group, needle, indexMatchLimit+1)
 	if err != nil {

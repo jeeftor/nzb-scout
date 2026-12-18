@@ -7,6 +7,7 @@ First stable release. Starting with 1.0, documented configuration keys, environm
 - The upgrade from 0.29.0 or later keeps your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
 - The documentation now covers the embedded modal search on abook.link: the compact radar button beside **Search in nzb-scout**, dismissing with `Esc` or **× Close**, expanding the modal into a full tab that continues the same job, and the tab fallback when embedding fails. The send drawer's **Send & Close** action for forum-launched searches is documented alongside the modal's automatic close.
 - The troubleshooting guide explains the modal's embed fallback — a reverse proxy adding its own restrictive `Content-Security-Policy` or `X-Frame-Options` header — and the walkthrough screenshots reflect the current buttons.
+- The header archive setup documentation states that the archive filesystem must support hard links. SQLite header-index previews now scan backward from the newest archived positions so common lookups can return from a production-scale index instead of sorting it first. A security reporting policy is included, and release automation checks a deterministic uncompressed image payload size for both Linux architectures.
 
 Userscript 1.0.18.
 

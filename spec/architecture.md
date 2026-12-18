@@ -120,6 +120,7 @@ type CheckReport struct {
 
 type SendRecord struct {
   ID, ResultID, NzoID, Category, Name, User string
+  Password string // archive password used for this send; only history exposes it
   Priority int
   Paused   bool
   SentAt   time.Time
@@ -133,9 +134,9 @@ type SendRecord struct {
   - `jobs(id, query_json, status, engines_json, created_at, finished_at, outcome_json)`
   - `results(id, job_id, engines_json, subject, poster, posted_at, size, files, groups_json, ref_json, nzb_sha256, msgset_hash, complete, position, canonical_id, cache_sequence)`
   - `check_reports(result_id, id, report_json)` stores the latest check per result. The unused `checks` table from the initial schema is preserved for existing databases.
-  - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status)`
+  - `sends(id, result_id, nzo_id, category, priority, paused, name, user, sent_at, last_status, password)`
 - **Migrations:** embedded, and versioned with `PRAGMA user_version`.
-- **Archive passwords:** save the search password in `query_json` for resend and export. Job, history and SSE payloads omit it.
+- **Archive passwords:** save the search password in `query_json` for resend and export. Job, event, and ordinary send payloads omit it, including the job embedded in history. Persist the resolved password used for each upload in `sends.password`; only the send entries returned by the history endpoint expose that field.
 - **NZB cache:** `<data_dir>/nzb/<sha256>.nzb`. Cached NZBs may contain archive password metadata. Startup prunes expired finished jobs and deletes their cached files when no remaining result references them.
 - **Running jobs:** the in-memory state is authoritative while a job runs. It's written through to SQLite on each state change, so a restart marks interrupted jobs as `failed` with the error "interrupted by restart".
 - **Running checks:** save the latest report before streaming a progress event. A restart marks interrupted checks as `failed` and keeps completed provider rows.

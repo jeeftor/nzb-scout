@@ -3,12 +3,8 @@ set -eu
 
 image=${1:?Pass the Docker image to check.}
 shift
-size=$(docker image inspect --format '{{.Size}}' "$image")
-if [ "$size" -ge 25000000 ]; then
-    printf 'Image size is %s bytes. The limit is under 25 MB.\n' "$size" >&2
-    exit 1
-fi
-printf 'Image size: %s bytes\n' "$size"
+repo=$(CDPATH='' cd "$(dirname "$0")/.." && pwd)
+python3 "$repo/scripts/image-size.py" "$image"
 
 container=$(docker run --detach --read-only --user 12345:12345 --network none "$@" \
     --env NZBSCOUT_LOG_LEVEL=error \
