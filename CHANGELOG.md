@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- For 1.0.0, establish 1.x compatibility for documented configuration, the REST API, search and NZBLNK links, and the userscript installation URL.
+- The planned 1.0.0 upgrade supports 0.29.0 or later with your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
+
 ## 0.35.0
 
 - The abook.link userscript no longer reparses every release on every page mutation. Scans now skip the script's own injected UI, timestamp-style text churn outside release areas, and attribute noise elsewhere — forum timer updates and the script's own writes cost nothing, while gate unlocks and lazy post rendering still rescan as before. Post metadata extraction no longer forces synchronous layout. The modal closes with `Esc`, and its expand-to-tab control follows the embedded search into its job instead of starting a fresh search. Userscript 1.0.18.
@@ -31,11 +36,6 @@
 ## 0.31.4
 
 - Correct the Direct search API documentation, config example, deployment instructions, and SABnzbd smoke-test examples.
-
-## Unreleased
-
-- For 1.0.0, establish 1.x compatibility for documented configuration, the REST API, search and NZBLNK links, and the userscript installation URL.
-- The planned 1.0.0 upgrade supports 0.29.0 through 0.31.x with your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
 
 ## 0.31.3
 

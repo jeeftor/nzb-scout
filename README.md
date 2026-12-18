@@ -70,15 +70,15 @@ Install [Violentmonkey](https://violentmonkey.github.io/get-it/) or [Tampermonke
 
    <img src="docs/images/01-thank.webp" alt="Say thanks to unlock button highlighted on an abook.link discussion" width="500">
 
-2. Once the release is unlocked, the installed script adds **Search in nzb-scout** beside **Unlocked**.
+2. Once the release is unlocked, the installed script adds **Search in nzb-scout** beside **Unlocked**, with a compact radar button beside it.
 
    <img src="docs/images/02-unlocked.webp" alt="Search in nzb-scout button beside the Unlocked badge" width="760">
 
-3. Choose **Search in nzb-scout**. A new tab runs the search with the release details filled in.
+3. Choose **Search in nzb-scout** to run the search in a new tab with the release details filled in. Or choose the compact radar button to search in a modal without leaving the forum: the modal follows the search into its results, `Esc` or **× Close** dismisses it, and **Open in tab ↗** continues the same job in a full tab.
 
    <img src="docs/images/03-results.webp" alt="nzb-scout search results with Send to SABnzbd highlighted" width="900">
 
-4. Choose **Send to SABnzbd** on a result. Review the name, category, and priority in the drawer, then choose **Send to SABnzbd** again to queue the download.
+4. Choose **Send to SABnzbd** on a result. Review the name, category, and priority in the drawer, then confirm the send. Inside the modal, the confirmed send closes the modal for you. In a full tab, **Send & Close** queues the download and closes the tab when the browser allows it.
 
    <img src="docs/images/04-send.webp" alt="SABnzbd drawer with the final Send to SABnzbd button highlighted" width="460">
 
@@ -96,7 +96,7 @@ curl --get 'http://127.0.0.1:8080/api/v1/search' \
 
 ## Build locally
 
-Use Go 1.27.5 or a newer supported release, Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
+Use Go 1.26 or newer (CI builds with 1.27.x), Node.js 22.12 or newer, and Make. Run `make build` to build `bin/nzb-scout` with the embedded UI, or run `make` to see the available targets.
 
 ```sh
 bin/nzb-scout config example
