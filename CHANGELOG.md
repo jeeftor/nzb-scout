@@ -1,9 +1,14 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
-- For 1.0.0, establish 1.x compatibility for documented configuration, the REST API, search and NZBLNK links, and the userscript installation URL.
-- The planned 1.0.0 upgrade supports 0.29.0 or later with your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
+First stable release. Starting with 1.0, documented configuration keys, environment variables, and secret-file conventions stay compatible across 1.x, as do the `/api/v1` contracts, browser search and NZBLNK links, and the userscript installation URL. Persisted upgrades read or migrate saved configuration, job history, and the header archive without asking operators to discard them.
+
+- The upgrade from 0.29.0 or later keeps your existing configuration, History, and header archive. Back up all three before upgrading. This release requires no manual migration or header index rebuild. See the [upgrade guide](docs/user-guide.md#upgrade-and-verify).
+- The documentation now covers the embedded modal search on abook.link: the compact radar button beside **Search in nzb-scout**, dismissing with `Esc` or **× Close**, expanding the modal into a full tab that continues the same job, and the tab fallback when embedding fails. The send drawer's **Send & Close** action for forum-launched searches is documented alongside the modal's automatic close.
+- The troubleshooting guide explains the modal's embed fallback — a reverse proxy adding its own restrictive `Content-Security-Policy` or `X-Frame-Options` header — and the walkthrough screenshots reflect the current buttons.
+
+Userscript 1.0.18.
 
 ## 0.35.0
 
