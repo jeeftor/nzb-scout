@@ -177,4 +177,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M118 | **Stable-release errata.** Correct archive-password spec accounting, document the archive filesystem hard-link requirement, measure image payload deterministically for both architectures, make production-scale header previews usable, and add maintenance and security-reporting automation. | Verify the specs agree with history send-password behavior, payload measurement matches exported image contents and passes both architectures, the archive requirement is documented, preview lookup returns common matches from the production-scale index, and the automation configuration is valid. |
 
+| M119 | **Paginated job results** (api.md, ui.md). Add cursor pagination for canonical results within a job and render large Search result lists in batches without changing global sort or filter semantics. | Verify page bounds, cursor validation and ordering, duplicate exclusion, compatibility of embedded job results, batched rendering, keyboard actions, filters, sorts, and live updates. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

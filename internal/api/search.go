@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
+	"github.com/oklog/ulid/v2"
 )
 
 type searchHandlers struct {
@@ -36,6 +38,7 @@ func mountSearch(mux *http.ServeMux, database *store.Store, options Options, log
 	})
 	routes.HandleFunc("POST /api/v1/jobs", handlers.mutation(handlers.createJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}", handlers.getJob)
+	routes.HandleFunc("GET /api/v1/jobs/{id}/results", handlers.jobResults)
 	routes.HandleFunc("GET /api/v1/jobs/{id}/sends", handlers.listJobSends)
 	routes.HandleFunc("POST /api/v1/jobs/{id}/repeat", handlers.mutation(handlers.repeatJob))
 	routes.HandleFunc("GET /api/v1/jobs/{id}/events", handlers.events)
@@ -199,6 +202,39 @@ func (h searchHandlers) getJob(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, job)
+}
+
+func (h searchHandlers) jobResults(w http.ResponseWriter, r *http.Request) {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		h.failure(w, invalidQuery("The result page query string is invalid."))
+		return
+	}
+	limit := 100
+	if values.Has("limit") {
+		limit, err = strconv.Atoi(values.Get("limit"))
+		if err != nil || limit < 1 || limit > 500 {
+			h.failure(w, invalidQuery("Set limit to a whole number from 1 to 500."))
+			return
+		}
+	}
+	cursor := values.Get("cursor")
+	if cursor != "" {
+		if _, err := ulid.ParseStrict(cursor); err != nil {
+			h.failure(w, invalidQuery("Use a result cursor returned by the API."))
+			return
+		}
+	}
+	page, err := h.database.JobResults(r.Context(), r.PathValue("id"), limit, cursor)
+	if errors.Is(err, store.ErrInvalidResultCursor) {
+		h.failure(w, invalidQuery("Use a result cursor returned by this job."))
+		return
+	}
+	if err != nil {
+		h.failure(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }
 
 func (h searchHandlers) listJobSends(w http.ResponseWriter, r *http.Request) {

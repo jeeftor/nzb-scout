@@ -99,6 +99,7 @@ The frontend bundles the Archivo and Martian Mono WOFF2 assets from Fontsource w
 
 ### Search results (lg)
 Search result rows show one badge per contributing engine below the subject, including every source of a merged result. Explain that merged results share message IDs. Use the same names and accent colors as History and let badges wrap. The search summary leads with the title when supplied and shows the Usenet header below it. Keep the engine timeline open during a run and when an engine filter is active. Show the search outcome first when no results were found. After a miss, keep the engine diagnostics available and offer a short fallback to review the results or try another header.
+Render at most the first 50 sorted matching rows initially. When more matches are available, show how many are currently shown out of the filtered total and offer a **Show more** action that reveals 50 additional rows. Apply the existing engine filter and sort across the complete result list before batching so hidden rows do not change ordering semantics. Keep the total result count visible; batching only limits the rows present in the document. Reset the batch to 50 rows for a new or repeated search.
 ```
 ┌──────────────────────────────────────────────────────────────────────────┐
 │ nzb-scout       Search   History   Settings   User Script                │

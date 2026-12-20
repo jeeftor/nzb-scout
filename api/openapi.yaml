@@ -204,6 +204,32 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/jobs/{id}/results:
+    parameters:
+      - $ref: '#/components/parameters/ID'
+    get:
+      operationId: listJobResults
+      summary: Read a page of canonical job results
+      description: >-
+        Results use stable stored order (position, then result ID). The job response
+        continues to embed the complete canonical result list for compatibility.
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+        - name: cursor
+          in: query
+          description: Pass the opaque nextCursor from the previous page.
+          schema: {type: string}
+      responses:
+        '200':
+          description: A page of canonical results.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/ResultPage'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/jobs/{id}/sends:
     parameters:
       - $ref: '#/components/parameters/ID'
@@ -1718,6 +1744,21 @@ components:
         hit: {$ref: '#/components/schemas/Hit'}
         send: {$ref: '#/components/schemas/SendOutcome'}
         error: {$ref: '#/components/schemas/Problem'}
+    ResultPage:
+      type: object
+      required: [results, total]
+      properties:
+        results:
+          type: array
+          description: Canonical results in stable stored order. Exact duplicate aliases are excluded.
+          items: {$ref: '#/components/schemas/Result'}
+        total:
+          type: integer
+          minimum: 0
+          description: Canonical result count in the same database snapshot.
+        nextCursor:
+          type: string
+          description: Opaque cursor for the next page. Omitted on the final page.
     HistoryPage:
       type: object
       required: [items]

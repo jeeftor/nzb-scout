@@ -61,6 +61,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 |---|---|---|---|
 | POST | `/jobs` | `Query`, or a standalone `{ "nzblnk": "…" }` (M3) | `201 Job` |
 | GET | `/jobs/{id}` | | `Job` |
+| GET | `/jobs/{id}/results` | `limit, cursor` | `{ results, total, nextCursor? }` |
 | GET | `/jobs/{id}/sends` | | Confirmed `SendRecord[]` for this job, newest first. Returns an empty list for an existing job without sends. |
 | POST | `/jobs/{id}/repeat` | | `201 Job`. Start a new search with the stored query, including archive metadata. Return a new job location. This action never repeats an upload. |
 | DELETE | `/jobs/{id}` | | Request cancellation, `204`. Return `409` if the SABnzbd upload already started. |
@@ -99,6 +100,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
 - **Completeness:** `POST` defaults to the configured providers, with optional `providers` and `full` overrides. `GET` returns `404` until a check has been requested and then reports `id`, `resultId`, `full`, `status`, and `providers`. Each provider row reports `provider`, `checked`, `present`, `total`, `done`, and either `percent` on successful completion or an `error` on failure. A repeated request while a check is running returns the active check ID if its options match, or `409` otherwise.
 - **Milestone scope:** M2 adds the NZBIndex and SABnzbd API. M3 adds Easynews fallback and accepts NZBLNK in `POST /jobs`. Combining a link with query fields returns `400`. M4 adds events and history. M5 adds the UI and Settings API. Provider connection tests and completeness checks start in M6.
+- **Job results:** return canonical results in stored result order (`position`, then result ID), excluding exact duplicate aliases. Use a default limit of 100 and a maximum of 500. Pass the returned opaque `nextCursor` unchanged to fetch the next page. `total` is the canonical result count in the same database snapshot and can change while the job is running or exact duplicates are merged. A cursor is valid only for its own job; an unknown, malformed, or cross-job cursor returns `400 invalid_query`. `GET /jobs/{id}` continues to embed the complete canonical result list for compatibility.
 - **History:** return newest jobs first, including their confirmed sends. Match `q` against header or title, with a default limit of 50 and a maximum of 200. Pass the returned `nextCursor` unchanged to fetch the next page.
 - Clearing history applies across all filters. It removes finished jobs and their saved results, checks and send records. Removed job links return `404`. The app cleans up cached NZBs with no remaining references. SABnzbd downloads stay in SABnzbd.
 - **M2 search inputs:** use `first_hit=true` or `false` to override the configured default. Dates accept `YYYY-MM-DD`, RFC 3339, `DD.MM.YYYY`, or numeric Unix seconds. A `HEAD` request to the one-shot endpoint returns `405`.

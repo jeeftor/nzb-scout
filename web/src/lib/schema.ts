@@ -115,6 +115,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/jobs/{id}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        /**
+         * Read a page of canonical job results
+         * @description Results use stable stored order (position, then result ID). The job response continues to embed the complete canonical result list for compatibility.
+         */
+        get: operations["listJobResults"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/jobs/{id}/sends": {
         parameters: {
             query?: never;
@@ -1322,6 +1344,14 @@ export interface components {
             send?: components["schemas"]["SendOutcome"];
             error?: components["schemas"]["Problem"];
         };
+        ResultPage: {
+            /** @description Canonical results in stable stored order. Exact duplicate aliases are excluded. */
+            results: components["schemas"]["Result"][];
+            /** @description Canonical result count in the same database snapshot. */
+            total: number;
+            /** @description Opaque cursor for the next page. Omitted on the final page. */
+            nextCursor?: string;
+        };
         HistoryPage: {
             items: {
                 job: components["schemas"]["Job"];
@@ -1785,6 +1815,35 @@ export interface operations {
             403: components["responses"]["CrossOrigin"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    listJobResults: {
+        parameters: {
+            query?: {
+                limit?: number;
+                /** @description Pass the opaque nextCursor from the previous page. */
+                cursor?: string;
+            };
+            header?: never;
+            path: {
+                id: components["parameters"]["ID"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of canonical results. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultPage"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            404: components["responses"]["NotFound"];
             default: components["responses"]["UnexpectedError"];
         };
     };
