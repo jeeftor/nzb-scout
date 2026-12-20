@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.0.1
+
+- Follow NZBIndex and BinSearch result pagination. Exact headers split across indexer pages now return the complete available set — up to 1,000 rows — instead of stopping after the first 25 collections.
+
+Userscript 1.0.18.
+
 ## 1.0.0
 
 First stable release. Starting with 1.0, documented configuration keys, environment variables, and secret-file conventions stay compatible across 1.x, as do the `/api/v1` contracts, browser search and NZBLNK links, and the userscript installation URL. Persisted upgrades read or migrate saved configuration, job history, and the header archive without asking operators to discard them.

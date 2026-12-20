@@ -3,6 +3,7 @@ package engines
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"reflect"
@@ -83,6 +84,57 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 				t.Fatalf("download returned %d bytes in %d requests: %v", len(body), requests, err)
 			}
 		})
+	}
+}
+
+func binSearchPageFixture(id, subject string, next bool) string {
+	class, disabled := "next disabled", "true"
+	if next {
+		class, disabled = "next", "false"
+	}
+	return fmt.Sprintf(`<title>Binsearch -- Usenet search engine</title>
+		<ul role="navigation" aria-label="Pagination"><li class="%s"><a aria-disabled="%s" aria-label="Next page">&gt;</a></li></ul>
+		<form action="/nzb"><table class="result-table"><tbody>
+		<tr><th></th><th></th><th>Subject</th><th>Age</th></tr>
+		<tr><td>1.</td><td><input type="checkbox" name="%s"></td><td><a href="/details/%s">%s</a></td><td>1 month</td></tr>
+		</tbody></table></form>`, class, disabled, id, id, subject)
+}
+
+func TestBinSearchFollowsPaginationWithGroups(t *testing.T) {
+	index := NewBinSearch("nzb-scout/test")
+	groups := []string{"alt.binaries.example", "alt.binaries.other"}
+	var requests int
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		values := request.URL.Query()
+		if request.URL.Path != "/search" || values.Get("q") != "fixture" || !reflect.DeepEqual(values["group"], groups) {
+			t.Fatalf("unexpected search request: %s", request.URL)
+		}
+		page, numbered := values["page"]
+		switch {
+		case !numbered:
+			if len(values) != 2 {
+				t.Fatalf("first page changed parameters: %v", values)
+			}
+			return indexFixture(http.StatusOK, binSearchPageFixture("first-page", "First result", true)), nil
+		case len(page) == 1 && page[0] == "1":
+			if len(values) != 3 {
+				t.Fatalf("later page did not preserve parameters: %v", values)
+			}
+			return indexFixture(http.StatusOK, binSearchPageFixture("second-page", "Second result", false)), nil
+		default:
+			t.Fatalf("unexpected page parameters %v", page)
+			return nil, errors.New("unexpected page")
+		}
+	})
+
+	results, err := index.Search(t.Context(), domain.Query{Header: "fixture", Groups: groups, LimitGroups: true}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(results) != 2 || results[0].Ref != "first-page" || results[1].Ref != "second-page" ||
+		results[0].Subject != "First result" || results[1].Subject != "Second result" {
+		t.Fatalf("pagination returned %d results in %d requests: %+v", len(results), requests, results)
 	}
 }
 

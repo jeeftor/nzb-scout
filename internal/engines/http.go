@@ -10,6 +10,10 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/domain"
 )
 
+// maxIndexerPages bounds sequential public-indexer pagination. At the indexers'
+// current 25 rows per page, 40 pages contain at most 1,000 rows.
+const maxIndexerPages = 40
+
 func readEngineHTTP(client *http.Client, request *http.Request, maxSize int64) ([]byte, error) {
 	response, err := client.Do(request)
 	if err != nil {

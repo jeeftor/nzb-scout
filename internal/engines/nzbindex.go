@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -65,31 +66,58 @@ type indexCollection struct {
 	Groups    []string `json:"groups"`
 }
 
+type indexPage struct {
+	Number     int `json:"number"`
+	TotalPages int `json:"totalPages"`
+}
+
 // Search returns collection candidates in the indexer's result order.
 func (index *NZBIndex) Search(ctx context.Context, query domain.Query, _ func(int64, int64)) ([]domain.Result, error) {
 	if err := index.Validate(query); err != nil {
 		return nil, err
 	}
+	var results []domain.Result
+	for page := 0; page < maxIndexerPages; page++ {
+		matches, metadata, err := index.searchPage(ctx, query, page)
+		if err != nil {
+			return nil, err
+		}
+		if metadata != nil && metadata.Number != page {
+			return nil, &domain.EngineFailure{Code: "invalid_response"}
+		}
+		results = append(results, matches...)
+		if len(matches) == 0 || metadata == nil || metadata.TotalPages <= page+1 {
+			break
+		}
+	}
+	return results, nil
+}
+
+func (index *NZBIndex) searchPage(ctx context.Context, query domain.Query, page int) ([]domain.Result, *indexPage, error) {
 	params := url.Values{"q": {query.Header}}
 	for _, group := range query.Groups {
 		params.Add("groups", group)
 	}
+	if page > 0 {
+		params.Set("page", strconv.Itoa(page))
+	}
 	body, err := index.get(ctx, "/api/search?"+params.Encode(), "application/json", maxSearchSize)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var response struct {
 		Error bool `json:"error"`
 		Data  *struct {
 			Content []indexCollection `json:"content"`
+			Page    *indexPage        `json:"page"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
-		return nil, &domain.EngineFailure{Code: "invalid_response"}
+		return nil, nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
 	if response.Error || response.Data == nil || response.Data.Content == nil {
-		return nil, &domain.EngineFailure{Code: "invalid_response"}
+		return nil, nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
 
 	results := make([]domain.Result, 0, len(response.Data.Content))
@@ -116,9 +144,9 @@ func (index *NZBIndex) Search(ctx context.Context, query domain.Query, _ func(in
 		results = append(results, result)
 	}
 	if len(results) == 0 && len(response.Data.Content) != 0 {
-		return nil, &domain.EngineFailure{Code: "invalid_response"}
+		return nil, nil, &domain.EngineFailure{Code: "invalid_response"}
 	}
-	return results, nil
+	return results, response.Data.Page, nil
 }
 
 // FetchNZB downloads one collection's archive descriptor.
