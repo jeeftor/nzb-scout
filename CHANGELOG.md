@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.1.0
+
+- Add `GET /api/v1/jobs/{id}/results` with cursor-based pagination for canonical results within a search job. API clients can read up to 500 results per page and use the returned cursor for the next page; existing job responses still embed the complete result list.
+- Large Search result lists now render 50 rows at a time with a **Show more** action, reducing browser work for broad searches. Engine filters and sorting still apply across the complete result list before rows are shown.
+
+Userscript 1.0.18.
+
 ## 1.0.1
 
 - Follow NZBIndex and BinSearch result pagination. Exact headers split across indexer pages now return the complete available set — up to 1,000 rows — instead of stopping after the first 25 collections.

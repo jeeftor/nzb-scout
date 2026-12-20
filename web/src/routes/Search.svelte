@@ -87,6 +87,8 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
+  const resultBatchSize = 50
+  let visibleResults = $state(resultBatchSize)
   const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
   const directFailureShown = $derived(job?.error?.code === 'engine_failed' &&
     Object.keys(job.engines).length === 1 && !!job.engines.directsearch?.error)
@@ -107,6 +109,8 @@
       if (sort === 'complete') return (completeness(right) ?? -1) - (completeness(left) ?? -1)
       return Date.parse(right.postedAt) - Date.parse(left.postedAt)
     }))
+  let displayed = $derived(shown.slice(0, visibleResults))
+  const hiddenResults = $derived(Math.max(shown.length - displayed.length, 0))
 
   onMount(() => {
     const searchPage = url.pathname === '/' || url.pathname === '/search'
@@ -392,6 +396,7 @@
 
   function attach(next: Job) {
     source?.close()
+    visibleResults = resultBatchSize
     scan = undefined
     checks = {}
     activeChecks = {}
@@ -523,6 +528,10 @@
     return `${row.checked} of ${row.total} checked`
   }
 
+  function showMoreResults() {
+    visibleResults += resultBatchSize
+  }
+
   function message(failure: unknown, fallback: string) {
     return failure instanceof Error ? failure.message : fallback
   }
@@ -588,7 +597,7 @@
     if (!resultsArea || !(event.target instanceof HTMLButtonElement) || !event.target.matches('.result-subject')) return
     const buttons = Array.from(resultsArea.querySelectorAll<HTMLButtonElement>('button.result-subject'))
     const index = buttons.indexOf(event.target)
-    const result = shown[index]
+    const result = displayed[index]
     if (!result) return
     switch (event.key) {
       case 'j': case 'k':
@@ -1002,7 +1011,7 @@
               <tr><th scope="col">Subject</th><th scope="col">Size</th><th scope="col">Files</th><th scope="col">Age</th><th scope="col">Availability</th><th scope="col">Actions</th></tr>
             </thead>
             <tbody>
-              {#each shown as result (result.id)}
+              {#each displayed as result (result.id)}
                 {@const parts = resultParts(result.subject)}
                 {@const record = sent[result.id]}
                 <tr>
@@ -1090,6 +1099,12 @@
               {/each}
             </tbody>
           </table>
+          {#if hiddenResults}
+            <div class="results-pagination">
+              <p>Showing {displayed.length} of {shown.length} {shown.length === 1 ? 'post' : 'posts'}</p>
+              <button type="button" class="button-ghost" onclick={showMoreResults}>Show {Math.min(resultBatchSize, hiddenResults)} more</button>
+            </div>
+          {/if}
         {/if}
       {:else if job.status === 'running'}
         <p class="empty-state" role="status">Searching for posts…</p>
@@ -1211,6 +1226,8 @@
   .results-toolbar label { display: flex; align-items: center; gap: .5rem; color: var(--lichen); }
   .results-toolbar h2 { margin: 0; }
   .result-table { width: 100%; border-collapse: collapse; }
+  .results-pagination { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; padding: .75rem clamp(.875rem, 2vw, 1.25rem); border-top: 1px solid var(--line); }
+  .results-pagination p { margin: 0; color: var(--lichen); }
   .result-table thead th { background: var(--surface-subtle); }
   .result-table td, .result-table th { text-align: left; padding: .625rem clamp(.5rem, 1.5vw, 1.25rem); border-top: 1px solid var(--line); border-bottom: 0; }
   .result-table tbody tr:not(.result-details):focus-within { background: var(--action-wash); }

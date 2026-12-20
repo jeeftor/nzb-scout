@@ -98,6 +98,12 @@ type Job struct {
 	Error      *Problem               `json:"error,omitempty"`
 }
 
+type ResultPage struct {
+	Results    []Result `json:"results"`
+	Total      int      `json:"total"`
+	NextCursor string   `json:"nextCursor,omitempty"`
+}
+
 // Problem is safe to return to API clients.
 type Problem struct {
 	Code    string `json:"code"`

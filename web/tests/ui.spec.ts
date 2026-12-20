@@ -3308,3 +3308,61 @@ test('an embedded Send & Close posts ready and close messages to the embedder', 
     (window as unknown as { embedMessages: { kind?: string }[] }).embedMessages.map((m) => m?.kind),
   )).toContain('close');
 });
+
+test('large search results render in batches after global sorting and filtering', async ({ page }) => {
+  await mockAPI(page);
+  const manyJob: Job = {
+    ...job,
+    hit: undefined,
+    engines: {
+      nzbindex: { status: 'found', count: 119, durationMs: 810 },
+      binsearch: { status: 'found', count: 1, durationMs: 620 },
+    },
+    results: Array.from({ length: 120 }, (_, index) => ({
+      ...job.results[0],
+      id: `${resultId}-batch-${index}`,
+      engines: [index === 119 ? 'binsearch' : 'nzbindex'],
+      subject: `Result ${String(index + 1).padStart(3, '0')} EXAMPLE123`,
+      postedAt: new Date(Date.parse(createdAt) - index * 60_000).toISOString(),
+      size: index === 119 ? 10_000_000_000 : index + 1,
+    })),
+  };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: manyJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(manyJob)}\n\n`,
+  }));
+
+  await page.goto(`/jobs/${jobId}`);
+  const results = page.getByRole('region', { name: 'Search results' });
+  const subjects = results.locator('button.result-subject');
+  await expect(page.getByRole('heading', { name: '120 posts found' })).toBeVisible();
+  await expect(subjects).toHaveCount(50);
+  await expect(results.getByText('Showing 50 of 120 posts', { exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Show 50 more', exact: true })).toBeVisible();
+  await expect(subjects.filter({ hasText: 'Result 120' })).toHaveCount(0);
+
+  await results.getByLabel('Sort').selectOption('size');
+  await expect(subjects.first()).toContainText('Result 120');
+  await results.getByLabel('Sort').selectOption('newest');
+  await expect(subjects.first()).toContainText('Result 001');
+  await subjects.first().focus();
+  await page.keyboard.press('j');
+  await expect(subjects.nth(1)).toBeFocused();
+
+  await page.getByText('Search engines', { exact: true }).click();
+  const sweep = page.getByRole('region', { name: 'Search engine activity' });
+  await sweep.getByRole('button', { name: /BinSearch/ }).click();
+  await expect(page.getByRole('heading', { name: '1 post found' })).toBeVisible();
+  await expect(subjects).toHaveCount(1);
+  await expect(subjects.first()).toContainText('Result 120');
+  await expect(results.getByText(/Showing \d+ of \d+ posts/)).toHaveCount(0);
+  await results.getByRole('button', { name: 'Clear BinSearch filter' }).click();
+
+  await results.getByRole('button', { name: 'Show 50 more', exact: true }).click();
+  await expect(subjects).toHaveCount(100);
+  await expect(results.getByText('Showing 100 of 120 posts', { exact: true })).toBeVisible();
+  await results.getByRole('button', { name: 'Show 20 more', exact: true }).click();
+  await expect(subjects).toHaveCount(120);
+  await expect(results.getByText(/Showing \d+ of \d+ posts/)).toHaveCount(0);
+  await expect(results.getByRole('button', { name: /Show \d+ more/ })).toHaveCount(0);
+});

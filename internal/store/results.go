@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
@@ -26,6 +27,76 @@ const resultSelect = `SELECT id, job_id,
 	subject, poster, posted_at, size, files, groups_json, ref_json,
 	COALESCE(nzb_sha256, ''), COALESCE(msgset_hash, ''), complete, COALESCE(canonical_id, '')
 	FROM results AS result`
+
+var ErrInvalidResultCursor = errors.New("invalid result cursor")
+
+func (s *Store) JobResults(ctx context.Context, jobID string, limit int, cursor string) (domain.ResultPage, error) {
+	if limit <= 0 || limit == math.MaxInt {
+		return domain.ResultPage{}, errors.New("invalid result limit")
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return domain.ResultPage{}, fmt.Errorf("begin result page read: %w", err)
+	}
+	defer tx.Rollback()
+
+	var jobExists int
+	err = tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM jobs WHERE id = ?)`, jobID).Scan(&jobExists)
+	if err != nil {
+		return domain.ResultPage{}, fmt.Errorf("check result page job: %w", err)
+	}
+	if jobExists == 0 {
+		return domain.ResultPage{}, ErrNotFound
+	}
+
+	cursorPosition := -1
+	if cursor != "" {
+		err = tx.QueryRowContext(ctx, `SELECT position FROM results WHERE job_id = ? AND id = ?`, jobID, cursor).Scan(&cursorPosition)
+		if errors.Is(err, sql.ErrNoRows) {
+			return domain.ResultPage{}, ErrInvalidResultCursor
+		}
+		if err != nil {
+			return domain.ResultPage{}, fmt.Errorf("read result cursor: %w", err)
+		}
+	}
+
+	page := domain.ResultPage{Results: []domain.Result{}}
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM results WHERE job_id = ? AND canonical_id IS NULL`, jobID).Scan(&page.Total); err != nil {
+		return domain.ResultPage{}, fmt.Errorf("count job results: %w", err)
+	}
+
+	var rows *sql.Rows
+	if cursor == "" {
+		rows, err = tx.QueryContext(ctx, resultSelect+` WHERE job_id = ? AND canonical_id IS NULL
+			ORDER BY position, id LIMIT ?`, jobID, limit+1)
+	} else {
+		rows, err = tx.QueryContext(ctx, resultSelect+` WHERE job_id = ? AND canonical_id IS NULL
+			AND (position > ? OR (position = ? AND id > ?))
+			ORDER BY position, id LIMIT ?`, jobID, cursorPosition, cursorPosition, cursor, limit+1)
+	}
+	if err != nil {
+		return domain.ResultPage{}, fmt.Errorf("list job result page: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		result, err := scanResult(rows)
+		if err != nil {
+			return domain.ResultPage{}, err
+		}
+		page.Results = append(page.Results, *result)
+	}
+	if err := rows.Err(); err != nil {
+		return domain.ResultPage{}, fmt.Errorf("iterate job result page: %w", err)
+	}
+	if len(page.Results) > limit {
+		page.Results = page.Results[:limit]
+		page.NextCursor = page.Results[len(page.Results)-1].ID
+	}
+	if err := tx.Commit(); err != nil {
+		return domain.ResultPage{}, fmt.Errorf("finish result page read: %w", err)
+	}
+	return page, nil
+}
 
 // GetResult loads a result's own metadata, reference and cache, including for a duplicate ID.
 func (s *Store) GetResult(ctx context.Context, id string) (*domain.Result, error) {

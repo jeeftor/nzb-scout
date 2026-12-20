@@ -206,3 +206,51 @@ func TestDedupeMigrationPreservesPreviouslyCachedResults(t *testing.T) {
 		t.Fatalf("migration did not preserve duplicate metadata: %+v, %v", alias, err)
 	}
 }
+
+func TestJobResultsPagesCanonicalResultsInStoredOrder(t *testing.T) {
+	database, err := Open(t.Context(), t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+
+	seedResultJob(t, database, "job",
+		resultFixture("alpha", "nzbindex"), resultFixture("beta", "easynews"),
+		resultFixture("gamma", "nzbindex"), resultFixture("delta", "binsearch"))
+	cacheResult(t, database, "beta", "beta-archive", "same-articles")
+	cacheResult(t, database, "alpha", "alpha-archive", "same-articles")
+
+	first, err := database.JobResults(t.Context(), "job", 2, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Total != 3 || len(first.Results) != 2 || first.Results[0].ID != "beta" || first.Results[1].ID != "gamma" ||
+		first.NextCursor != "gamma" {
+		t.Fatalf("unexpected first result page: %+v", first)
+	}
+	second, err := database.JobResults(t.Context(), "job", 2, first.NextCursor)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.Total != 3 || len(second.Results) != 1 || second.Results[0].ID != "delta" || second.NextCursor != "" {
+		t.Fatalf("unexpected second result page: %+v", second)
+	}
+	empty, err := database.JobResults(t.Context(), "job", 2, second.Results[0].ID)
+	if err != nil || empty.Total != 3 || len(empty.Results) != 0 || empty.NextCursor != "" {
+		t.Fatalf("unexpected empty result page: %+v, %v", empty, err)
+	}
+
+	if _, err := database.JobResults(t.Context(), "job", 2, "missing"); !errors.Is(err, ErrInvalidResultCursor) {
+		t.Fatalf("unknown cursor error = %v", err)
+	}
+	seedResultJob(t, database, "other-job", resultFixture("other-result", "nzbindex"))
+	if _, err := database.JobResults(t.Context(), "job", 2, "other-result"); !errors.Is(err, ErrInvalidResultCursor) {
+		t.Fatalf("cross-job cursor error = %v", err)
+	}
+	if _, err := database.JobResults(t.Context(), "missing-job", 2, ""); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("missing job error = %v", err)
+	}
+	if _, err := database.JobResults(t.Context(), "job", 0, ""); err == nil {
+		t.Fatal("zero limit unexpectedly succeeded")
+	}
+}
