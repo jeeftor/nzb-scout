@@ -110,17 +110,38 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 	if index.name == "binsearch" && query.LimitGroups {
 		params["group"] = query.Groups
 	}
-	body, err := index.get(ctx, index.searchPath+"?"+params.Encode(), "text/html", maxSearchSize)
-	if err != nil {
-		return nil, err
-	}
-	document, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
-	if err != nil {
-		return nil, &domain.EngineFailure{Code: "unrecognized_page"}
-	}
 	var results []domain.Result
 	seen := make(map[string]struct{})
 	now := time.Now().UTC()
+	for page := 0; page < maxIndexerPages; page++ {
+		if page > 0 {
+			params.Set("page", strconv.Itoa(page))
+		}
+		body, err := index.get(ctx, index.searchPath+"?"+params.Encode(), "text/html", maxSearchSize)
+		if err != nil {
+			return nil, err
+		}
+		document, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
+		if err != nil {
+			return nil, &domain.EngineFailure{Code: "unrecognized_page"}
+		}
+		matches, err := index.parseResults(ctx, document, seen, now)
+		if err != nil {
+			return nil, err
+		}
+		if len(matches) == 0 && !index.isMiss(document) {
+			return nil, &domain.EngineFailure{Code: "unrecognized_page"}
+		}
+		results = append(results, matches...)
+		if index.name != "binsearch" || !binSearchHasNextPage(document) {
+			break
+		}
+	}
+	return results, nil
+}
+
+func (index *PublicIndexer) parseResults(ctx context.Context, document *goquery.Document, seen map[string]struct{}, now time.Time) ([]domain.Result, error) {
+	var results []domain.Result
 	for _, row := range document.Find(index.selectors.rows).EachIter() {
 		if err := ctx.Err(); err != nil {
 			return nil, engineHTTPFailure(ctx, err)
@@ -146,10 +167,11 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 		}
 		results = append(results, result)
 	}
-	if len(results) > 0 || index.isMiss(document) {
-		return results, nil
-	}
-	return nil, &domain.EngineFailure{Code: "unrecognized_page"}
+	return results, nil
+}
+
+func binSearchHasNextPage(document *goquery.Document) bool {
+	return document.Find(`ul[aria-label="Pagination"] li.next a[aria-disabled="false"]`).Length() > 0
 }
 
 func (index *PublicIndexer) isMiss(document *goquery.Document) bool {

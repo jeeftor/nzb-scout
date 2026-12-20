@@ -3,6 +3,7 @@ package engines
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"reflect"
@@ -89,6 +90,59 @@ func TestNZBIndexSearchAndFetch(t *testing.T) {
 	}
 	if _, err := index.FetchNZB(t.Context(), domain.Result{Ref: "../unsafe"}); err == nil {
 		t.Fatal("unsafe collection ID was accepted")
+	}
+}
+
+func TestNZBIndexFollowsPagination(t *testing.T) {
+	index := NewNZBIndex("nzb-scout/test")
+	var requests int
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		query := request.URL.Query()
+		if request.URL.Path != "/api/search" || query.Get("q") != "fixture" || !reflect.DeepEqual(query["groups"], []string{"example.group"}) {
+			t.Fatalf("unexpected search request: %s", request.URL)
+		}
+		page, numbered := query["page"]
+		switch {
+		case !numbered:
+			return indexFixture(http.StatusOK, `{"data":{"content":[
+				{"id":"first-page-a","name":"first"},{"id":"first-page-b","name":"second"}
+			],"page":{"size":2,"number":0,"totalElements":3,"totalPages":2}},"error":false}`), nil
+		case len(page) == 1 && page[0] == "1":
+			return indexFixture(http.StatusOK, `{"data":{"content":[
+				{"id":"second-page","name":"third"}
+			],"page":{"size":2,"number":1,"totalElements":3,"totalPages":2}},"error":false}`), nil
+		default:
+			t.Fatalf("unexpected page parameters %v", page)
+			return nil, errors.New("unexpected page")
+		}
+	})
+
+	results, err := index.Search(t.Context(), domain.Query{Header: "fixture", Groups: []string{"example.group"}}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != 2 || len(results) != 3 || results[0].Ref != "first-page-a" || results[1].Ref != "first-page-b" || results[2].Ref != "second-page" {
+		t.Fatalf("pagination returned %d results in %d requests: %+v", len(results), requests, results)
+	}
+}
+
+func TestNZBIndexPaginationIsBounded(t *testing.T) {
+	index := NewNZBIndex("nzb-scout/test")
+	var requests int
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		page := requests
+		requests++
+		return indexFixture(http.StatusOK, fmt.Sprintf(`{"data":{"content":[{"id":"fixture-%02d","name":"match"}],
+			"page":{"size":1,"number":%d,"totalElements":1000,"totalPages":1000}},"error":false}`, page, page)), nil
+	})
+
+	results, err := index.Search(t.Context(), domain.Query{Header: "fixture"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if requests != maxIndexerPages || len(results) != maxIndexerPages {
+		t.Fatalf("pagination made %d requests for %d results, want %d", requests, len(results), maxIndexerPages)
 	}
 }
 

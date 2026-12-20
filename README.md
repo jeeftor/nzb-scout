@@ -40,7 +40,7 @@ docker run -d --name nzb-scout --read-only --restart unless-stopped \
   -p 127.0.0.1:8080:8080 \
   -v nzb-scout-config:/config \
   -v nzb-scout-data:/data \
-  ghcr.io/jeeftor/nzb-scout:1.0.0
+  ghcr.io/jeeftor/nzb-scout:1.0.1
 ```
 
 1. Open [http://127.0.0.1:8080/](http://127.0.0.1:8080/) on the Docker host. Select **Start searching** if shown, then enter a known Usenet header or paste an NZBLNK. Choose **Search** if the search has not already started.
