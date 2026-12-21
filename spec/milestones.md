@@ -179,4 +179,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M119 | **Paginated job results** (api.md, ui.md). Add cursor pagination for canonical results within a job and render large Search result lists in batches without changing global sort or filter semantics. | Verify page bounds, cursor validation and ordering, duplicate exclusion, compatibility of embedded job results, batched rendering, keyboard actions, filters, sorts, and live updates. |
 
+| M120 | **Search result limits and numbered pages** (api.md, engines.md, ui.md). Add an optional per-search maximum result count with explicit truncation metadata, and replace incremental row batching with numbered Search pagination while preserving global sort and filter semantics. | Verify input validation, URL round trips, engine stopping and skipped states, truncation persistence and notices, duplicate interaction, page bounds and sizes, keyboard actions, filters, sorts, live updates, and backward compatibility when no limit is set. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

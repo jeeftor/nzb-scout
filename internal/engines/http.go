@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
 )
@@ -13,6 +14,25 @@ import (
 // maxIndexerPages bounds sequential public-indexer pagination. At the indexers'
 // current 25 rows per page, 40 pages contain at most 1,000 rows.
 const maxIndexerPages = 40
+
+// resultLimitExceeded reports whether paginating indexers have fetched enough
+// rows to prove that the job-level cap truncates post-filter candidates. An
+// exact match requires one more row or page because the indexer cannot tell the
+// orchestrator whether additional matches remain.
+func resultLimitExceeded(query domain.Query, results []domain.Result) bool {
+	if query.MaxResults <= 0 {
+		return false
+	}
+	matching := 0
+	for _, result := range results {
+		if !query.LimitGroups || slices.ContainsFunc(result.Groups, func(group string) bool {
+			return slices.Contains(query.Groups, group)
+		}) {
+			matching++
+		}
+	}
+	return matching > query.MaxResults
+}
 
 func readEngineHTTP(client *http.Client, request *http.Request, maxSize int64) ([]byte, error) {
 	response, err := client.Do(request)

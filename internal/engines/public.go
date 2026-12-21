@@ -133,7 +133,8 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 			return nil, &domain.EngineFailure{Code: "unrecognized_page"}
 		}
 		results = append(results, matches...)
-		if index.name != "binsearch" || !binSearchHasNextPage(document) {
+		if index.name != "binsearch" || !binSearchHasNextPage(document) ||
+			(resultLimitExceeded(query, results)) {
 			break
 		}
 	}

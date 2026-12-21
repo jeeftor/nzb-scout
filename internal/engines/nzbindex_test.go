@@ -127,6 +127,32 @@ func TestNZBIndexFollowsPagination(t *testing.T) {
 	}
 }
 
+func TestNZBIndexProbesExactMaxResultsThenStops(t *testing.T) {
+	index := NewNZBIndex("nzb-scout/test")
+	var requests int
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		page, numbered := request.URL.Query()["page"]
+		switch {
+		case !numbered:
+			return indexFixture(http.StatusOK, `{"data":{"content":[
+				{"id":"first-page-a","name":"first"},{"id":"first-page-b","name":"second"}
+			],"page":{"size":2,"number":0,"totalElements":3,"totalPages":2}},"error":false}`), nil
+		case len(page) == 1 && page[0] == "1":
+			return indexFixture(http.StatusOK, `{"data":{"content":[
+				{"id":"second-page","name":"third"}
+			],"page":{"size":2,"number":1,"totalElements":3,"totalPages":2}},"error":false}`), nil
+		default:
+			return nil, errors.New("unexpected page")
+		}
+	})
+
+	results, err := index.Search(t.Context(), domain.Query{Header: "fixture", MaxResults: 2}, nil)
+	if err != nil || requests != 2 || len(results) != 3 || results[2].Ref != "second-page" {
+		t.Fatalf("limited pagination returned %d results in %d requests: %v", len(results), requests, err)
+	}
+}
+
 func TestNZBIndexPaginationIsBounded(t *testing.T) {
 	index := NewNZBIndex("nzb-scout/test")
 	var requests int

@@ -86,7 +86,8 @@ func (index *NZBIndex) Search(ctx context.Context, query domain.Query, _ func(in
 			return nil, &domain.EngineFailure{Code: "invalid_response"}
 		}
 		results = append(results, matches...)
-		if len(matches) == 0 || metadata == nil || metadata.TotalPages <= page+1 {
+		if len(matches) == 0 || metadata == nil || metadata.TotalPages <= page+1 ||
+			(resultLimitExceeded(query, results)) {
 			break
 		}
 	}

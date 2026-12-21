@@ -24,9 +24,10 @@ type storedQuery struct {
 }
 
 type storedOutcome struct {
-	Hit   *domain.Hit         `json:"hit,omitempty"`
-	Send  *domain.SendOutcome `json:"send,omitempty"`
-	Error *domain.Problem     `json:"error,omitempty"`
+	Hit              *domain.Hit         `json:"hit,omitempty"`
+	Send             *domain.SendOutcome `json:"send,omitempty"`
+	Error            *domain.Problem     `json:"error,omitempty"`
+	ResultsTruncated bool                `json:"resultsTruncated,omitempty"`
 }
 
 // CreateJob saves the initial job before it starts. SaveJob adds any results.
@@ -92,6 +93,7 @@ func readJob(ctx context.Context, tx *sql.Tx, id string) (*domain.Job, error) {
 		return nil, fmt.Errorf("decode job outcome: %w", err)
 	}
 	job.Hit, job.Send, job.Error = outcome.Hit, outcome.Send, outcome.Error
+	job.ResultsTruncated = outcome.ResultsTruncated
 	job.CreatedAt, err = time.Parse(time.RFC3339Nano, createdAt)
 	if err != nil {
 		return nil, fmt.Errorf("decode job creation time: %w", err)
@@ -199,7 +201,7 @@ func encodeJobState(job *domain.Job) (string, string, error) {
 	if err != nil {
 		return "", "", fmt.Errorf("encode job engines: %w", err)
 	}
-	outcome, err := json.Marshal(storedOutcome{Hit: job.Hit, Send: job.Send, Error: job.Error})
+	outcome, err := json.Marshal(storedOutcome{Hit: job.Hit, Send: job.Send, Error: job.Error, ResultsTruncated: job.ResultsTruncated})
 	if err != nil {
 		return "", "", fmt.Errorf("encode job outcome: %w", err)
 	}

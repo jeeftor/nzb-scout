@@ -30,6 +30,7 @@ type queryInput struct {
 	SourceBoard   string   `json:"sourceBoard"`
 	LimitGroups   bool     `json:"limitGroups"`
 	DirectWorkers *int     `json:"directWorkers"`
+	MaxResults    *int     `json:"maxResults"`
 }
 
 type sendInput struct {
@@ -110,6 +111,16 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 			return domain.Query{}, nil, false, 0, invalidQuery("Choose one to eight Direct search workers.")
 		}
 		input.DirectWorkers = &workers
+	}
+	if raw, specified := values["max_results"]; specified {
+		if len(raw) != 1 {
+			return domain.Query{}, nil, false, 0, invalidQuery("Specify at most one maximum result count.")
+		}
+		maxResults, err := strconv.Atoi(raw[0])
+		if err != nil {
+			return domain.Query{}, nil, false, 0, invalidQuery("Set max_results to a whole number from 1 to 10000.")
+		}
+		input.MaxResults = &maxResults
 	}
 	input.LimitGroups, err = flag(values, "limit_groups")
 	if err != nil {
@@ -232,8 +243,16 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 			return domain.Query{}, invalidQuery("Choose one to eight Direct search workers.")
 		}
 	}
+	maxResults := 0
+	if input.MaxResults != nil {
+		maxResults = *input.MaxResults
+		if maxResults < 1 || maxResults > domain.MaxSearchResults {
+			return domain.Query{}, invalidQuery("Set max_results to a whole number from 1 to 10000.")
+		}
+	}
 	return domain.Query{
 		DirectWorkers: workers,
+		MaxResults:    maxResults,
 		Header:        input.Header, Title: input.Title, Password: input.Password, Groups: groups,
 		Date: input.Date, Engines: input.Engines, FirstHit: defaultFirstHit, LimitGroups: input.LimitGroups,
 		SourceURL: input.SourceURL, SourceBoard: input.SourceBoard,

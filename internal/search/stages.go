@@ -18,7 +18,22 @@ type stageUpdate struct {
 	failure  *domain.EngineFailure
 }
 
-func (s *Service) executeStage(current *run, job *domain.Job, plan []Registration, send *SendOptions) (failures int, stop bool) {
+type stageOutcome struct {
+	failures      int
+	finished      bool
+	limitReached  bool
+	discarded     bool
+	workRemaining bool
+}
+
+type resultOutcome struct {
+	finished     bool
+	limitReached bool
+	discarded    bool
+}
+
+func (s *Service) executeStage(current *run, job *domain.Job, plan []Registration, send *SendOptions) stageOutcome {
+	var outcome stageOutcome
 	ctx, cancel := context.WithCancel(current.ctx)
 	var workers sync.WaitGroup
 	defer func() {
@@ -30,7 +45,7 @@ func (s *Service) executeStage(current *run, job *domain.Job, plan []Registratio
 
 	for next, active := 0, 0; next < len(plan) || active > 0; {
 		if ctx.Err() != nil {
-			return failures, false
+			return outcome
 		}
 		end := min(len(plan), next+s.options.Limit-active)
 		if next < end {
@@ -42,7 +57,8 @@ func (s *Service) executeStage(current *run, job *domain.Job, plan []Registratio
 				events = append(events, engineTransition(name, state))
 			}
 			if err := s.save(job, events...); err != nil {
-				return failures, true
+				outcome.finished = true
+				return outcome
 			}
 			for _, registration := range plan[next:end] {
 				if current.engineStarts != nil {
@@ -57,11 +73,11 @@ func (s *Service) executeStage(current *run, job *domain.Job, plan []Registratio
 		var update stageUpdate
 		select {
 		case <-ctx.Done():
-			return failures, false
+			return outcome
 		case update = <-updates:
 		}
 		if ctx.Err() != nil {
-			return failures, false
+			return outcome
 		}
 		if update.state.Status == "" {
 			s.events.publish(job.ID, Event{Name: "progress", Data: update.progress})
@@ -69,20 +85,30 @@ func (s *Service) executeStage(current *run, job *domain.Job, plan []Registratio
 		}
 		active--
 		if update.state.Status == "error" {
-			failures++
+			outcome.failures++
 		}
-		if s.recordStageResult(current, job, send, update, cancel) {
-			return failures, true
+		result := s.recordStageResult(current, job, send, update, cancel)
+		outcome.discarded = outcome.discarded || result.discarded
+		if result.finished {
+			outcome.finished = true
+			return outcome
+		}
+		if result.limitReached {
+			outcome.limitReached = true
+			outcome.workRemaining = active > 0 || next < len(plan)
+			return outcome
 		}
 	}
-	return failures, false
+	return outcome
 }
 
-func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOptions, update stageUpdate, cancelStage context.CancelFunc) bool {
-	name, state, results := update.engine, update.state, update.results
+func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOptions, update stageUpdate, cancelStage context.CancelFunc) resultOutcome {
+	name, state, found := update.engine, update.state, update.results
+	results, limitReached, discarded := applyResultLimit(job, found)
+	outcome := resultOutcome{limitReached: limitReached, discarded: discarded}
 	job.Engines[name] = state
 	s.recordEngineCall(name, state.DurationMs, state.Error)
-	s.logEngineOutcome(name, "search", job.ID, "", state.DurationMs, len(results), update.failure)
+	s.logEngineOutcome(name, "search", job.ID, "", state.DurationMs, len(found), update.failure)
 	for i := range results {
 		results[i].ID = ulid.Make().String()
 		results[i].JobID = job.ID
@@ -106,13 +132,32 @@ func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOpt
 			job.Status = "done"
 			events = append(events, skipPending(job, name+" found a result.", current.engineStarts)...)
 			s.finish(job, events...)
-			return true
+			outcome.finished = true
+			return outcome
 		}
 	}
-	if err := s.save(job, events...); err != nil {
-		return true
+	if limitReached {
+		cancelStage()
 	}
-	return send != nil && job.Query.FirstHit && s.trySend(current, job, job.Results[firstNew:], *send, cancelStage)
+	if err := s.save(job, events...); err != nil {
+		outcome.finished = true
+		return outcome
+	}
+	outcome.finished = send != nil && job.Query.FirstHit && s.trySend(current, job, job.Results[firstNew:], *send, cancelStage)
+	return outcome
+}
+
+func applyResultLimit(job *domain.Job, results []domain.Result) ([]domain.Result, bool, bool) {
+	maxResults := job.Query.MaxResults
+	if maxResults <= 0 {
+		return results, false, false
+	}
+	remaining := max(maxResults-len(job.Results), 0)
+	if len(results) > remaining {
+		results = results[:remaining]
+		return results, true, true
+	}
+	return results, len(job.Results)+len(results) >= maxResults, false
 }
 
 func searchStageEngine(parent context.Context, registration Registration, query domain.Query, updates chan<- stageUpdate) {

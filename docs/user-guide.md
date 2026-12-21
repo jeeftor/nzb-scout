@@ -15,7 +15,7 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   version=1.1.0
+   version=1.2.0
    curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
    printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
@@ -37,7 +37,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-version=1.1.0
+version=1.2.0
 curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
@@ -74,7 +74,7 @@ The first time you open Search, **Get started** explains how to search and links
 ![The first-visit Search guide showing Start searching and links to optional setup](screenshots/getting-started.webp)
 
 1. Open **Search**, enter a known header, and optionally add a title and archive password. Pasting an NZBLNK into **Header** fills the form and starts searching. Open **Search from a URL** under **Search shortcuts** for examples. Use `/search?header=EXAMPLE%20POST&auto=0` to review the inputs before searching, `%20` for a space, and `%2B` for a literal plus sign.
-2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**.
+2. Select **Search**. Each result shows which engines found it, including all sources for merged results. Expand **Search engines** after a successful search to see which engines ran and filter results by engine. To compare all enabled engines, clear **Stop at first hit** under **Search engine options**. For a broad search, set **Max results** there; when the cap is reached, Scout warns that later matches or engine coverage may be missing. Large result lists use numbered pages, with 25, 50, or 100 rows per page.
 3. Select **Download NZB** to export the result. If you connected SABnzbd, select **Send to SABnzbd** and review the name, archive password, and category. On your first send, select **Start paused**, confirm the send, then check the job name, category, and paused state in SABnzbd. Resume the job there when you’re ready.
 
    <img src="screenshots/send-paused.webp" alt="Send to SABnzbd drawer with the fixture category selected and Start paused checked" width="460">
