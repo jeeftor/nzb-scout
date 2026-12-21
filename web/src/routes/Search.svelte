@@ -253,8 +253,7 @@
     sourceBoard = outer.get('source_board') ?? ''
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
     const inputParams = link ? linkQuery(link) ?? new URLSearchParams() : outer
-    const searchEntry = url.pathname !== '/nzblnk'
-    fillFromURL(inputParams, searchEntry)
+    fillFromURL(inputParams, !link)
     const limits = outer.getAll('limit_groups')
     if (limits.length > 1 || (limits.length === 1 && limits[0] !== '0' && limits[0] !== '1')) {
       error = 'Set limit_groups to 0 or 1.'
@@ -267,7 +266,7 @@
       return
     }
     directWorkers = workers.length ? Number(workers[0]) : defaultDirectWorkers
-    const resultLimit = searchEntry ? parseResultLimit(inputParams) : { value: null, valid: true }
+    const resultLimit = parseResultLimit(link ? outer : inputParams)
     if (!resultLimit.valid) {
       error = 'Set max_results to a whole number from 1 to 10000.'
       return

@@ -24,7 +24,7 @@ The equivalent URL is `/api/v1/search?header=XYZ&password=ijk&title=Jef%20is%20a
 
 Set `direct_workers` on a search URL or `directWorkers` in a JSON job request to choose one to eight workers for a local Direct search. Omit the field to use four. Saving or repeating a job preserves explicit choices. Dated live scans use their existing provider connection limits.
 
-Set `max_results` on a search URL or `maxResults` in a JSON job request to retain at most that many candidate results, from 1 to 10000. Omit the field for no additional cap. The cap is counted before exact duplicate merging. When it discards rows or omits engine coverage, job responses report `resultsTruncated: true`. Saving or repeating a job preserves explicit choices.
+Set `max_results` on a search URL or `maxResults` in a JSON job request to retain at most that many candidate results, from 1 to 10000. Omit the field for no additional cap. On `/nzblnk?link=…`, supply it as an outer nzb-scout parameter; it is not part of the NZBLNK format. The cap is counted before exact duplicate merging. When it discards rows or omits engine coverage, job responses report `resultsTruncated: true`. Saving or repeating a job preserves explicit choices.
 
 Set `limit_groups=1` on a search URL or `limitGroups: true` in a JSON job request to require the selected newsgroups. Use the explicit groups when supplied and configured groups otherwise. A strict search with neither returns `400 invalid_query`. Disabling the option keeps existing engine behavior, including how NZBIndex uses explicit groups. The existing NZBLNK format still carries its group list independently.
 

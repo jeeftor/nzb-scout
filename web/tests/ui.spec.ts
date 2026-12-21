@@ -3320,6 +3320,14 @@ test('Search accepts a max-results cap and shows truncation on saved jobs', asyn
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect.poll(() => searches).toEqual([expect.objectContaining({ header: 'EXAMPLE123', maxResults: 25 })]);
 
+  const link = 'nzblnk:?h=LINKED123';
+  await page.goto(`/nzblnk?auto=0&max_results=30&link=${encodeURIComponent(link)}`);
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(cap).toHaveValue('30');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => searches.length).toBe(2);
+  expect(searches[1]).toEqual(expect.objectContaining({ header: 'LINKED123', maxResults: 30 }));
+
   const truncatedJob: Job = {
     ...job,
     query: { ...job.query, maxResults: 25 },
