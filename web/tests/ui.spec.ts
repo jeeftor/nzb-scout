@@ -3309,7 +3309,91 @@ test('an embedded Send & Close posts ready and close messages to the embedder', 
   )).toContain('close');
 });
 
-test('large search results render in batches after global sorting and filtering', async ({ page }) => {
+test('Search accepts a max-results cap and shows truncation on saved jobs', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.goto('/search?header=EXAMPLE123&max_results=40&auto=0');
+  await page.getByText('Search engine options', { exact: false }).click();
+  const cap = page.getByLabel(/Max results/);
+  await expect(cap).toHaveValue('40');
+  await cap.fill('25');
+  await expect(page).toHaveURL(/max_results=25/);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => searches).toEqual([expect.objectContaining({ header: 'EXAMPLE123', maxResults: 25 })]);
+
+  const link = 'nzblnk:?h=LINKED123';
+  await page.goto(`/nzblnk?auto=0&max_results=30&link=${encodeURIComponent(link)}`);
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(cap).toHaveValue('30');
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect.poll(() => searches.length).toBe(2);
+  expect(searches[1]).toEqual(expect.objectContaining({ header: 'LINKED123', maxResults: 30 }));
+
+  const truncatedJob: Job = {
+    ...job,
+    query: { ...job.query, maxResults: 25 },
+    resultsTruncated: true,
+  };
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({ json: truncatedJob }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, (route) => route.fulfill({
+    contentType: 'text/event-stream', body: `event: snapshot\ndata: ${JSON.stringify(truncatedJob)}\n\n`,
+  }));
+  await page.goto(`/jobs/${jobId}`);
+  await expect(page.getByText('The maximum result limit (25) was reached. Additional matches or engine coverage may be missing.')).toBeVisible();
+  await page.getByRole('button', { name: 'Edit', exact: true }).click();
+  await page.getByText('Search engine options', { exact: false }).click();
+  await expect(page.getByLabel(/Max results/)).toHaveValue('25');
+});
+
+test('Search rejects invalid max-results URL values before searching', async ({ page }) => {
+  const { searches } = await mockAPI(page);
+  await page.goto('/search?header=EXAMPLE123&max_results=0');
+  await expect(page.getByRole('alert')).toContainText('Set max_results to a whole number from 1 to 10000.');
+  expect(searches).toEqual([]);
+
+  await page.goto('/search?header=EXAMPLE123&max_results=2&max_results=4');
+  await expect(page.getByRole('alert')).toContainText('Set max_results to a whole number from 1 to 10000.');
+  expect(searches).toEqual([]);
+});
+
+test('result pagination clamps when live updates shrink the result list', async ({ page }) => {
+  await mockAPI(page);
+  const rows = Array.from({ length: 60 }, (_, index) => ({
+    ...job.results[0],
+    id: `${resultId}-live-${index}`,
+    subject: `Result ${String(index + 1).padStart(3, '0')} EXAMPLE123`,
+    postedAt: new Date(Date.parse(createdAt) - index * 60_000).toISOString(),
+  }));
+  const liveJob: Job = { ...job, hit: undefined, results: rows };
+  let shrunk = false;
+  let releaseEvents!: () => void;
+  const eventsHeld = new Promise<void>((resolve) => { releaseEvents = resolve; });
+  await page.route(`**/api/v1/jobs/${jobId}`, (route) => route.fulfill({
+    json: { ...liveJob, results: shrunk ? rows.slice(0, 40) : rows },
+  }));
+  await page.route(`**/api/v1/jobs/${jobId}/events`, async (route) => {
+    await eventsHeld;
+    await route.fulfill({
+      contentType: 'text/event-stream',
+      body: `event: results\ndata: ${JSON.stringify({ results: rows.slice(0, 40) })}\n\n`,
+    });
+  });
+
+  await page.goto(`/jobs/${jobId}`);
+  const results = page.getByRole('region', { name: 'Search results' });
+  const subjects = results.locator('button.result-subject');
+  await results.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(results.getByText('Page 2 of 2', { exact: true })).toBeVisible();
+  await expect(subjects).toHaveCount(10);
+
+  shrunk = true;
+  releaseEvents();
+  await expect(page.getByRole('heading', { name: '40 posts found' })).toBeVisible();
+  await expect(subjects).toHaveCount(40);
+  await expect(subjects.first()).toContainText('Result 001');
+  await expect(results.getByText(/Page \d+ of \d+/)).toHaveCount(0);
+});
+
+test('large search results use numbered pages after global sorting and filtering', async ({ page }) => {
   await mockAPI(page);
   const manyJob: Job = {
     ...job,
@@ -3337,8 +3421,10 @@ test('large search results render in batches after global sorting and filtering'
   const subjects = results.locator('button.result-subject');
   await expect(page.getByRole('heading', { name: '120 posts found' })).toBeVisible();
   await expect(subjects).toHaveCount(50);
-  await expect(results.getByText('Showing 50 of 120 posts', { exact: true })).toBeVisible();
-  await expect(results.getByRole('button', { name: 'Show 50 more', exact: true })).toBeVisible();
+  await expect(results.getByText('Showing 1–50 of 120 posts', { exact: true })).toBeVisible();
+  await expect(results.getByText('Page 1 of 3', { exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Previous', exact: true })).toBeDisabled();
+  await expect(results.getByRole('button', { name: 'Next', exact: true })).toBeEnabled();
   await expect(subjects.filter({ hasText: 'Result 120' })).toHaveCount(0);
 
   await results.getByLabel('Sort').selectOption('size');
@@ -3349,20 +3435,32 @@ test('large search results render in batches after global sorting and filtering'
   await page.keyboard.press('j');
   await expect(subjects.nth(1)).toBeFocused();
 
+  await results.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(results.getByText('Showing 51–100 of 120 posts', { exact: true })).toBeVisible();
   await page.getByText('Search engines', { exact: true }).click();
   const sweep = page.getByRole('region', { name: 'Search engine activity' });
   await sweep.getByRole('button', { name: /BinSearch/ }).click();
   await expect(page.getByRole('heading', { name: '1 post found' })).toBeVisible();
   await expect(subjects).toHaveCount(1);
   await expect(subjects.first()).toContainText('Result 120');
-  await expect(results.getByText(/Showing \d+ of \d+ posts/)).toHaveCount(0);
+  await expect(results.getByText(/Showing \d+–\d+ of \d+ posts/)).toHaveCount(0);
   await results.getByRole('button', { name: 'Clear BinSearch filter' }).click();
+  await expect(results.getByText('Showing 1–50 of 120 posts', { exact: true })).toBeVisible();
 
-  await results.getByRole('button', { name: 'Show 50 more', exact: true }).click();
+  await results.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(subjects).toHaveCount(50);
+  await expect(subjects.first()).toContainText('Result 051');
+  await expect(results.getByText('Page 2 of 3', { exact: true })).toBeVisible();
+  await results.getByLabel('Per page').selectOption('100');
+  await expect(results.getByText('Page 1 of 2', { exact: true })).toBeVisible();
+  await expect(results.getByText('Showing 1–100 of 120 posts', { exact: true })).toBeVisible();
   await expect(subjects).toHaveCount(100);
-  await expect(results.getByText('Showing 100 of 120 posts', { exact: true })).toBeVisible();
-  await results.getByRole('button', { name: 'Show 20 more', exact: true }).click();
-  await expect(subjects).toHaveCount(120);
-  await expect(results.getByText(/Showing \d+ of \d+ posts/)).toHaveCount(0);
-  await expect(results.getByRole('button', { name: /Show \d+ more/ })).toHaveCount(0);
+  await results.getByRole('button', { name: 'Next', exact: true }).click();
+  await expect(subjects).toHaveCount(20);
+  await expect(subjects.first()).toContainText('Result 101');
+  await expect(results.getByText('Showing 101–120 of 120 posts', { exact: true })).toBeVisible();
+  await expect(results.getByRole('button', { name: 'Next', exact: true })).toBeDisabled();
+  await results.getByRole('button', { name: 'Previous', exact: true }).click();
+  await expect(subjects).toHaveCount(100);
+  await expect(subjects.first()).toContainText('Result 001');
 });

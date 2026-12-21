@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.0
+
+- Add an optional **Max results** search cap (1–10,000 candidates) across the Search form, browser URLs, JSON jobs, and one-shot searches. Reaching the cap cancels or skips remaining engine coverage, preserves the cap on repeat searches, and records `resultsTruncated` on the job; Search explains when additional matches may be missing. NZBIndex and BinSearch stop pagination once they have enough rows to enforce the cap, and exact duplicate merging still happens later.
+- Replace incremental **Show more** batching with numbered result pages. Search shows 50 rows per page by default, offers 25, 50, and 100 rows per page, keeps global engine filtering and sorting semantics, resets appropriately, and clamps the page when live result updates shrink the list.
+
+Userscript 1.0.18.
+
 ## 1.1.0
 
 - Add `GET /api/v1/jobs/{id}/results` with cursor-based pagination for canonical results within a search job. API clients can read up to 500 results per page and use the returned cursor for the next page; existing job responses still embed the complete result list.

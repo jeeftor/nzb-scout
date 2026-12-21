@@ -86,6 +86,10 @@ paths:
           in: query
           description: Worker count for local Direct search. The default is four.
           schema: {type: integer, minimum: 1, maximum: 8}
+        - name: max_results
+          in: query
+          description: Maximum candidate results to retain before exact duplicate merging. Omit for no additional cap.
+          schema: {type: integer, minimum: 1, maximum: 10000}
         - name: first_hit
           in: query
           schema: {type: boolean}
@@ -1360,6 +1364,7 @@ components:
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
         directWorkers: {type: integer, minimum: 1, maximum: 8, description: Worker count for local Direct search. The default is four.}
+        maxResults: {type: integer, minimum: 1, maximum: 10000, description: Maximum candidate results to retain before exact duplicate merging. Omit for no additional cap.}
         limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Query:
       type: object
@@ -1375,6 +1380,7 @@ components:
         engines: {type: array, items: {type: string}}
         firstHit: {type: boolean}
         directWorkers: {type: integer, minimum: 1, maximum: 8, description: Worker count for local Direct search. The default is four.}
+        maxResults: {type: integer, minimum: 1, maximum: 10000, description: Maximum candidate results retained before exact duplicate merging.}
         limitGroups: {type: boolean, description: Limit supported engines to explicit groups or configured defaults.}
     Result:
       type: object
@@ -1739,6 +1745,9 @@ components:
           type: array
           description: Canonical results. Exact duplicate aliases remain accessible by their original IDs.
           items: {$ref: '#/components/schemas/Result'}
+        resultsTruncated:
+          type: boolean
+          description: Whether maxResults caused additional matches or engine coverage to be omitted.
         createdAt: {type: string, format: date-time}
         finishedAt: {type: string, format: date-time}
         hit: {$ref: '#/components/schemas/Hit'}

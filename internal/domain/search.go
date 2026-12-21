@@ -14,9 +14,11 @@ func ValidSourceBoard(slug string) bool {
 }
 
 // DefaultDirectWorkers and MaxDirectWorkers bound local archive readers.
+// MaxSearchResults bounds the optional job result cap.
 const (
 	DefaultDirectWorkers = 4
 	MaxDirectWorkers     = 8
+	MaxSearchResults     = 10000
 )
 
 // Query specifies a header search. The archive password is private to the job.
@@ -32,6 +34,7 @@ type Query struct {
 	SourceBoard   string   `json:"sourceBoard,omitempty"`
 	LimitGroups   bool     `json:"limitGroups,omitempty"`
 	DirectWorkers int      `json:"directWorkers,omitempty"`
+	MaxResults    int      `json:"maxResults,omitempty"`
 }
 
 // Result is an indexer candidate. Its reference and cache hashes are internal.
@@ -86,16 +89,17 @@ type EngineState struct {
 
 // Job tracks the search and any one-shot send.
 type Job struct {
-	ID         string                 `json:"id"`
-	Status     string                 `json:"status"`
-	Query      Query                  `json:"query"`
-	Engines    map[string]EngineState `json:"engines"`
-	Results    []Result               `json:"results"`
-	CreatedAt  time.Time              `json:"createdAt"`
-	FinishedAt *time.Time             `json:"finishedAt,omitempty"`
-	Hit        *Hit                   `json:"hit,omitempty"`
-	Send       *SendOutcome           `json:"send,omitempty"`
-	Error      *Problem               `json:"error,omitempty"`
+	ID               string                 `json:"id"`
+	Status           string                 `json:"status"`
+	Query            Query                  `json:"query"`
+	Engines          map[string]EngineState `json:"engines"`
+	Results          []Result               `json:"results"`
+	ResultsTruncated bool                   `json:"resultsTruncated,omitempty"`
+	CreatedAt        time.Time              `json:"createdAt"`
+	FinishedAt       *time.Time             `json:"finishedAt,omitempty"`
+	Hit              *Hit                   `json:"hit,omitempty"`
+	Send             *SendOutcome           `json:"send,omitempty"`
+	Error            *Problem               `json:"error,omitempty"`
 }
 
 type ResultPage struct {

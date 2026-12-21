@@ -906,6 +906,8 @@ export interface components {
             firstHit?: boolean;
             /** @description Worker count for local Direct search. The default is four. */
             directWorkers?: number;
+            /** @description Maximum candidate results to retain before exact duplicate merging. Omit for no additional cap. */
+            maxResults?: number;
             /** @description Limit supported engines to explicit groups or configured defaults. */
             limitGroups?: boolean;
         };
@@ -920,6 +922,8 @@ export interface components {
             firstHit: boolean;
             /** @description Worker count for local Direct search. The default is four. */
             directWorkers?: number;
+            /** @description Maximum candidate results retained before exact duplicate merging. */
+            maxResults?: number;
             /** @description Limit supported engines to explicit groups or configured defaults. */
             limitGroups?: boolean;
         };
@@ -1336,6 +1340,8 @@ export interface components {
             };
             /** @description Canonical results. Exact duplicate aliases remain accessible by their original IDs. */
             results: components["schemas"]["Result"][];
+            /** @description Whether maxResults caused additional matches or engine coverage to be omitted. */
+            resultsTruncated?: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -1664,6 +1670,8 @@ export interface operations {
                 engines?: string[];
                 /** @description Worker count for local Direct search. The default is four. */
                 direct_workers?: number;
+                /** @description Maximum candidate results to retain before exact duplicate merging. Omit for no additional cap. */
+                max_results?: number;
                 first_hit?: boolean;
                 source_url?: components["schemas"]["SourceURL"];
                 source_board?: components["schemas"]["SourceBoard"];

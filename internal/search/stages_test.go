@@ -213,6 +213,149 @@ func TestConcurrentStageSendFallsThroughUnusableHitsAndUploadsOnce(t *testing.T)
 	}
 }
 
+func TestMaxResultsTruncatesAndSkipsRemainingEngines(t *testing.T) {
+	slowStarted, slowStopped := make(chan struct{}), make(chan struct{})
+	var laterCalls atomic.Int32
+	slow := stagedEngine{name: "nzbindex", search: func(ctx context.Context) ([]domain.Result, error) {
+		close(slowStarted)
+		<-ctx.Done()
+		close(slowStopped)
+		return nil, ctx.Err()
+	}}
+	fast := stagedEngine{name: "binsearch", search: func(ctx context.Context) ([]domain.Result, error) {
+		select {
+		case <-slowStarted:
+			return []domain.Result{{Ref: "one"}, {Ref: "two"}, {Ref: "three"}}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}}
+	later := stagedEngine{name: "easynews", search: func(context.Context) ([]domain.Result, error) {
+		laterCalls.Add(1)
+		return []domain.Result{{Ref: "later"}}, nil
+	}}
+	plan := []Registration{{Engine: slow, Timeout: 5 * time.Second}, {Engine: fast, Timeout: time.Second}, {Engine: later, Stage: 1, Timeout: time.Second}}
+	database, service := stageFixtureService(t, plan, nil, 2)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", MaxResults: 2}, nil)
+	if len(job.Results) != 2 || !job.ResultsTruncated || job.Hit == nil || job.Hit.ResultID != job.Results[0].ID {
+		t.Fatalf("limited job = %+v", job)
+	}
+	if state := job.Engines["binsearch"]; state.Status != "found" || state.Count != 3 {
+		t.Fatalf("truncated engine state = %+v", state)
+	}
+	select {
+	case <-slowStopped:
+	default:
+		t.Fatal("the result limit did not cancel the running sibling")
+	}
+	for _, name := range []string{"nzbindex", "easynews"} {
+		state := job.Engines[name]
+		if state.Status != "skipped" || state.Error != "The result limit was reached." {
+			t.Errorf("%s final state = %+v", name, state)
+		}
+	}
+	if laterCalls.Load() != 0 {
+		t.Fatal("a later stage ran after the result limit")
+	}
+}
+
+func TestMaxResultsTruncatesFirstHitResults(t *testing.T) {
+	engine := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "one"}, {Ref: "two"}, {Ref: "three"}}, nil
+	}}
+	database, service := stageFixtureService(t, []Registration{{Engine: engine, Timeout: time.Second}}, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", FirstHit: true, MaxResults: 2}, nil)
+	if job.Status != "done" || len(job.Results) != 2 || !job.ResultsTruncated || job.Hit == nil {
+		t.Fatalf("first-hit limited job = %+v", job)
+	}
+	stored, err := database.GetJob(t.Context(), job.ID)
+	if err != nil || !stored.ResultsTruncated || len(stored.Results) != 2 {
+		t.Fatalf("stored first-hit limited job = %+v (%v)", stored, err)
+	}
+}
+
+func TestMaxResultsFirstHitExactCapIsNaturalCompletion(t *testing.T) {
+	first := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "one"}, {Ref: "two"}}, nil
+	}}
+	later := stagedEngine{name: "easynews", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "later"}}, nil
+	}}
+	plan := []Registration{{Engine: first, Timeout: time.Second}, {Engine: later, Stage: 1, Timeout: time.Second}}
+	database, service := stageFixtureService(t, plan, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", FirstHit: true, MaxResults: 2}, nil)
+	if len(job.Results) != 2 || job.ResultsTruncated || job.Engines["easynews"].Status != "skipped" ||
+		job.Engines["easynews"].Error != "nzbindex found a result." {
+		t.Fatalf("first-hit exact job = %+v", job)
+	}
+}
+
+func TestMaxResultsReachedExactlySkipsLaterCoverage(t *testing.T) {
+	var laterCalls atomic.Int32
+	first := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "one"}, {Ref: "two"}}, nil
+	}}
+	later := stagedEngine{name: "easynews", search: func(context.Context) ([]domain.Result, error) {
+		laterCalls.Add(1)
+		return nil, nil
+	}}
+	plan := []Registration{{Engine: first, Timeout: time.Second}, {Engine: later, Stage: 1, Timeout: time.Second}}
+	database, service := stageFixtureService(t, plan, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", MaxResults: 2}, nil)
+	if len(job.Results) != 2 || !job.ResultsTruncated || laterCalls.Load() != 0 ||
+		job.Engines["easynews"].Status != "skipped" || job.Engines["easynews"].Error != "The result limit was reached." {
+		t.Fatalf("coverage-limited job = %+v, later calls = %d", job, laterCalls.Load())
+	}
+}
+
+func TestMaxResultsExactlyReachedWithoutOmissionIsNotTruncated(t *testing.T) {
+	engine := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "one"}, {Ref: "two"}}, nil
+	}}
+	database, service := stageFixtureService(t, []Registration{{Engine: engine, Timeout: time.Second}}, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", MaxResults: 2}, nil)
+	if len(job.Results) != 2 || job.ResultsTruncated {
+		t.Fatalf("exactly limited job = %+v", job)
+	}
+}
+
+func TestMaxResultsAppliesAfterStrictGroupFiltering(t *testing.T) {
+	const group = "alt.binaries.selected"
+	engine := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{
+			{Ref: "outside", Groups: []string{"alt.binaries.other"}},
+			{Ref: "inside-one", Groups: []string{group}},
+			{Ref: "inside-two", Groups: []string{group}},
+		}, nil
+	}}
+	database, service := stageFixtureService(t, []Registration{{Engine: engine, Timeout: time.Second}}, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", Groups: []string{group}, LimitGroups: true, MaxResults: 1}, nil)
+	if len(job.Results) != 1 || job.Results[0].Ref != "inside-one" || !job.ResultsTruncated {
+		t.Fatalf("strict limited job = %+v", job)
+	}
+}
+
+func TestMaxResultsCountsCandidatesBeforeExactDuplicateMerging(t *testing.T) {
+	engine := eventFixtureEngine("nzbindex")
+	engine.search = func(context.Context) ([]domain.Result, error) {
+		return []domain.Result{{Ref: "one"}, {Ref: "two"}, {Ref: "three"}}, nil
+	}
+	database, service := stageFixtureService(t, []Registration{{Engine: engine, Timeout: time.Second}}, nil, 1)
+	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", Title: "fixture", MaxResults: 2}, nil)
+	if len(job.Results) != 2 || !job.ResultsTruncated {
+		t.Fatalf("limited duplicate candidates = %+v", job)
+	}
+	for _, result := range job.Results {
+		if _, _, err := service.NZB(t.Context(), result.ID, false); err != nil {
+			t.Fatalf("cache duplicate candidate: %v", err)
+		}
+	}
+	stored, err := database.GetJob(t.Context(), job.ID)
+	if err != nil || len(stored.Results) != 1 || !stored.ResultsTruncated {
+		t.Fatalf("canonical limited job = %+v (%v)", stored, err)
+	}
+}
+
 func TestPrecachedStagePublishesCanonicalResultsBeforeDone(t *testing.T) {
 	normalized, err := nzb.Normalize([]byte(stagedNZB), "fixture", "")
 	if err != nil {

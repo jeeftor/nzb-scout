@@ -59,6 +59,7 @@
   const defaultDirectWorkers = 4
   const directWorkerChoices = [1, 2, 3, 4, 5, 6, 7, 8]
   let directWorkers = $state(defaultDirectWorkers)
+  let maxResults = $state<number | null>(null)
   let category = $state('')
   let confirmSend = $state(false)
   let editing = $state(true)
@@ -87,8 +88,9 @@
   let noticeTimer: ReturnType<typeof setTimeout>
   let resultsArea = $state<HTMLElement>()
   let headerInput = $state<HTMLInputElement>()
-  const resultBatchSize = 50
-  let visibleResults = $state(resultBatchSize)
+  const resultPageSizes = [25, 50, 100]
+  let resultsPerPage = $state(50)
+  let resultPage = $state(1)
   const noMatches = $derived(job?.status === 'done' && job.results.length === 0)
   const directFailureShown = $derived(job?.error?.code === 'engine_failed' &&
     Object.keys(job.engines).length === 1 && !!job.engines.directsearch?.error)
@@ -109,8 +111,15 @@
       if (sort === 'complete') return (completeness(right) ?? -1) - (completeness(left) ?? -1)
       return Date.parse(right.postedAt) - Date.parse(left.postedAt)
     }))
-  let displayed = $derived(shown.slice(0, visibleResults))
-  const hiddenResults = $derived(Math.max(shown.length - displayed.length, 0))
+  const resultPageCount = $derived(Math.max(Math.ceil(shown.length / resultsPerPage), 1))
+  const currentResultPage = $derived(Math.min(resultPage, resultPageCount))
+  const firstResultIndex = $derived((currentResultPage - 1) * resultsPerPage)
+  let displayed = $derived(shown.slice(firstResultIndex, firstResultIndex + resultsPerPage))
+  const lastResultIndex = $derived(firstResultIndex + displayed.length)
+
+  $effect(() => {
+    if (resultPage > resultPageCount) resultPage = resultPageCount
+  })
 
   onMount(() => {
     const searchPage = url.pathname === '/' || url.pathname === '/search'
@@ -181,12 +190,13 @@
     return match ? new URLSearchParams(match[1]) : null
   }
 
-  function fillFromURL(params: URLSearchParams) {
+  function fillFromURL(params: URLSearchParams, includeResultLimit = true) {
     header = params.get('header') ?? params.get('h') ?? ''
     title = params.get('title') ?? params.get('t') ?? ''
     password = params.get('password') ?? params.get('p') ?? ''
     groups = params.has('group') ? params.getAll('group') : params.getAll('g')
     date = params.get('date') ?? params.get('d') ?? ''
+    if (includeResultLimit) maxResults = parseResultLimit(params).value
     if (params.has('engines')) {
       selectedEngines = (params.get('engines') ?? '').split(',').filter(Boolean)
       enginesPicked = true
@@ -196,6 +206,14 @@
       firstHit = choice === 'true'
       firstHitPicked = true
     }
+  }
+
+  function parseResultLimit(params: URLSearchParams) {
+    const values = params.getAll('max_results')
+    const parsed = values.length ? Number(values[0]) : null
+    const valid = values.length <= 1 && (values.length === 0 ||
+      (/^\d+$/.test(values[0]) && parsed !== null && parsed >= 1 && parsed <= 10000))
+    return { value: valid ? parsed : null, valid }
   }
 
   async function initialise(activeServices: Promise<Capabilities | null>, groupSettings: Promise<void>, signal: AbortSignal) {
@@ -214,6 +232,7 @@
         sourceUrl = query.sourceUrl ?? ''
         sourceBoard = query.sourceBoard ?? ''
         directWorkers = query.directWorkers ?? defaultDirectWorkers
+        maxResults = query.maxResults ?? null
         firstHit = query.firstHit
         firstHitPicked = true
         if (query.engines?.length) {
@@ -233,7 +252,8 @@
     sourceUrl = outer.get('source_url') ?? ''
     sourceBoard = outer.get('source_board') ?? ''
     const link = url.pathname === '/nzblnk' ? outer.get('link') : null
-    fillFromURL(link ? linkQuery(link) ?? new URLSearchParams() : outer)
+    const inputParams = link ? linkQuery(link) ?? new URLSearchParams() : outer
+    fillFromURL(inputParams, !link)
     const limits = outer.getAll('limit_groups')
     if (limits.length > 1 || (limits.length === 1 && limits[0] !== '0' && limits[0] !== '1')) {
       error = 'Set limit_groups to 0 or 1.'
@@ -246,6 +266,12 @@
       return
     }
     directWorkers = workers.length ? Number(workers[0]) : defaultDirectWorkers
+    const resultLimit = parseResultLimit(link ? outer : inputParams)
+    if (!resultLimit.valid) {
+      error = 'Set max_results to a whole number from 1 to 10000.'
+      return
+    }
+    maxResults = resultLimit.value
     category = outer.get('cat') ?? ''
     const wantsSend = outer.get('send') === '1'
     confirmSend = wantsSend && !canAutoSend
@@ -297,6 +323,7 @@
       engines: enginesPicked && selectedEngines.length ? [...selectedEngines] : undefined,
       firstHit: firstHitPicked ? firstHit : undefined,
       directWorkers: directWorkers === defaultDirectWorkers ? undefined : directWorkers,
+      maxResults: maxResults ?? undefined,
     }
   }
 
@@ -313,6 +340,7 @@
     if (query.engines?.length) params.set('engines', query.engines.join(','))
     if (query.firstHit !== undefined) params.set('first_hit', String(query.firstHit))
     if (query.directWorkers !== undefined) params.set('direct_workers', String(query.directWorkers))
+    if (query.maxResults !== undefined) params.set('max_results', String(query.maxResults))
     return params
   }
 
@@ -341,7 +369,7 @@
     }
     await runSearch(() => automaticSend
       ? startAutomaticSend(query)
-      : post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard && query.directWorkers === undefined ? { nzblnk: link } : query))
+      : post<Job>('/api/v1/jobs', link && !query.limitGroups && !query.sourceUrl && !query.sourceBoard && query.directWorkers === undefined && query.maxResults === undefined ? { nzblnk: link } : query))
   }
 
   async function repeatSearch() {
@@ -396,7 +424,7 @@
 
   function attach(next: Job) {
     source?.close()
-    visibleResults = resultBatchSize
+    resultPage = 1
     scan = undefined
     checks = {}
     activeChecks = {}
@@ -528,8 +556,14 @@
     return `${row.checked} of ${row.total} checked`
   }
 
-  function showMoreResults() {
-    visibleResults += resultBatchSize
+  function setEngineFilter(value: string) {
+    filter = value
+    resultPage = 1
+  }
+
+  function setResultsPerPage(value: number) {
+    resultsPerPage = value
+    resultPage = 1
   }
 
   function message(failure: unknown, fallback: string) {
@@ -549,7 +583,7 @@
     event.preventDefault()
     sourceUrl = ''
     sourceBoard = ''
-    fillFromURL(values)
+    fillFromURL(values, false)
     confirmSend = false
     flash('Filled from nzblnk link')
     void start(clipboard.replace(/^web\+/i, ''))
@@ -778,7 +812,7 @@
         <summary>Search engines</summary>
         <SearchSweep
           job={current} {engines} {filter} {scan}
-          onFilter={(value) => { filter = value }}
+          onFilter={setEngineFilter}
         />
       </details>
     {/if}
@@ -862,6 +896,18 @@
             </select>
           </label>
         {/if}
+        <label class="max-results">Max results <small>Optional</small>
+          <input
+            type="number" min="1" max="10000" step="1" placeholder="Unlimited"
+            value={maxResults ?? ''}
+            oninput={(event) => {
+              const next = event.currentTarget.valueAsNumber
+              maxResults = event.currentTarget.value === '' || Number.isNaN(next) ? null : next
+              syncURL()
+            }}
+          />
+        </label>
+        <p class="muted query-note">Leave empty for no additional cap. Reaching the cap can omit later matches or engine coverage.</p>
         <label class="inline-checkbox"><input type="checkbox" bind:checked={firstHit} onchange={() => { firstHitPicked = true; syncURL() }} /> Stop at first hit</label>
         <div class="group-options">
           <fieldset class="search-group-options">
@@ -987,11 +1033,16 @@
             <p>Download the NZB for manual import, or <a href="/settings">connect SABnzbd</a> to send it from nzb-scout.</p>
           </div>
         {/if}
+        {#if job.resultsTruncated}
+          <div class="search-notice" role="status">
+            <p>The maximum result limit{job.query.maxResults ? ` (${job.query.maxResults})` : ''} was reached. Additional matches or engine coverage may be missing.</p>
+          </div>
+        {/if}
         <div class="results-toolbar">
           <h2>{shown.length} {shown.length === 1 ? 'post' : 'posts'} found</h2>
           <div class="results-tools">
             {#if filter && shown.length}
-              <button type="button" class="button-ghost" aria-label={`Clear ${engineName(filter)} filter`} onclick={() => { filter = '' }}>{engineName(filter)} ×</button>
+              <button type="button" class="button-ghost" aria-label={`Clear ${engineName(filter)} filter`} onclick={() => setEngineFilter('')}>{engineName(filter)} ×</button>
             {/if}
             <label>Sort
               <select bind:value={sort}>
@@ -1004,7 +1055,7 @@
           </div>
         </div>
         {#if filter && !shown.length}
-          <p class="empty-state">This engine has no matches. <button class="button-ghost" type="button" onclick={() => { filter = '' }}>Clear filter</button></p>
+          <p class="empty-state">This engine has no matches. <button class="button-ghost" type="button" onclick={() => setEngineFilter('')}>Clear filter</button></p>
         {:else}
           <table class="result-table">
             <thead>
@@ -1099,10 +1150,19 @@
               {/each}
             </tbody>
           </table>
-          {#if hiddenResults}
+          {#if resultPageCount > 1}
             <div class="results-pagination">
-              <p>Showing {displayed.length} of {shown.length} {shown.length === 1 ? 'post' : 'posts'}</p>
-              <button type="button" class="button-ghost" onclick={showMoreResults}>Show {Math.min(resultBatchSize, hiddenResults)} more</button>
+              <p>Showing {firstResultIndex + 1}–{lastResultIndex} of {shown.length} {shown.length === 1 ? 'post' : 'posts'}</p>
+              <div class="results-page-controls">
+                <label>Per page
+                  <select value={resultsPerPage} onchange={(event) => setResultsPerPage(Number(event.currentTarget.value))}>
+                    {#each resultPageSizes as size (size)}<option value={size}>{size}</option>{/each}
+                  </select>
+                </label>
+                <button type="button" class="button-ghost" disabled={currentResultPage === 1} onclick={() => { resultPage = currentResultPage - 1 }}>Previous</button>
+                <span>Page {currentResultPage} of {resultPageCount}</span>
+                <button type="button" class="button-ghost" disabled={currentResultPage === resultPageCount} onclick={() => { resultPage = currentResultPage + 1 }}>Next</button>
+              </div>
             </div>
           {/if}
         {/if}
@@ -1228,6 +1288,10 @@
   .result-table { width: 100%; border-collapse: collapse; }
   .results-pagination { display: flex; align-items: center; justify-content: space-between; gap: .5rem 1rem; flex-wrap: wrap; padding: .75rem clamp(.875rem, 2vw, 1.25rem); border-top: 1px solid var(--line); }
   .results-pagination p { margin: 0; color: var(--lichen); }
+  .results-page-controls { display: flex; align-items: center; justify-content: flex-end; gap: .5rem .75rem; flex-wrap: wrap; }
+  .results-page-controls label { display: flex; align-items: center; gap: .5rem; color: var(--lichen); }
+  .max-results { display: grid; gap: .35rem; margin-block: .75rem .25rem; }
+  .max-results input { max-width: 10rem; }
   .result-table thead th { background: var(--surface-subtle); }
   .result-table td, .result-table th { text-align: left; padding: .625rem clamp(.5rem, 1.5vw, 1.25rem); border-top: 1px solid var(--line); border-bottom: 0; }
   .result-table tbody tr:not(.result-details):focus-within { background: var(--action-wash); }

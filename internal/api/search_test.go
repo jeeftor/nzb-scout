@@ -152,7 +152,7 @@ func TestRepeatJobPreservesStoredSearchOptions(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 	})
 	created := requestAPI(handler, http.MethodPost, "/api/v1/jobs",
-		`{"header":"ABC","title":"Fixture title","password":"`+password+`","firstHit":false,"directWorkers":8,"groups":["alt.binaries.test"]}`)
+		`{"header":"ABC","title":"Fixture title","password":"`+password+`","firstHit":false,"directWorkers":8,"maxResults":25,"groups":["alt.binaries.test"]}`)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create job returned %d: %s", created.Code, created.Body)
 	}
@@ -166,7 +166,7 @@ func TestRepeatJobPreservesStoredSearchOptions(t *testing.T) {
 		t.Fatal("repeat response exposed the archive password")
 	}
 	job := pollJob(t, handler, repeated.Header().Get("Location"))
-	if job.ID == original.ID || job.Query.Title != original.Query.Title || job.Query.FirstHit || job.Query.DirectWorkers != 8 ||
+	if job.ID == original.ID || job.Query.Title != original.Query.Title || job.Query.FirstHit || job.Query.DirectWorkers != 8 || job.Query.MaxResults != 25 ||
 		len(job.Query.Groups) != 1 || job.Query.Groups[0] != "alt.binaries.test" || job.Hit == nil || job.Send != nil {
 		t.Fatalf("unexpected repeated job: %+v", job)
 	}
@@ -574,6 +574,28 @@ func TestRememberResultBoardCategoryAppliesWithoutRestart(t *testing.T) {
 	settings := requestAPI(handler, http.MethodGet, "/api/v1/config", "")
 	if settings.Code != http.StatusOK || !strings.Contains(settings.Body.String(), `"restartRequired":false`) {
 		t.Fatalf("mapping unexpectedly requires a restart: %s", settings.Body)
+	}
+}
+
+func TestMaxResultsInput(t *testing.T) {
+	for _, tc := range []struct {
+		form, link string
+		want       int
+		valid      bool
+	}{
+		{`{"header":"Fixture"}`, "header=Fixture", 0, true},
+		{`{"header":"Fixture","maxResults":100}`, "header=Fixture&max_results=100", 100, true},
+		{`{"header":"Fixture","maxResults":10000}`, "header=Fixture&max_results=10000", 10000, true},
+		{`{"header":"Fixture","maxResults":0}`, "header=Fixture&max_results=0", 0, false},
+		{`{"header":"Fixture","maxResults":10001}`, "header=Fixture&max_results=10001", 0, false},
+		{`{"header":"Fixture","maxResults":2.5}`, "header=Fixture&max_results=2&max_results=4", 0, false},
+	} {
+		body, bodyErr := parseJobInput(json.RawMessage(tc.form), false)
+		url, _, _, _, urlErr := parseOneShot(tc.link, false)
+		if (bodyErr == nil) != tc.valid || (urlErr == nil) != tc.valid ||
+			body.MaxResults != tc.want || url.MaxResults != tc.want {
+			t.Errorf("max results (body/url): %d (%v), %d (%v), want %d, valid %v", body.MaxResults, bodyErr, url.MaxResults, urlErr, tc.want, tc.valid)
+		}
 	}
 }
 

@@ -213,20 +213,26 @@ func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]dom
 }
 
 func (s *Service) execute(current *run, job *domain.Job, plan []Registration, send *SendOptions) {
-	if job.Query.FirstHit {
+	if job.Query.FirstHit || job.Query.MaxResults > 0 {
 		current.engineStarts = make(map[string]time.Time, len(plan))
 	}
 	failures := 0
+	limited := false
 	for start := 0; start < len(plan) && current.ctx.Err() == nil; {
 		end := start + 1
 		for end < len(plan) && plan[end].Stage == plan[start].Stage {
 			end++
 		}
-		failed, stop := s.executeStage(current, job, plan[start:end], send)
-		if stop {
+		outcome := s.executeStage(current, job, plan[start:end], send)
+		if outcome.finished {
 			return
 		}
-		failures += failed
+		failures += outcome.failures
+		if outcome.limitReached {
+			limited = outcome.discarded || outcome.workRemaining || end < len(plan)
+			job.ResultsTruncated = limited
+			break
+		}
 		start = end
 	}
 	if send != nil && !job.Query.FirstHit && s.trySend(current, job, job.Results, *send, nil) {
@@ -236,6 +242,9 @@ func (s *Service) execute(current *run, job *domain.Job, plan []Registration, se
 		job.Send = &domain.SendOutcome{Status: "skipped"}
 	}
 	var events []Event
+	if limited {
+		events = skipPending(job, "The result limit was reached.", current.engineStarts)
+	}
 	switch {
 	case current.ctx.Err() != nil:
 		job.Status = "cancelled"

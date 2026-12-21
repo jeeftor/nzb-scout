@@ -138,6 +138,38 @@ func TestBinSearchFollowsPaginationWithGroups(t *testing.T) {
 	}
 }
 
+func TestBinSearchProbesExactMaxResultsThenStops(t *testing.T) {
+	index := NewBinSearch("nzb-scout/test")
+	var requests int
+	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+		requests++
+		if !request.URL.Query().Has("page") {
+			return indexFixture(http.StatusOK, binSearchPageFixture("first-page", "First result", true)), nil
+		}
+		return indexFixture(http.StatusOK, binSearchPageFixture("second-page", "Second result", true)), nil
+	})
+
+	results, err := index.Search(t.Context(), domain.Query{Header: "fixture", MaxResults: 1}, nil)
+	if err != nil || requests != 2 || len(results) != 2 || results[0].Ref != "first-page" || results[1].Ref != "second-page" {
+		t.Fatalf("limited pagination returned %d results in %d requests: %v", len(results), requests, err)
+	}
+}
+
+func TestResultLimitExceededCountsStrictGroupMatches(t *testing.T) {
+	query := domain.Query{MaxResults: 1, LimitGroups: true, Groups: []string{"alt.binaries.example"}}
+	results := []domain.Result{{Groups: []string{"alt.binaries.other"}}}
+	if resultLimitExceeded(query, results) {
+		t.Fatal("an unmatched strict-group row counted toward the result limit")
+	}
+	results = append(results, domain.Result{Groups: []string{"alt.binaries.example"}}, domain.Result{Groups: []string{"alt.binaries.example", "alt.binaries.other"}})
+	if !resultLimitExceeded(query, results) {
+		t.Fatal("matching strict-group rows did not exceed the result limit")
+	}
+	if resultLimitExceeded(domain.Query{MaxResults: 3}, results) {
+		t.Fatal("an exact unfiltered result count was treated as truncation")
+	}
+}
+
 func TestBinSearchSendsRepeatedGroupsOnlyInStrictMode(t *testing.T) {
 	index := NewBinSearch("test")
 	groups := []string{"alt.binaries.example", "alt.binaries.other"}
