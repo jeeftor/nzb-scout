@@ -274,7 +274,7 @@ func TestMaxResultsTruncatesFirstHitResults(t *testing.T) {
 	}
 }
 
-func TestMaxResultsFirstHitExactCapSkipsLaterCoverage(t *testing.T) {
+func TestMaxResultsFirstHitExactCapIsNaturalCompletion(t *testing.T) {
 	first := stagedEngine{name: "nzbindex", search: func(context.Context) ([]domain.Result, error) {
 		return []domain.Result{{Ref: "one"}, {Ref: "two"}}, nil
 	}}
@@ -284,9 +284,9 @@ func TestMaxResultsFirstHitExactCapSkipsLaterCoverage(t *testing.T) {
 	plan := []Registration{{Engine: first, Timeout: time.Second}, {Engine: later, Stage: 1, Timeout: time.Second}}
 	database, service := stageFixtureService(t, plan, nil, 1)
 	job := finishFixtureJob(t, service, database, domain.Query{Header: "fixture", FirstHit: true, MaxResults: 2}, nil)
-	if len(job.Results) != 2 || !job.ResultsTruncated || job.Engines["easynews"].Status != "skipped" ||
-		job.Engines["easynews"].Error != "The result limit was reached." {
-		t.Fatalf("first-hit exact-coverage job = %+v", job)
+	if len(job.Results) != 2 || job.ResultsTruncated || job.Engines["easynews"].Status != "skipped" ||
+		job.Engines["easynews"].Error != "nzbindex found a result." {
+		t.Fatalf("first-hit exact job = %+v", job)
 	}
 }
 
