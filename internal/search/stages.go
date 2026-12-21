@@ -107,6 +107,16 @@ func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOpt
 	results, limitReached, discarded := applyResultLimit(job, found)
 	outcome := resultOutcome{limitReached: limitReached, discarded: discarded}
 	job.Engines[name] = state
+	if limitReached {
+		remainingCoverage := false
+		for _, engine := range job.Engines {
+			if engine.Status == "queued" || engine.Status == "searching" {
+				remainingCoverage = true
+				break
+			}
+		}
+		job.ResultsTruncated = discarded || remainingCoverage
+	}
 	s.recordEngineCall(name, state.DurationMs, state.Error)
 	s.logEngineOutcome(name, "search", job.ID, "", state.DurationMs, len(found), update.failure)
 	for i := range results {
@@ -130,7 +140,11 @@ func (s *Service) recordStageResult(current *run, job *domain.Job, send *SendOpt
 		if job.Query.FirstHit {
 			cancelStage()
 			job.Status = "done"
-			events = append(events, skipPending(job, name+" found a result.", current.engineStarts)...)
+			reason := name + " found a result."
+			if limitReached {
+				reason = "The result limit was reached."
+			}
+			events = append(events, skipPending(job, reason, current.engineStarts)...)
 			s.finish(job, events...)
 			outcome.finished = true
 			return outcome
