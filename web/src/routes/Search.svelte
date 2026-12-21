@@ -196,7 +196,7 @@
     password = params.get('password') ?? params.get('p') ?? ''
     groups = params.has('group') ? params.getAll('group') : params.getAll('g')
     date = params.get('date') ?? params.get('d') ?? ''
-    maxResults = includeResultLimit ? parseResultLimit(params).value : null
+    if (includeResultLimit) maxResults = parseResultLimit(params).value
     if (params.has('engines')) {
       selectedEngines = (params.get('engines') ?? '').split(',').filter(Boolean)
       enginesPicked = true
