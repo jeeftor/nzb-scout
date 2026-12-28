@@ -441,7 +441,7 @@
     <details id="nzbking-setup" bind:this={nzbkingDetails}>
       <summary>NZBKing search</summary>
       <form aria-label="NZBKing search" onsubmit={(event) => saveSection(event, 'nzbking')}>
-        <p class="muted">NZBKing requires a free account. Enable the NZBKing engine under Search &amp; engines after restarting.</p>
+        <p class="muted">NZBKing requires a free account. Also enable the NZBKing engine under Search &amp; engines; credential and engine changes apply after restart.</p>
         <fieldset class="setup-fields" disabled={!!busy}>
           {#each nzbkingInputs as input (input.key)}{@render setupField('nzbking', input, nzbkingDraft)}{/each}
         </fieldset>
