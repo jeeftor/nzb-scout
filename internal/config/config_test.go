@@ -24,6 +24,7 @@ func TestLoadPrecedenceAndRedactedSources(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.yaml")
 	secretPath := filepath.Join(dir, "sab.key")
+	kingSecretPath := filepath.Join(dir, "nzbking-password")
 	writeTestFile(t, path, `server:
   listen: :8081
 log:
@@ -38,6 +39,7 @@ providers:
     password: provider-file-key
 `)
 	writeTestFile(t, secretPath, "  secret-file-key\n")
+	writeTestFile(t, kingSecretPath, " fixture-king-file-key\n")
 	t.Setenv("NZBSCOUT_CONFIG", filepath.Join(dir, "ignored.yaml"))
 	t.Setenv("NZBSCOUT_SERVER_LISTEN", ":8082")
 	t.Setenv("NZBSCOUT_LOG_LEVEL", "debug")
@@ -47,6 +49,8 @@ providers:
 	t.Setenv("NZBSCOUT_PROVIDERS_BACKUP_HOST", "backup.example.net")
 	t.Setenv("NZBSCOUT_PROVIDERS_BACKUP_USERNAME", "backup-user")
 	t.Setenv("NZBSCOUT_PROVIDERS_BACKUP_PASSWORD", "backup-key")
+	t.Setenv("NZBSCOUT_NZBKING_USERNAME", "king-env-user")
+	t.Setenv("NZBSCOUT_NZBKING_PASSWORD_FILE", kingSecretPath)
 	t.Setenv("NZBSCOUT_CHECK_PROVIDERS", "primary, backup")
 	t.Setenv("NZBSCOUT_ENGINES_NZBKING_ENABLED", "true")
 
@@ -70,12 +74,15 @@ providers:
 	if strings.Join(cfg.Check.Providers, ",") != "primary,backup" || !cfg.Engines[2].Enabled {
 		t.Fatal("named engine and string list overrides were not applied")
 	}
+	if cfg.NZBKing.Username != "king-env-user" || cfg.NZBKing.Password != "fixture-king-file-key" || cfg.Engines[2].DisabledReason != "" {
+		t.Fatal("NZBKing credentials did not load or enable the configured engine")
+	}
 
 	printed, err := cfg.Print()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"file-key", "env-key", "secret-file-key", "provider-user", "backup-user", "backup-key", secretPath} {
+	for _, secret := range []string{"file-key", "env-key", "secret-file-key", "provider-user", "backup-user", "backup-key", "king-env-user", "fixture-king-file-key", secretPath, kingSecretPath} {
 		if bytes.Contains(printed, []byte(secret)) {
 			t.Fatal("effective configuration leaked a credential or its path")
 		}
@@ -89,7 +96,7 @@ providers:
 	if err := yaml.Unmarshal(printed, &effective); err != nil {
 		t.Fatalf("printed configuration is not valid YAML: %v", err)
 	}
-	if effective.SABnzbd.APIKey != "***" || effective.Providers[1].Username != "***" {
+	if effective.SABnzbd.APIKey != "***" || effective.Providers[1].Username != "***" || effective.NZBKing.Username != "***" || effective.NZBKing.Password != "***" {
 		t.Fatal("printed configuration did not mask credential fields")
 	}
 }
@@ -188,7 +195,8 @@ func TestCredentiallessDefaultsDisableDependentServices(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Providers[0].DisabledReason == "" || cfg.Engines[3].DisabledReason == "" || cfg.Engines[4].DisabledReason == "" {
+	if cfg.Providers[0].DisabledReason == "" || cfg.Engines[2].DisabledReason != "missing NZBKing credentials" ||
+		cfg.Engines[3].DisabledReason == "" || cfg.Engines[4].DisabledReason == "" {
 		t.Fatal("credential-dependent defaults were not marked disabled")
 	}
 	if !cfg.Engines[0].Enabled || cfg.Engines[0].DisabledReason != "" {

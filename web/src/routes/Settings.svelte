@@ -25,8 +25,8 @@
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
   const buildDate = $derived(version?.buildDate === 'unknown' ? '' : version?.buildDate)
 
-  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nntp-setup': 'providers' } as const
-  const sectionTargets = new Set(['abook-link', 'settings-providers', 'settings-engine-easynews', 'settings-sabnzbd', 'settings-server-restart'])
+  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nzbking-setup': 'nzbking', 'nntp-setup': 'providers' } as const
+  const sectionTargets = new Set(['abook-link', 'settings-providers', 'settings-engine-easynews', 'settings-engine-nzbking', 'settings-sabnzbd', 'settings-server-restart'])
 
   const sourceLabels: Record<string, string> = {
     default: 'Default', file: 'Config file', env: 'Environment', 'env-file': 'Environment file', flag: 'Command-line flag',
@@ -47,6 +47,7 @@
     { key: 'sabnzbd', label: 'SABnzbd', section: 'downloads' },
     { key: 'providers', label: 'Providers', section: 'connections' },
     { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
+    { key: 'nzbking', label: 'NZBKing credentials', section: 'connections' },
     { key: 'search', label: 'Search', section: 'search' },
     { key: 'engines', label: 'Engines', section: 'search' },
     { key: 'check', label: 'Completeness checks', section: 'search' },
@@ -293,7 +294,7 @@
       request<Engine[]>('/api/v1/engines', { signal }).then((items) => {
         if (!signal.aborted) {
           engines = [...items].sort((left, right) => left.order - right.order)
-          if (window.location.hash === '#settings-engine-easynews') void focusURLTarget()
+          if (window.location.hash.startsWith('#settings-engine-')) void focusURLTarget()
         }
       }).catch(() => { if (!signal.aborted) engineError = 'Could not load search engines.' }),
       request<Provider[]>('/api/v1/providers', { signal }).then((items) => {

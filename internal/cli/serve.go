@@ -90,7 +90,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		case "binsearch":
 			registration.Engine = engines.NewBinSearch(userAgent)
 		case "nzbking":
-			registration.Engine = engines.NewNZBKing(userAgent)
+			registration.Engine = engines.NewNZBKing(userAgent, cfg.NZBKing.Username, cfg.NZBKing.Password)
 		case "easynews":
 			registration.Engine = engines.NewEasynews(userAgent, cfg.Easynews.Username, cfg.Easynews.Password)
 		case "directsearch":

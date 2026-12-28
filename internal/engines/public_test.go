@@ -30,7 +30,7 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 			groups: []string{"alt.binaries.example"}, size: 1_500_000, monthsAgo: 4,
 		},
 		{
-			index: NewNZBKing("nzb-scout/test"), host: "www.nzbking.com", search: "/", term: "sample title part & more",
+			index: NewNZBKing("nzb-scout/test", fixtureNZBKingUser, fixtureNZBKingPassword), host: "www.nzbking.com", search: "/", term: "sample title part & more",
 			path: "/nzb:abcdef000000000000000001/", first: "abcdef000000000000000001", second: "abcdef000000000000000002", subject: "Sample & chapter (1GB edition)",
 			groups: []string{"alt.binaries.example", "alt.binaries.test"}, size: 28_000_000_000, daysAgo: 19,
 		},
@@ -44,9 +44,18 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 			var requests int
 			test.index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
 				requests++
-				if request.Method != http.MethodGet || request.URL.Scheme != "https" || request.URL.Host != test.host ||
+				if request.URL.Scheme != "https" || request.URL.Host != test.host ||
 					request.Header.Get("User-Agent") != "nzb-scout/test" || request.Header.Get("Authorization") != "" {
 					t.Fatalf("unexpected HTTP request: %v", request)
+				}
+				if test.index.Name() == "nzbking" {
+					if response := nzbKingAuthFixture(t, request); response != nil {
+						return response, nil
+					}
+					requireNZBKingSession(t, request)
+				}
+				if request.Method != http.MethodGet {
+					t.Fatalf("unexpected HTTP method: %v", request)
 				}
 				switch request.URL.Path {
 				case test.search:
@@ -66,7 +75,11 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 			})
 			before := time.Now().UTC().AddDate(0, -test.monthsAgo, -test.daysAgo)
 			results, err := test.index.Search(t.Context(), domain.Query{Header: "sample.title_-_part & more", Title: "private", Password: "private"}, nil)
-			if err != nil || requests != 1 || len(results) != 2 {
+			wantRequests := 1
+			if test.index.Name() == "nzbking" {
+				wantRequests += 2
+			}
+			if err != nil || requests != wantRequests || len(results) != 2 {
 				t.Fatalf("search returned %d results in %d requests: %v", len(results), requests, err)
 			}
 			after := time.Now().UTC().AddDate(0, -test.monthsAgo, -test.daysAgo)
@@ -76,11 +89,11 @@ func TestPublicIndexerSearchAndLazyFetch(t *testing.T) {
 				first.PostedAt.Before(before) || first.PostedAt.After(after) || !reflect.DeepEqual(first.Engines, []string{test.index.Name()}) {
 				t.Fatalf("unexpected results: %+v", results)
 			}
-			if _, err := test.index.FetchNZB(t.Context(), domain.Result{Ref: "abc&key=unsafe"}); err == nil || requests != 1 {
+			if _, err := test.index.FetchNZB(t.Context(), domain.Result{Ref: "abc&key=unsafe"}); err == nil || requests != wantRequests {
 				t.Fatal("accepted an invalid download reference")
 			}
 			body, err := test.index.FetchNZB(t.Context(), first)
-			if err != nil || string(body) != download || requests != 2 {
+			if err != nil || string(body) != download || requests != wantRequests+1 {
 				t.Fatalf("download returned %d bytes in %d requests: %v", len(body), requests, err)
 			}
 		})
@@ -205,11 +218,17 @@ func TestPublicIndexerRecognizesProviderMiss(t *testing.T) {
 		{NewBinSearch("test"), `<title>Binsearch -- Usenet search engine</title><form action="/search"><input name="q" value="fixture"></form>
 			<form action="/nzb"><input type="hidden" name="q" value="fixture"><table class="result-table">
 			<tbody><tr><th></th><th></th><th>Subject</th><th>Age</th></tr></tbody></table></form>`},
-		{NewNZBKing("test"), `<title>NZBKing - Usenet Indexer</title><form class="search"><input name="q"></form>Your search criteria did not match any documents.`},
+		{NewNZBKing("test", fixtureNZBKingUser, fixtureNZBKingPassword), `<title>NZBKing - Usenet Indexer</title><form class="search"><input name="q"></form>Your search criteria did not match any documents.`},
 	}
 	for _, test := range tests {
 		t.Run(test.index.Name(), func(t *testing.T) {
-			test.index.client.Transport = fixtureTransport(func(*http.Request) (*http.Response, error) {
+			test.index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
+				if test.index.Name() == "nzbking" {
+					if response := nzbKingAuthFixture(t, request); response != nil {
+						return response, nil
+					}
+					requireNZBKingSession(t, request)
+				}
 				return indexFixture(http.StatusOK, test.body), nil
 			})
 			if results, err := test.index.Search(t.Context(), domain.Query{Header: "fixture"}, nil); len(results) != 0 || err != nil {
@@ -265,7 +284,7 @@ func TestBinSearchRejectsUnparseableCandidateRows(t *testing.T) {
 }
 
 func TestPublicIndexerPreservesContextCancellation(t *testing.T) {
-	index := NewNZBKing("test")
+	index := NewNZBKing("test", fixtureNZBKingUser, fixtureNZBKingPassword)
 	index.client.Transport = fixtureTransport(func(request *http.Request) (*http.Response, error) {
 		return nil, request.Context().Err()
 	})

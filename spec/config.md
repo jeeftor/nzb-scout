@@ -22,7 +22,7 @@
 
 ## Connection setup
 
-Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deployment to enable the connection setup form. The setup key is managed through deployment configuration and is separate from the SABnzbd API key. The form uses the key for its current page session. With setup enabled, authenticated administrators can save the SABnzbd URL and API key, Easynews credentials, the abook.link developer key, and add or edit named NNTP providers. The setup response shows whether credentials are set and whether a replacement is pending. Credential values are write-only. Omit a credential to retain its saved value.
+Set `NZBSCOUT_SERVER_SETUP_KEY` or `NZBSCOUT_SERVER_SETUP_KEY_FILE` in the deployment to enable the connection setup form. The setup key is managed through deployment configuration and is separate from the SABnzbd API key. The form uses the key for its current page session. With setup enabled, authenticated administrators can save the SABnzbd URL and API key, Easynews and NZBKing credentials, the abook.link developer key, and add or edit named NNTP providers. The setup response shows whether credentials are set and whether a replacement is pending. Credential values are write-only. Omit a credential to retain its saved value.
 
 Environment, secret-file, flag and read-only settings keep precedence during setup. Settings shows their source and lock reason. All saved changes take effect after restart. Saved connection tests and server discovery use the effective SABnzbd settings that will apply after restart. Discovery returns connection details for a user-selected NNTP provider. The provider password is entered separately. Search and send through SABnzbd require only the SABnzbd connection. Direct search and completeness use nzb-scout's own NNTP connections. `server.base_url` is always managed through the deployment.
 
@@ -31,6 +31,10 @@ During setup, an administrator can check a selected SABnzbd address with a short
 A deployment-owned credential keeps its outbound destination locked during setup. Each supported field reports `envVar`, and secrets also report `envFileVar`. Settings shows these exact names and the YAML location beside fields the deployment manages.
 
 Saving a new credential through setup restricts the saved YAML to its owner. Ordinary saves retain the existing file mode.
+
+## NZBKing account
+
+Save the account through authenticated Connection setup, or set `nzbking.username` and `nzbking.password` in YAML. Deployment equivalents are `NZBSCOUT_NZBKING_USERNAME` and `NZBSCOUT_NZBKING_PASSWORD`, with `_FILE` variants for both secrets. Also enable the `nzbking` engine; it remains disabled by default. Credential and enabled-state changes take effect after restart.
 
 ## abook.link catalogue
 
@@ -66,6 +70,10 @@ sabnzbd:
   timeout: 15s
 
 easynews:                       # web search API
+  username: ""
+  password: ""                  # secret
+
+nzbking:                        # HTML indexer account
   username: ""
   password: ""                  # secret
 

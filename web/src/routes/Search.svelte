@@ -27,7 +27,7 @@
   let { url, canAutoSend }: { url: URL; canAutoSend: boolean } = $props()
 
   const guideKey = 'nzb-scout.getting-started.dismissed'
-  const publicEngines = new Set(['nzbindex', 'binsearch', 'nzbking'])
+  const publicEngines = new Set(['nzbindex', 'binsearch'])
   const checklistRequested = $derived(url.pathname === '/getting-started' ||
     ((url.pathname === '/' || url.pathname === '/search') && url.search === '?getting-started=1'))
   let guideOpen = $state(false)
@@ -50,6 +50,9 @@
   let engines = $state<Engine[]>([])
   const easynewsAvailable = $derived(enginesLoaded === true
     ? engines.some(({ name, enabled }) => name === 'easynews' && enabled)
+    : enginesLoaded === false ? null : undefined)
+  const nzbkingAvailable = $derived(enginesLoaded === true
+    ? engines.some(({ name, enabled }) => name === 'nzbking' && enabled)
     : enginesLoaded === false ? null : undefined)
   const enabledEngines = $derived(engines.filter(({ enabled }) => enabled))
   let selectedEngines = $state<string[]>([])
@@ -841,7 +844,7 @@
           {#if !checklistRequested}<a class="button-ghost" href="/getting-started">Add a connection</a>{/if}
         </div>
       </section>
-      {#if checklistRequested}<SetupChecklist config={setupConfig} {capabilities} {easynewsAvailable} />{/if}
+      {#if checklistRequested}<SetupChecklist config={setupConfig} {capabilities} {easynewsAvailable} {nzbkingAvailable} />{/if}
     {/if}
     <div class="search-workspace">
     <form class="header-slip search-form" onsubmit={(event) => { event.preventDefault(); void start() }}>

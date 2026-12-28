@@ -18,10 +18,11 @@
     action: string
   }
 
-  let { config, capabilities, easynewsAvailable }: {
+  let { config, capabilities, easynewsAvailable, nzbkingAvailable }: {
     config?: Config | null
     capabilities?: Capabilities | null
     easynewsAvailable?: boolean | null
+    nzbkingAvailable?: boolean | null
   } = $props()
 
   const connectionSettings = '/settings?section=connections'
@@ -39,6 +40,8 @@
   const sabFields = ['sabnzbd.url', 'sabnzbd.api_key']
   const easynewsFields = ['easynews.username', 'easynews.password']
   const easynewsEnabled = 'engines.easynews.enabled'
+  const nzbkingFields = ['nzbking.username', 'nzbking.password']
+  const nzbkingEnabled = 'engines.nzbking.enabled'
   const archiveFields = ['header_archive_dir', 'engines.directsearch.provider', 'engines.directsearch.groups']
 
   onMount(() => {
@@ -121,6 +124,24 @@
     return { name, ...connectionSetup('easynews-setup', easynewsFields, 'Add your Easynews account to use it as a search engine.') }
   })
 
+  const nzbking = $derived.by((): Task => {
+    const name = 'Search NZBKing'
+    const link = searchSettings + '#settings-engine-nzbking'
+    if (hasPending([nzbkingEnabled, ...nzbkingFields])) return { name, ...restart('Saved NZBKing changes take effect after restart.') }
+    if (nzbkingAvailable == null) return { name, ...readStatus(nzbkingAvailable, link) }
+    if (nzbkingAvailable) return { name, state: 'Configured', link, action: 'Open NZBKing test' }
+    if (fields[nzbkingEnabled]?.value === false && nzbkingFields.every((path) => hasValue(fields[path]))) {
+      return config?.readOnly || isManaged(fields[nzbkingEnabled]) ? {
+        name, state: 'Managed by deployment', detail: 'Enable NZBKing in your deployment to use its configured account.',
+        link: connectionGuide, action: 'Read connection setup guide',
+      } : {
+        name, state: 'Needs attention', detail: 'Account credentials are configured. Enable the NZBKing engine to search.',
+        link: searchSettings + '#setting-engines.nzbking.enabled', action: 'Open NZBKing settings',
+      }
+    }
+    return { name, ...connectionSetup('nzbking-setup', nzbkingFields, 'Add your NZBKing account to use it as a search engine.') }
+  })
+
   const nntp = $derived.by((): Task => {
     const name = 'Connect a Usenet provider'
     const link = connectionSettings + '#settings-providers'
@@ -159,7 +180,7 @@
     return { name, state: 'Configured', link: '/headers', action: 'Open Headers' }
   })
 
-  const tasks = $derived([sab, easynews, nntp, headerArchive])
+  const tasks = $derived([sab, easynews, nzbking, nntp, headerArchive])
   const configured = $derived(tasks.filter((task) => task.state === 'Configured'))
   const remaining = $derived(tasks.filter((task) => task.state !== 'Configured'))
   const showSharedRestart = $derived(config?.restartRequired && (

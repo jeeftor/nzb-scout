@@ -6,6 +6,8 @@ import { resolve } from 'node:path';
 
 const sabURL = 'http://127.0.0.1:18081';
 const sabKey = '0123456789abcdef0123456789abcdef';
+const kingUser = 'fixture-king-user';
+const kingPassword = 'fixture-king-password';
 const group = 'alt.binaries.fixture';
 const bookTitle = "Alice's Adventures in Wonderland";
 const bookFile = 'alice-wonderland-1865.txt';
@@ -95,8 +97,56 @@ test('set up connections, discover a provider, and download an archived post', a
     await provider.getByRole('button', { name: 'Save NNTP provider' }).click();
     await expect(provider.getByRole('status')).toContainText('Restart nzb-scout');
 
+    await setup.getByText('NZBKing search', { exact: true }).click();
+    const nzbking = setup.getByRole('form', { name: 'NZBKing search' });
+    await nzbking.getByLabel('NZBKing username').fill(kingUser);
+    await nzbking.getByLabel('NZBKing password').fill(kingPassword);
+    await nzbking.getByRole('button', { name: 'Save NZBKing settings' }).click();
+    await expect(nzbking.getByRole('status')).toContainText('Restart nzb-scout');
+
+    const savedConfig = await request.get('/api/v1/config');
+    expect(savedConfig.ok()).toBe(true);
+    const savedText = await savedConfig.text();
+    expect(savedText).not.toContain(kingUser);
+    expect(savedText).not.toContain(kingPassword);
+    const saved = JSON.parse(savedText);
+    expect(saved.restartRequired).toBe(true);
+    expect(saved.fields['nzbking.username']).not.toHaveProperty('value');
+    expect(saved.fields['nzbking.password']).not.toHaveProperty('value');
+    expect(saved.fields['nzbking.username']).not.toHaveProperty('pending');
+    expect(saved.fields['nzbking.password']).not.toHaveProperty('pending');
+
+    const savedSetup = await request.get('/api/v1/setup', { headers: { 'X-NZB-Scout-Setup-Key': 'fixture-setup-key' } });
+    expect(savedSetup.ok()).toBe(true);
+    const savedSetupText = await savedSetup.text();
+    expect(savedSetupText).not.toContain(kingUser);
+    expect(savedSetupText).not.toContain(kingPassword);
+    const savedSetupFields = JSON.parse(savedSetupText).fields;
+    expect(savedSetupFields['nzbking.username']).toMatchObject({ pendingSet: true });
+    expect(savedSetupFields['nzbking.password']).toMatchObject({ pendingSet: true });
+    expect(savedSetupFields['nzbking.username']).not.toHaveProperty('pending');
+    expect(savedSetupFields['nzbking.password']).not.toHaveProperty('pending');
+
+    const enableNZBKing = await request.patch('/api/v1/config', {
+      data: { engines: [{ name: 'nzbking', enabled: true }] },
+    });
+    expect(enableNZBKing.ok()).toBe(true);
+    expect(await enableNZBKing.text()).not.toContain(kingPassword);
+
     await stopScout();
     await startScout();
+    const engineResponse = await request.get('/api/v1/engines');
+    expect(engineResponse.ok()).toBe(true);
+    const engineList = await engineResponse.json();
+    expect(engineList).toEqual(expect.arrayContaining([
+      expect.objectContaining({ name: 'nzbking', enabled: true }),
+    ]));
+    expect(engineList.find((engine: { name: string }) => engine.name === 'nzbking')).not.toHaveProperty('disabledReason');
+    const restartedConfig = await request.get('/api/v1/config');
+    expect(restartedConfig.ok()).toBe(true);
+    const restartedText = await restartedConfig.text();
+    expect(restartedText).not.toContain(kingUser);
+    expect(restartedText).not.toContain(kingPassword);
     await page.goto('/settings');
     await page.getByRole('button', { name: 'Test connection to primary' }).click();
     await expect(page.getByRole('region', { name: 'Providers' }).getByRole('status')).toContainText('Connected');
@@ -154,6 +204,7 @@ test('set up connections, discover a provider, and download an archived post', a
     await capture('07-search-form');
     await page.getByText('Search engine options', { exact: false }).click();
     await page.getByRole('checkbox', { name: 'NZBIndex' }).uncheck();
+    await page.getByRole('checkbox', { name: 'NZBKing' }).uncheck();
     await page.getByRole('checkbox', { name: 'Direct search' }).check();
     await capture('07a-direct-search-selected');
     await page.getByRole('button', { name: 'Search', exact: true }).click();

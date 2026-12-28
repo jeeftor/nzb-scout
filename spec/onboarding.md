@@ -4,7 +4,7 @@
 
 ## Goal
 
-A user can start nzb-scout with empty config and data volumes, open the web app, and search NZBIndex and BinSearch without supplying credentials or completing a setup checklist. If an indexer returns a result with a usable NZB, the user can download it from the result row. Users who want to send NZBs, search Easynews, or use their own Usenet provider can configure those features when they need them.
+A user can start nzb-scout with empty config and data volumes, open the web app, and search NZBIndex and BinSearch without supplying credentials or completing a setup checklist. If an indexer returns a result with a usable NZB, the user can download it from the result row. Users who want to send NZBs, search Easynews or NZBKing, or use their own Usenet provider can configure those features when they need them.
 
 The default deployment creates its configuration at startup. The guide connects users to the existing Settings screens for testing and saving connections. See the [quick start](../README.md#quick-start), [connection setup contract](config.md#connection-setup), and [security model](security.md).
 
@@ -29,6 +29,7 @@ The checklist explains what each connection unlocks and links to the existing Se
 |---|---|---|
 | **Send to SABnzbd** | Queue an NZB directly. Export remains available from Search. | Open SABnzbd connection setup. Reuse its address check and API-key test. |
 | **Search Easynews** | Add the user's Easynews account as a search source. | Open Easynews connection setup. Link to the engine test once the saved credentials are active. |
+| **Search NZBKing** | Add the user's NZBKing account as a search source. | Open NZBKing connection setup. Link to the engine test once the saved credentials are active. |
 | **Connect a Usenet provider** | Enable article availability checks and configure groups for Direct search. Searches without a post date use indexed headers. | Open NNTP provider setup. From there, link to the settings for choosing provider and groups. |
 | **Archive headers** | Save headers for local indexing. | Link to the header archive setup guide and Headers. The deployment operator supplies the archive mount and path. |
 

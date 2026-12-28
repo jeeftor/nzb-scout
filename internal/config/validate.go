@@ -135,7 +135,12 @@ func (cfg *Config) validate() error {
 		check(engine.Stage == "first" || engine.Stage == "next" || engine.Stage == "last", "engines.%s.stage must be first, next, or last", engine.Name)
 		var hint string
 		switch engine.Name {
-		case "nzbindex", "binsearch", "nzbking":
+		case "nzbindex", "binsearch":
+		case "nzbking":
+			if cfg.NZBKing.Username == "" || cfg.NZBKing.Password == "" {
+				engine.DisabledReason = "missing NZBKing credentials"
+				hint = " Set NZBSCOUT_NZBKING_USERNAME and NZBSCOUT_NZBKING_PASSWORD to enable it."
+			}
 		case "easynews":
 			if cfg.Easynews.Username == "" || cfg.Easynews.Password == "" {
 				engine.DisabledReason = "missing Easynews credentials"

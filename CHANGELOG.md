@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Add authenticated NZBKing search and NZB downloads. NZBKing now signs in through the site's CSRF form, reuses its in-memory session, and signs in again once if the session expires. Configure the write-only `nzbking.username` and `nzbking.password` settings through Connection setup, YAML, `NZBSCOUT_NZBKING_USERNAME`, `NZBSCOUT_NZBKING_PASSWORD`, or their `_FILE` variants, then enable the `nzbking` engine. The engine remains disabled by default.
+- Connection setup and Getting started now include NZBKing alongside Easynews, with credential redaction, deployment locks, and restart-aware setup status.
+
+Userscript 1.0.18.
+
 ## 1.2.0
 
 - Add an optional **Max results** search cap (1–10,000 candidates) across the Search form, browser URLs, JSON jobs, and one-shot searches. Reaching the cap cancels or skips remaining engine coverage, preserves the cap on repeat searches, and records `resultsTruncated` on the job; Search explains when additional matches may be missing. NZBIndex and BinSearch stop pagination once they have enough rows to enforce the cap, and exact duplicate merging still happens later.

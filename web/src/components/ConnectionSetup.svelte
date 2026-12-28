@@ -8,7 +8,7 @@
   type Draft = Record<string, string | number | boolean>
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
-  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'providers'
+  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'nzbking' | 'providers'
   type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
   type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
 
@@ -27,6 +27,10 @@
   const easynewsInputs: Input[] = [
     { key: 'username', label: 'Easynews username', type: 'text' },
     { key: 'password', label: 'Easynews password', type: 'password' },
+  ]
+  const nzbkingInputs: Input[] = [
+    { key: 'username', label: 'NZBKing username', type: 'text' },
+    { key: 'password', label: 'NZBKing password', type: 'password' },
   ]
   const providerInputs: Input[] = [
     { key: 'host', label: 'NNTP host', type: 'text' },
@@ -52,12 +56,14 @@
   let setupHeading = $state<HTMLHeadingElement>()
   let abookDetails = $state<HTMLDetailsElement>()
   let easynewsDetails = $state<HTMLDetailsElement>()
+  let nzbkingDetails = $state<HTMLDetailsElement>()
   let providerDetails = $state<HTMLDetailsElement>()
   let focusAfterUnlock: Section | undefined
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
   let easynewsDraft = $state<Draft>({})
+  let nzbkingDraft = $state<Draft>({})
   let providerDrafts = $state<Record<string, Draft>>({})
   let provider = $state('')
   let newName = $state('')
@@ -71,7 +77,7 @@
   const providerDraft = $derived(providerDrafts[providerPrefix] ?? {})
   const sabAddress = $derived(String(sabDraft.url ?? savedValue('sabnzbd', sabURLInput)).trim())
   const sabChanged = $derived(Object.keys(sabDraft).length > 0)
-  const hasDrafts = $derived(sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 ||
+  const hasDrafts = $derived(sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 || Object.keys(nzbkingDraft).length > 0 ||
     newName.trim() !== '' || Object.values(providerDrafts).some((draft) => Object.keys(draft).length > 0))
   const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
@@ -101,7 +107,7 @@
       target?.focus()
     } else {
       const details = destination === 'abook' ? abookDetails : destination === 'easynews' ? easynewsDetails
-        : destination === 'providers' ? providerDetails : undefined
+        : destination === 'nzbking' ? nzbkingDetails : destination === 'providers' ? providerDetails : undefined
       if (!details) {
         setupHeading?.focus()
         return
@@ -184,6 +190,7 @@
     sabDraft = {}
     abookDraft = {}
     easynewsDraft = {}
+    nzbkingDraft = {}
     providerDrafts = {}
     provider = ''
     newName = ''
@@ -230,7 +237,7 @@
 
   async function saveSection(event: SubmitEvent, section: Section) {
     event.preventDefault()
-    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, providers: providerDraft }[section]
+    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, nzbking: nzbkingDraft, providers: providerDraft }[section]
     const providerName = provider || newName.trim()
     if (busy || !Object.keys(draft).length || (section === 'providers' && !providerName)) return
     if (section === 'providers' && !provider && providers.some((name) => name.toLowerCase() === providerName.toLowerCase())) {
@@ -246,6 +253,7 @@
         selectedServer = ''
       } else if (section === 'abook') abookDraft = {}
       else if (section === 'easynews') easynewsDraft = {}
+      else if (section === 'nzbking') nzbkingDraft = {}
       else {
         delete providerDrafts[providerPrefix]
         if (!provider) newName = ''
@@ -427,6 +435,18 @@
         </fieldset>
         <button type="submit" class="button-action" disabled={!!busy || !Object.keys(easynewsDraft).length}>Save Easynews settings</button>
         {@render outcome('easynews')}
+      </form>
+    </details>
+
+    <details id="nzbking-setup" bind:this={nzbkingDetails}>
+      <summary>NZBKing search</summary>
+      <form aria-label="NZBKing search" onsubmit={(event) => saveSection(event, 'nzbking')}>
+        <p class="muted">NZBKing requires a free account. Enable the NZBKing engine under Search &amp; engines after restarting.</p>
+        <fieldset class="setup-fields" disabled={!!busy}>
+          {#each nzbkingInputs as input (input.key)}{@render setupField('nzbking', input, nzbkingDraft)}{/each}
+        </fieldset>
+        <button type="submit" class="button-action" disabled={!!busy || !Object.keys(nzbkingDraft).length}>Save NZBKing settings</button>
+        {@render outcome('nzbking')}
       </form>
     </details>
 
