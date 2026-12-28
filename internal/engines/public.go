@@ -3,12 +3,14 @@ package engines
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -61,6 +63,9 @@ type PublicIndexer struct {
 	userAgent                       string
 	selectors                       publicSelectors
 	client                          *http.Client
+	username, password              string
+	authMu                          sync.Mutex
+	authenticated                   bool
 }
 
 // NewBinSearch creates a BinSearch adapter for the public HTTPS origin.
@@ -72,10 +77,12 @@ func NewBinSearch(userAgent string) *PublicIndexer {
 }
 
 // NewNZBKing creates an NZBKing adapter for the canonical HTTPS origin.
-func NewNZBKing(userAgent string) *PublicIndexer {
+func NewNZBKing(userAgent, username, password string) *PublicIndexer {
+	client := publicHTTPClient()
+	client.Jar = newNZBKingCookieJar()
 	return &PublicIndexer{
 		name: "nzbking", label: "NZBKing", origin: "https://www.nzbking.com", searchPath: "/",
-		userAgent: userAgent, selectors: nzbKingSelectors, client: publicHTTPClient(),
+		userAgent: userAgent, selectors: nzbKingSelectors, client: client, username: username, password: password,
 	}
 }
 
@@ -88,6 +95,9 @@ func (index *PublicIndexer) Name() string { return index.name }
 
 // Validate checks that the query supplies a usable header for the indexer.
 func (index *PublicIndexer) Validate(query domain.Query) error {
+	if index.name == "nzbking" && (index.username == "" || index.password == "") {
+		return fmt.Errorf("%s requires account credentials", index.label)
+	}
 	if index.searchTerm(query.Header) == "" {
 		return fmt.Errorf("%s requires a header", index.label)
 	}
@@ -102,7 +112,20 @@ func (index *PublicIndexer) searchTerm(header string) string {
 }
 
 // Search returns candidates in the indexer's result order without fetching their NZBs.
-func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ func(int64, int64)) ([]domain.Result, error) {
+func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, progress func(int64, int64)) ([]domain.Result, error) {
+	results, err := index.searchOnce(ctx, query, progress)
+	if !errors.Is(err, errNZBKingSignedOut) {
+		return results, err
+	}
+	index.discardNZBKingSession()
+	results, err = index.searchOnce(ctx, query, progress)
+	if errors.Is(err, errNZBKingSignedOut) {
+		return nil, &domain.EngineFailure{Code: "authentication_failed"}
+	}
+	return results, err
+}
+
+func (index *PublicIndexer) searchOnce(ctx context.Context, query domain.Query, _ func(int64, int64)) ([]domain.Result, error) {
 	if err := index.Validate(query); err != nil {
 		return nil, err
 	}
@@ -124,6 +147,9 @@ func (index *PublicIndexer) Search(ctx context.Context, query domain.Query, _ fu
 		document, err := goquery.NewDocumentFromReader(bytes.NewReader(body))
 		if err != nil {
 			return nil, &domain.EngineFailure{Code: "unrecognized_page"}
+		}
+		if index.name == "nzbking" && nzbKingSignedOutDocument(document) {
+			return nil, errNZBKingSignedOut
 		}
 		matches, err := index.parseResults(ctx, document, seen, now)
 		if err != nil {
@@ -304,6 +330,19 @@ func parsePublicAge(now time.Time, value string) time.Time {
 
 // FetchNZB downloads the selected release descriptor using its validated reference.
 func (index *PublicIndexer) FetchNZB(ctx context.Context, result domain.Result) ([]byte, error) {
+	body, err := index.fetchNZBOnce(ctx, result)
+	if !errors.Is(err, errNZBKingSignedOut) {
+		return body, err
+	}
+	index.discardNZBKingSession()
+	body, err = index.fetchNZBOnce(ctx, result)
+	if errors.Is(err, errNZBKingSignedOut) {
+		return nil, &domain.EngineFailure{Code: "authentication_failed"}
+	}
+	return body, err
+}
+
+func (index *PublicIndexer) fetchNZBOnce(ctx context.Context, result domain.Result) ([]byte, error) {
 	if !collectionID.MatchString(result.Ref) {
 		return nil, fmt.Errorf("invalid %s collection ID", index.label)
 	}
@@ -311,10 +350,21 @@ func (index *PublicIndexer) FetchNZB(ctx context.Context, result domain.Result) 
 	if index.name == "nzbking" {
 		path = "/nzb:" + result.Ref + "/"
 	}
-	return index.get(ctx, path, "application/x-nzb", nzb.MaxSize)
+	body, err := index.get(ctx, path, "application/x-nzb", nzb.MaxSize)
+	if err == nil && index.name == "nzbking" && nzbKingSignedOutBody(body) {
+		return nil, errNZBKingSignedOut
+	}
+	return body, err
 }
 
 func (index *PublicIndexer) get(ctx context.Context, path, accept string, maxSize int64) ([]byte, error) {
+	if err := index.ensureNZBKingSignedIn(ctx); err != nil {
+		return nil, err
+	}
+	return index.getOnce(ctx, path, accept, maxSize)
+}
+
+func (index *PublicIndexer) getOnce(ctx context.Context, path, accept string, maxSize int64) ([]byte, error) {
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, index.origin+path, nil)
 	if err != nil {
 		return nil, engineHTTPFailure(ctx, err)

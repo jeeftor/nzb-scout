@@ -15,7 +15,7 @@ You need Docker with Compose and a browser. You can search public indexers and d
    ```sh
    mkdir -p nzb-scout
    cd nzb-scout
-   version=1.2.0
+   version=1.3.0
    curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.yaml" -o compose.yaml
    printf 'NZBSCOUT_IMAGE=ghcr.io/jeeftor/nzb-scout:%s\n' "$version" > .env
    ```
@@ -37,7 +37,7 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080/) on the Docker host. If port
 From **Get started**, select **Add a connection** to review the optional services. You can search before or after connecting them. To enable browser setup for a new deployment, download the override for the same release and create a separate admin setup key. Use your existing setup key if you already configured one.
 
 ```sh
-version=1.2.0
+version=1.3.0
 curl -fsSL "https://raw.githubusercontent.com/jeeftor/nzb-scout/v${version}/compose.setup.yaml" -o compose.setup.yaml
 mkdir -p secrets
 chmod 0700 secrets
@@ -46,7 +46,9 @@ chmod 0444 secrets/setup_key
 docker compose -f compose.yaml -f compose.setup.yaml up -d
 ```
 
-Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
+Open **Settings → Connections → Connection setup** and enter the key from `secrets/setup_key`. For SABnzbd, choose an address that Docker can reach and run **Check address**. Use the service name if both containers share a network. Docker Desktop can reach a server on its host via `host.docker.internal`. Enter the full SABnzbd API key, test the connection, and save when it passes. Easynews and NZBKing search accounts can be saved in their own sections. Restart nzb-scout to activate the settings. To import NNTP connection details, use **Discover servers from SABnzbd** after saving and enter the provider credentials separately. [Docker Compose networking](https://docs.docker.com/compose/how-tos/networking/) · [Docker Desktop networking](https://docs.docker.com/desktop/features/networking/networking-how-tos/#connect-a-container-to-a-service-on-the-host)
+
+NZBKing requires a free account and its engine remains disabled by default. After saving the account in Connection setup, open **Settings → Search & engines**, configure NZBKing, and enable it before restarting so the credentials and enabled state activate together. Deployment-managed installations can instead set `NZBSCOUT_NZBKING_USERNAME` and `NZBSCOUT_NZBKING_PASSWORD` (or their `_FILE` variants) plus `NZBSCOUT_ENGINES_NZBKING_ENABLED=true`.
 
 ![Connection setup showing a verified SABnzbd API key and the Save SABnzbd settings button](screenshots/sabnzbd-verified.webp)
 

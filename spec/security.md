@@ -1,7 +1,7 @@
 # Security
 
 ## Assets
-- NNTP provider, Easynews and SABnzbd credentials.
+- NNTP provider, Easynews, NZBKing and SABnzbd credentials, plus authenticated indexer session cookies.
 - The ability to queue downloads on the user's SABnzbd.
 - Search history, which reveals what the user looks for.
 
@@ -14,7 +14,7 @@
 | Forged trusted user headers | Trusted user headers affect send attribution only. A proxy issuing these headers strips client-supplied copies, sets the authenticated identity, and keeps the backend port private. |
 | Clickjacking the UI inside a hostile frame | `Content-Security-Policy: frame-ancestors 'self' https://abook.link` on UI responses limits embedding to the app itself and the abook.link forum integration. The embedded layout requires the explicit `embed=1` entry point, keeps every mutation behind the existing Origin and Sec-Fetch-Site checks, and exposes nothing to the embedding page beyond the documented postMessage status bridge. |
 | CSRF from another site triggering a send | No CORS. API mutations, including one-shot sends, check supplied `Origin` and `Sec-Fetch-Site` headers. The browser UI checks the original navigation before allowing auto-send. See api.md §Auth. |
-| Credential leakage | Keep SABnzbd API keys and provider credentials out of logs, API responses, history and exported NZBs. Scrub `apikey` query values. Easynews uses an Authorization header. |
+| Credential leakage | Keep SABnzbd API keys, indexer credentials, session cookies and provider credentials out of logs, API responses, history and exported NZBs. Scrub `apikey` query values. Easynews uses an Authorization header. NZBKing credentials are submitted only as form fields to its fixed HTTPS sign-in endpoint; the resulting cookie jar stays in memory. |
 | Accidental sharing of archive passwords | Archive passwords are post data. They can be saved with the job and included in NZB metadata. A password-bearing filename requires an explicit export. Omit archive passwords from job, event, and ordinary send responses, including the job embedded in history. As an explicit operator-facing exception, the history endpoint exposes the password recorded on each confirmed send; no other API surface does. Scrub `password`, `p` and `link` query values from logs. Query-string entry points and NZB exports use `Cache-Control: no-store`. |
 | Hostile HTML or XML from indexers | Scraped text is treated as data and rendered by Svelte as text, never `{@html}`. NZB parsing uses `encoding/xml`, which resolves no external entities, with responses capped at 64 MiB. HTML responses are capped at 8 MiB. |
 | Outbound requests to unexpected hosts | Engine base URLs are fixed constants. User input only becomes query parameters, never hosts. |

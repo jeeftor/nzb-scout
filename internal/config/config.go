@@ -55,6 +55,7 @@ type Config struct {
 	Log                   Log        `yaml:"log"`
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
 	Easynews              Easynews   `yaml:"easynews"`
+	NZBKing               NZBKing    `yaml:"nzbking"`
 	Abook                 Abook      `yaml:"abook"`
 	Providers             []Provider `yaml:"providers"`
 	Engines               []Engine   `yaml:"engines"`
@@ -94,6 +95,12 @@ type SABnzbd struct {
 
 // Easynews configures the authenticated Easynews index.
 type Easynews struct {
+	Username string `yaml:"username" secret:"true"`
+	Password string `yaml:"password" secret:"true"`
+}
+
+// NZBKing configures the authenticated NZBKing index.
+type NZBKing struct {
 	Username string `yaml:"username" secret:"true"`
 	Password string `yaml:"password" secret:"true"`
 }

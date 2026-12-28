@@ -44,7 +44,8 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
       case '/api/v1/header-archive': return route.fulfill({ json: { state: 'disabled', datasets: [] } });
       case '/api/v1/engines': return route.fulfill({ json: [
         { name: 'nzbindex', enabled: true, order: 1, healthy: true, p50Ms: 810 },
-        { name: 'easynews', enabled: false, order: 2, disabledReason: 'Missing account credentials' },
+        { name: 'nzbking', enabled: false, order: 2, disabledReason: 'missing NZBKing credentials' },
+        { name: 'easynews', enabled: false, order: 3, disabledReason: 'Missing account credentials' },
       ] });
       case '/api/v1/providers': return route.fulfill({ json: [{ name: 'example', host: 'news.example.net', connections: 4 }] });
       case '/api/v1/config': {
@@ -62,6 +63,9 @@ async function mockAPI(page: Page, capabilities: components['schemas']['Capabili
             'search.first_hit': { value: true, ...pending, source: 'file', editable: true },
             'engines.binsearch.enabled': { value: true, source: 'file', editable: true },
             'engines.binsearch.connections': { value: 0, source: 'default', editable: true },
+            'engines.nzbking.enabled': { value: false, source: 'default', editable: true },
+            'nzbking.username': { set: false, source: 'default', editable: true },
+            'nzbking.password': { set: false, source: 'default', editable: true },
             'engines.directsearch.hours_back': { value: 12, source: 'default', editable: true },
             'engines.directsearch.hours_forward': { value: 12, source: 'default', editable: true },
             header_archive_dir: { value: '/header-archive', source: 'env', editable: false, envVar: 'NZBSCOUT_HEADER_ARCHIVE_DIR' },
@@ -181,6 +185,8 @@ test('Getting started keeps setup optional and focuses the chosen connection on 
     'sabnzbd.api_key': { set: false, source: 'default', editable: true },
     'easynews.username': { set: false, source: 'default', editable: true },
     'easynews.password': { set: false, source: 'default', editable: true },
+    'nzbking.username': { set: false, source: 'default', editable: true },
+    'nzbking.password': { set: false, source: 'default', editable: true },
   };
   await page.route('**/api/v1/config', (route) => route.fulfill({ json: { fields, setupEnabled: true, restartRequired: false } }));
   const setupRequests: string[] = [];
@@ -215,6 +221,7 @@ test('Getting started keeps setup optional and focuses the chosen connection on 
   for (const [name, suffix, label] of [
     ['Send to SABnzbd', 'sabnzbd-setup', 'SABnzbd URL'],
     ['Search Easynews', 'easynews-setup', 'Easynews username'],
+    ['Search NZBKing', 'nzbking-setup', 'NZBKing username'],
     ['Connect a Usenet provider', 'nntp-setup', 'Provider'],
   ]) {
     await expect(task(name).getByText('Setup key required')).toBeVisible();
@@ -228,7 +235,7 @@ test('Getting started keeps setup optional and focuses the chosen connection on 
     await expect(page.getByLabel(label, { exact: true })).toBeFocused();
     await page.getByRole('link', { name: 'Getting started' }).click();
   }
-  expect(setupRequests).toEqual(['GET', 'GET', 'GET']);
+  expect(setupRequests).toEqual(['GET', 'GET', 'GET', 'GET']);
 });
 
 test('Getting started reports service-specific changes and summarizes configured services', async ({ page }) => {
@@ -265,7 +272,7 @@ test('Getting started reports deployment ownership and unknown status without gu
   await expect(checklist.getByText('Some saved settings await restart.', { exact: false })).toBeVisible();
   await expect(checklist.getByText('Restart required', { exact: true })).toHaveCount(0);
   await expect(checklist.getByText('Status unavailable', { exact: true })).toBeVisible();
-  await expect(checklist.getByText('The configuration file is read-only.', { exact: false })).toHaveCount(2);
+  await expect(checklist.getByText('The configuration file is read-only.', { exact: false })).toHaveCount(3);
   await expect(checklist.getByText('NZBSCOUT_SABNZBD_API_KEY', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Header', exact: true })).toBeEditable();
 });
@@ -2847,6 +2854,8 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
     'server.base_url': { value: 'https://nzb.example.net', source: 'env', editable: false, envVar: 'NZBSCOUT_SERVER_BASE_URL' },
     'sabnzbd.url': { value: 'https://sab.example.net', source: 'env', editable: false, reason: 'Set by the deployment environment.', envVar: 'NZBSCOUT_SABNZBD_URL' },
     'sabnzbd.api_key': { set: false, source: 'file', editable: true, envVar: 'NZBSCOUT_SABNZBD_API_KEY', envFileVar: 'NZBSCOUT_SABNZBD_API_KEY_FILE' },
+    'nzbking.username': { set: false, source: 'default', editable: true, envVar: 'NZBSCOUT_NZBKING_USERNAME', envFileVar: 'NZBSCOUT_NZBKING_USERNAME_FILE' },
+    'nzbking.password': { set: false, source: 'default', editable: true, envVar: 'NZBSCOUT_NZBKING_PASSWORD', envFileVar: 'NZBSCOUT_NZBKING_PASSWORD_FILE' },
   };
   const providerFields = {
     'providers.Provider-East.name': { pending: 'Provider-East', source: 'file', editable: false },
@@ -2882,7 +2891,11 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
     return route.fulfill({ json: {
       fields: {
         ...fields, ...changes.length && { 'sabnzbd.api_key': { ...fields['sabnzbd.api_key'], pendingSet: true } },
-        ...changes.length > 1 && providerFields,
+        ...changes.length > 1 && {
+          'nzbking.username': { ...fields['nzbking.username'], pendingSet: true },
+          'nzbking.password': { ...fields['nzbking.password'], pendingSet: true },
+        },
+        ...changes.length > 2 && providerFields,
       },
       setupEnabled: true, restartRequired: changes.length > 0,
     } });
@@ -2916,6 +2929,15 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
   await expect(sab.getByRole('status')).toHaveText('SABnzbd API key verified in 24 ms.');
   expect(tested).toEqual([{ apiKey: 'fixture-sab-key' }, null]);
 
+  await setup.getByText('NZBKing search', { exact: true }).click();
+  const nzbking = setup.getByRole('form', { name: 'NZBKing search' });
+  await expect(nzbking.getByText('NZBSCOUT_NZBKING_USERNAME_FILE', { exact: true })).toBeVisible();
+  await nzbking.getByLabel('NZBKing username').fill('fixture-king-user');
+  await nzbking.getByLabel('NZBKing password').fill('fixture-king-password');
+  await nzbking.getByRole('button', { name: 'Save NZBKing settings' }).click();
+  await expect(nzbking.getByLabel('NZBKing password')).toHaveValue('');
+  await expect(nzbking.getByText('Credential saved for restart')).toHaveCount(2);
+
   await setup.getByText('NNTP providers', { exact: true }).click();
   const discover = setup.getByRole('button', { name: 'Discover servers from SABnzbd' });
   await discover.click();
@@ -2935,6 +2957,7 @@ test('connection setup saves write-only credentials and imports SABnzbd server d
   await expect(provider.getByLabel('NNTP password')).toHaveValue('');
   expect(changes).toEqual([
     { sabnzbd: { api_key: 'fixture-sab-key' } },
+    { nzbking: { username: 'fixture-king-user', password: 'fixture-king-password' } },
     { providers: [{ name: 'Provider-East', host: 'east.example.net', port: 119, tls: false, connections: 8, username: 'fixture-user', password: 'fixture-password' }] },
   ]);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);

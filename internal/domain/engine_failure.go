@@ -23,6 +23,10 @@ func (e *EngineFailure) Error() string {
 		return "The search engine returned a page nzb-scout could not recognize."
 	case "invalid_response":
 		return "The search engine returned an invalid response."
+	case "authentication_failed":
+		return "The search engine could not sign in with the configured credentials."
+	case "authentication_unavailable":
+		return "The search engine sign-in service is unavailable."
 	case "response_too_large":
 		return "The search engine response exceeded the size limit."
 	case "nzb_invalid":

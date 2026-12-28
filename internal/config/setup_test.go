@@ -23,21 +23,25 @@ easynews:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !ordinary.SetupEnabled || ordinary.Fields["sabnzbd.api_key"].Editable || ordinary.Fields["sabnzbd.url"].Editable || ordinary.Fields["abook.api_key"].Editable {
+	if !ordinary.SetupEnabled || ordinary.Fields["sabnzbd.api_key"].Editable || ordinary.Fields["sabnzbd.url"].Editable ||
+		ordinary.Fields["nzbking.username"].Editable || ordinary.Fields["nzbking.password"].Editable || ordinary.Fields["abook.api_key"].Editable {
 		t.Fatal("ordinary Settings changed its permissions or omitted setup availability")
 	}
 	setup, err := editor.SetupView()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !setup.SetupEnabled || !setup.Fields["sabnzbd.api_key"].Editable || !setup.Fields["sabnzbd.url"].Editable || !setup.Fields["abook.api_key"].Editable {
-		t.Fatal("setup did not unlock the saved SABnzbd connection fields")
+	if !setup.SetupEnabled || !setup.Fields["sabnzbd.api_key"].Editable || !setup.Fields["sabnzbd.url"].Editable ||
+		!setup.Fields["nzbking.username"].Editable || !setup.Fields["nzbking.password"].Editable || !setup.Fields["abook.api_key"].Editable {
+		t.Fatal("setup did not unlock the saved connection fields")
 	}
 	for path, names := range map[string][2]string{
 		"server.setup_key":           {"NZBSCOUT_SERVER_SETUP_KEY", "NZBSCOUT_SERVER_SETUP_KEY_FILE"},
 		"server.base_url":            {"NZBSCOUT_SERVER_BASE_URL", ""},
 		"sabnzbd.api_key":            {"NZBSCOUT_SABNZBD_API_KEY", "NZBSCOUT_SABNZBD_API_KEY_FILE"},
 		"providers.primary.password": {"NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD", "NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD_FILE"},
+		"nzbking.username":           {"NZBSCOUT_NZBKING_USERNAME", "NZBSCOUT_NZBKING_USERNAME_FILE"},
+		"nzbking.password":           {"NZBSCOUT_NZBKING_PASSWORD", "NZBSCOUT_NZBKING_PASSWORD_FILE"},
 		"providers.primary.name":     {"", ""},
 	} {
 		field := setup.Fields[path]
@@ -48,6 +52,7 @@ easynews:
 	setup, err = editor.PatchSetup(map[string]any{
 		"sabnzbd":  map[string]any{"url": "https://sab.example.test/sabnzbd", "api_key": "fixture-new-sab-key"},
 		"easynews": map[string]any{"password": "fixture-easy-key"},
+		"nzbking":  map[string]any{"username": "fixture-king-user", "password": "fixture-king-key"},
 		"abook":    map[string]any{"api_key": "fixture-abook-key"},
 		"providers": []any{map[string]any{
 			"name": "Backup-1", "host": "news.example.test", "username": "fixture-nntp-user", "password": "fixture-nntp-key",
@@ -60,7 +65,7 @@ easynews:
 		setup.Fields["providers.Backup-1.port"].Pending != 563 || setup.Fields["providers.Backup-1.host"].Value != nil {
 		t.Fatal("pending settings did not show the new connection or provider defaults")
 	}
-	for _, path := range []string{"sabnzbd.api_key", "easynews.password", "abook.api_key", "providers.Backup-1.password"} {
+	for _, path := range []string{"sabnzbd.api_key", "easynews.password", "nzbking.username", "nzbking.password", "abook.api_key", "providers.Backup-1.password"} {
 		field := setup.Fields[path]
 		if field.Set == nil || field.PendingSet == nil || !*field.PendingSet || field.Value != nil || field.Pending != nil {
 			t.Errorf("secret field %s did not remain write-only", path)
@@ -99,7 +104,8 @@ easynews:
 			t.Fatal("saving a provider edit did not preserve defaults and omitted credentials")
 		}
 	}
-	if !slices.Equal(names, []string{"primary", "Backup-1"}) || restarted.Easynews.Username != "fixture-easy-user" || restarted.Easynews.Password != "fixture-easy-key" {
+	if !slices.Equal(names, []string{"primary", "Backup-1"}) || restarted.Easynews.Username != "fixture-easy-user" || restarted.Easynews.Password != "fixture-easy-key" ||
+		restarted.NZBKing.Username != "fixture-king-user" || restarted.NZBKing.Password != "fixture-king-key" {
 		t.Fatal("restart did not preserve existing entries or apply pending credentials")
 	}
 }
@@ -111,6 +117,7 @@ func TestConnectionSetupRespectsDeploymentOwnedDestinations(t *testing.T) {
 	t.Setenv("NZBSCOUT_SERVER_SETUP_KEY_FILE", keyFile)
 	t.Setenv("NZBSCOUT_SABNZBD_API_KEY", "fixture-deployment-sab-key")
 	t.Setenv("NZBSCOUT_PROVIDERS_PRIMARY_PASSWORD", "fixture-deployment-nntp-key")
+	t.Setenv("NZBSCOUT_NZBKING_PASSWORD", "fixture-deployment-king-key")
 	editor := newTestEditor(t, "# preserved\n", Options{})
 	if editor.active.Server.SetupKey != "fixture-setup-key" {
 		t.Fatal("setup key file did not take precedence over the environment value")
@@ -119,7 +126,7 @@ func TestConnectionSetupRespectsDeploymentOwnedDestinations(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, path := range []string{"server.setup_key", "server.base_url", "sabnzbd.api_key", "sabnzbd.url",
+	for _, path := range []string{"server.setup_key", "server.base_url", "sabnzbd.api_key", "sabnzbd.url", "nzbking.password",
 		"providers.primary.host", "providers.primary.port", "providers.primary.tls", "providers.primary.password"} {
 		if field := view.Fields[path]; field.Editable || field.Reason == "" {
 			t.Errorf("setup unlocked deployment-controlled field %s", path)
@@ -136,6 +143,7 @@ func TestConnectionSetupRespectsDeploymentOwnedDestinations(t *testing.T) {
 		`{"server":{"base_url":"https://scout.example.test"}}`,
 		`{"sabnzbd":{"url":"https://other.example.test","category":"optional"}}`,
 		`{"sabnzbd":{"api_key":"fixture-unsubmitted-key"}}`,
+		`{"nzbking":{"password":"fixture-unsubmitted-key"}}`,
 		`{"providers":[{"name":"primary","host":"other.example.test"}]}`,
 		`{"providers":[{"name":"primary","port":119,"connections":4}]}`,
 		`{"providers":[{"name":"primary","tls":false}]}`,

@@ -28,6 +28,10 @@ easynews:                       # web search API
   username: ""
   password: ""                  # secret
 
+nzbking:                        # HTML indexer account
+  username: ""
+  password: ""                  # secret
+
 abook:
   api_key: ""                   # read-only abook.link developer key
 
