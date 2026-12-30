@@ -9,6 +9,7 @@ These files are the source of truth for nzb-scout. Change the spec first, then t
 | [header-index-pilot.md](header-index-pilot.md) | Import archived headers into a local SQLite index, preview matches, and build NZBs from Direct search |
 | [header-archive-pilot.md](header-archive-pilot.md) | Opt-in NNTP header downloads and NAS storage |
 | [engines.md](engines.md) | Search engines, NZBLNK, orchestration, NZB handling, completeness check |
+| [prowlarr.md](prowlarr.md) | Sync Usenet indexers from Prowlarr as search engines |
 | [sabnzbd.md](sabnzbd.md) | Handoff to SABnzbd |
 | [api.md](api.md) | Query-string entry points, REST, SSE, auth |
 | [mcp.md](mcp.md) | Read-only MCP server at `/mcp` for chat clients and automation |

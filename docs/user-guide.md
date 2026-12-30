@@ -69,6 +69,16 @@ Redact query strings from proxy access logs. Search URLs can carry the header an
 
 If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply the proxy settings.
 
+### Search your Prowlarr indexers
+
+Under **Settings → Connections → Connection setup**, open **Prowlarr indexers**. Enter the Prowlarr address and the API key from Prowlarr's **Settings → General**, test, save, and restart nzb-scout. Each enabled Usenet indexer then appears as its own search engine.
+
+Add or disable indexers in Prowlarr. nzb-scout picks up the change within an hour, or immediately with **Sync Prowlarr indexers** under **Settings → Search & engines**.
+
+Indexers search release titles, so an obfuscated header may only be found by the other engines. They search after the free public engines by default, which saves indexer API hits.
+
+To configure it in the deployment instead, set `NZBSCOUT_PROWLARR_URL` and `NZBSCOUT_PROWLARR_API_KEY` (or `_FILE`).
+
 ## Search and send
 
 The first time you open Search, **Get started** explains how to search and links to optional connections. Select **Start searching** to focus the header field, or reopen the guide later from **Settings → Getting started** or go directly to `/getting-started`.

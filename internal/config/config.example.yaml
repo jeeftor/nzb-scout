@@ -32,6 +32,13 @@ nzbking:                        # HTML indexer account
   username: ""
   password: ""                  # secret
 
+prowlarr:                       # each enabled Usenet indexer becomes a search engine
+  url: ""                       # for example http://prowlarr:9696
+  api_key: ""                   # secret
+  stage: next                   # first|next|last
+  timeout: 30s
+  sync_interval: 1h
+
 abook:
   api_key: ""                   # read-only abook.link developer key
 

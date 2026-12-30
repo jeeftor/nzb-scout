@@ -40,6 +40,8 @@ jobs:
           fi
       - name: Run setup, discovery, and download
         run: sh integration/run.sh
+      - name: Sync Prowlarr indexers and fetch an NZB
+        run: sh integration/prowlarr.sh
       - name: Record the tested tree
         if: github.event_name == 'pull_request'
         run: git rev-parse 'HEAD^{tree}' > "$RUNNER_TEMP/tree.txt"

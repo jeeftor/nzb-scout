@@ -57,7 +57,10 @@ type SendOptions struct {
 // Service owns running searches and their durable state.
 type Service struct {
 	database   *store.Store
-	engines    []Registration
+	engines    []Registration // configured engines, fixed at startup
+	syncedMu   sync.RWMutex
+	synced     []Registration // engines discovered at runtime
+	all        []Registration // both, in stage order
 	sab        *sab.Client
 	cache      nzb.Cache
 	options    Options
@@ -91,7 +94,7 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 	}
 	slices.SortStableFunc(engines, func(a, b Registration) int { return cmp.Compare(a.Stage, b.Stage) })
 	return &Service{
-		database: database, engines: engines, sab: downloader,
+		database: database, engines: engines, all: engines, sab: downloader,
 		cache: nzb.OpenCache(options.DataDir), options: options, active: make(map[string]*run),
 		checks: make(map[string]*checkRun), providers: checkTargets(options.CheckProviders),
 		events: eventHub{jobs: make(map[string]map[chan Event]struct{})},
@@ -107,6 +110,30 @@ func (s *Service) SABConfigured() bool {
 // TestSABnzbd verifies that the active connection can read SABnzbd categories.
 func (s *Service) TestSABnzbd(ctx context.Context) error {
 	return s.sab.TestConnection(ctx)
+}
+
+// SetSyncedEngines replaces the engines discovered at runtime. Running searches
+// keep the engines they started with.
+func (s *Service) SetSyncedEngines(registrations []Registration) {
+	all := append(slices.Clone(s.engines), registrations...)
+	slices.SortStableFunc(all, func(a, b Registration) int { return cmp.Compare(a.Stage, b.Stage) })
+	s.syncedMu.Lock()
+	defer s.syncedMu.Unlock()
+	s.synced, s.all = slices.Clone(registrations), all
+}
+
+// SyncedEngines lists the engines discovered at runtime.
+func (s *Service) SyncedEngines() []Registration {
+	s.syncedMu.RLock()
+	defer s.syncedMu.RUnlock()
+	return slices.Clone(s.synced)
+}
+
+// registrations returns every engine in stage order. The slice is never modified in place.
+func (s *Service) registrations() []Registration {
+	s.syncedMu.RLock()
+	defer s.syncedMu.RUnlock()
+	return s.all
 }
 
 // Start persists the job and runs it independently of the HTTP request.
@@ -193,7 +220,7 @@ func (s *Service) start(ctx context.Context, query domain.Query, send *SendOptio
 func (s *Service) searchPlan(query domain.Query) ([]Registration, map[string]domain.EngineState) {
 	var plan []Registration
 	states := make(map[string]domain.EngineState)
-	for _, registration := range s.engines {
+	for _, registration := range s.registrations() {
 		name := registration.Engine.Name()
 		if len(query.Engines) > 0 && !slices.Contains(query.Engines, name) {
 			continue

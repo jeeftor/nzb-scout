@@ -29,6 +29,7 @@ func mountSetup(routes *http.ServeMux, h searchHandlers) {
 	routes.HandleFunc("POST /api/v1/setup/sab/probe", h.authorizeSetup(h.probeSAB))
 	routes.HandleFunc("POST /api/v1/setup/sab/test", h.authorizeSetup(h.testSAB))
 	routes.HandleFunc("GET /api/v1/setup/sab/servers", h.authorizeSetup(h.discoverSABServers))
+	routes.HandleFunc("POST /api/v1/setup/prowlarr/test", h.authorizeSetup(h.testProwlarr))
 }
 
 func (h searchHandlers) authorizeSetup(next http.HandlerFunc) http.HandlerFunc {

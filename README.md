@@ -14,6 +14,7 @@ The screenshot uses a synthetic Usenet post from the integration walkthrough. [S
 
 - **Search engines.** Search NZBIndex and BinSearch, then Easynews and Direct search. Direct search uses indexed headers or scans the provider for a supplied post date. NZBKing is configurable with an account and starts disabled. [Search engines](spec/engines.md)
 - **Live results and history.** See which engines ran, reopen past jobs, and run sample or full article checks against your NNTP providers. Clear finished searches from History when you no longer need their records.
+- **Prowlarr indexers.** Sync your Usenet indexers from Prowlarr and search them alongside the built-in engines. [Prowlarr setup](docs/user-guide.md#search-your-prowlarr-indexers).
 - **NZB export and SABnzbd.** Download an NZB with an optional password in the filename, or send it to SABnzbd with a category and priority. Follow its download status from nzb-scout. [SABnzbd integration](spec/sabnzbd.md)
 - **Browser links and userscript.** Open `/search?header=XYZ`, paste an NZBLNK, or start a search from a release you thanked on abook.link. Add `&auto=0` to a browser search URL to review the form before searching.
 - **LAN API.** Use `GET /api/v1/search?header=XYZ&title=Example` for JSON results, or add `&send=1` to queue a hit. The REST API also provides live events over SSE. Use it on a trusted LAN. [API reference](spec/api.md) · [Read-only MCP tools](spec/mcp.md)

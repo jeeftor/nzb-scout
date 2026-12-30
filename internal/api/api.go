@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -19,12 +20,14 @@ import (
 
 // Options contains the HTTP server's dependency settings.
 type Options struct {
-	Logger             *slog.Logger
-	Version            VersionInfo
-	Search             *search.Service
-	Config             *config.Config
-	ConfigEditor       *config.Editor
-	Abook              *abook.Client
+	Logger       *slog.Logger
+	Version      VersionInfo
+	Search       *search.Service
+	Config       *config.Config
+	ConfigEditor *config.Editor
+	Abook        *abook.Client
+	// ProwlarrSync re-reads the Prowlarr indexer list and returns how many engines it added.
+	ProwlarrSync       func(context.Context) (int, error)
 	HeaderArchive      *headerarchive.Pilot
 	HeaderIndex        *headerarchive.IndexPilot
 	Providers          map[string]*nntp.Provider

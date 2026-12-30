@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -89,6 +90,11 @@ func (cfg *Config) validate() error {
 	default:
 		check(false, "sabnzbd.priority must be -100, -2, -1, 0, 1 or 2")
 	}
+	prowlarr := cfg.Prowlarr
+	check(prowlarr.URL == "" || isHTTPURL(prowlarr.URL), "prowlarr.url must be an HTTP or HTTPS URL")
+	check(prowlarr.Stage == "first" || prowlarr.Stage == "next" || prowlarr.Stage == "last", "prowlarr.stage must be first, next, or last")
+	check(prowlarr.Timeout > 0, "prowlarr.timeout must be positive")
+	check(prowlarr.SyncInterval >= time.Minute, "prowlarr.sync_interval must be at least 1m")
 	check(cfg.Search.Concurrency > 0, "search.concurrency must be positive")
 	check(!math.IsNaN(cfg.Check.SamplePct) && cfg.Check.SamplePct >= 0 && cfg.Check.SamplePct <= 100, "check.sample_pct must be between 0 and 100")
 	check(cfg.Check.SampleMin >= 0, "check.sample_min must be zero or greater")
@@ -172,7 +178,7 @@ func (cfg *Config) validate() error {
 			}
 		}
 	}
-	if enabled == 0 {
+	if enabled == 0 && !cfg.Prowlarr.Enabled() {
 		problems = append(problems, errors.New("at least one search engine must be enabled"))
 	}
 	return errors.Join(problems...)

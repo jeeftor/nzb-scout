@@ -8,8 +8,8 @@
   type Draft = Record<string, string | number | boolean>
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
-  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'nzbking' | 'providers'
-  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
+  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'nzbking' | 'prowlarr' | 'providers'
+  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover' | 'prowlarr-test'
   type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
 
   const { enabled, onSaved }: { enabled: boolean; onSaved: (restart: boolean) => void } = $props()
@@ -31,6 +31,10 @@
   const nzbkingInputs: Input[] = [
     { key: 'username', label: 'NZBKing username', type: 'text' },
     { key: 'password', label: 'NZBKing password', type: 'password' },
+  ]
+  const prowlarrInputs: Input[] = [
+    { key: 'url', label: 'Prowlarr URL', type: 'url' },
+    { key: 'api_key', label: 'Prowlarr API key', type: 'password' },
   ]
   const providerInputs: Input[] = [
     { key: 'host', label: 'NNTP host', type: 'text' },
@@ -58,12 +62,14 @@
   let easynewsDetails = $state<HTMLDetailsElement>()
   let nzbkingDetails = $state<HTMLDetailsElement>()
   let providerDetails = $state<HTMLDetailsElement>()
+  let prowlarrDetails = $state<HTMLDetailsElement>()
   let focusAfterUnlock: Section | undefined
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
   let easynewsDraft = $state<Draft>({})
   let nzbkingDraft = $state<Draft>({})
+  let prowlarrDraft = $state<Draft>({})
   let providerDrafts = $state<Record<string, Draft>>({})
   let provider = $state('')
   let newName = $state('')
@@ -77,7 +83,9 @@
   const providerDraft = $derived(providerDrafts[providerPrefix] ?? {})
   const sabAddress = $derived(String(sabDraft.url ?? savedValue('sabnzbd', sabURLInput)).trim())
   const sabChanged = $derived(Object.keys(sabDraft).length > 0)
-  const hasDrafts = $derived(sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 || Object.keys(nzbkingDraft).length > 0 ||
+  const prowlarrAddress = $derived(String(prowlarrDraft.url ?? savedValue('prowlarr', prowlarrInputs[0])).trim())
+  const prowlarrChanged = $derived(Object.keys(prowlarrDraft).length > 0)
+  const hasDrafts = $derived(prowlarrChanged || sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 || Object.keys(nzbkingDraft).length > 0 ||
     newName.trim() !== '' || Object.values(providerDrafts).some((draft) => Object.keys(draft).length > 0))
   const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
@@ -107,7 +115,7 @@
       target?.focus()
     } else {
       const details = destination === 'abook' ? abookDetails : destination === 'easynews' ? easynewsDetails
-        : destination === 'nzbking' ? nzbkingDetails : destination === 'providers' ? providerDetails : undefined
+        : destination === 'nzbking' ? nzbkingDetails : destination === 'providers' ? providerDetails : destination === 'prowlarr' ? prowlarrDetails : undefined
       if (!details) {
         setupHeading?.focus()
         return
@@ -151,7 +159,7 @@
         const text = message === "Use this app's origin to change application state."
           ? 'Set NZBSCOUT_SERVER_BASE_URL (YAML server.base_url) to the URL you open in your browser, then restart nzb-scout.'
           : message
-        const section = action === 'test' || action === 'probe' ? 'sabnzbd' : action
+        const section = action === 'test' || action === 'probe' ? 'sabnzbd' : action === 'prowlarr-test' ? 'prowlarr' : action
         notice = { text, error: true, section }
       }
     } finally {
@@ -191,6 +199,7 @@
     abookDraft = {}
     easynewsDraft = {}
     nzbkingDraft = {}
+    prowlarrDraft = {}
     providerDrafts = {}
     provider = ''
     newName = ''
@@ -226,6 +235,11 @@
       if (input.key === 'url' && value !== (draft.url ?? saved)) delete draft.api_key
       if (notice?.section === 'sabnzbd') notice = null
     }
+    if (prefix === 'prowlarr') {
+      // The API key belongs to one address.
+      if (input.key === 'url' && value !== (draft.url ?? saved)) delete draft.api_key
+      if (notice?.section === 'prowlarr') notice = null
+    }
     if (value === saved) delete draft[input.key]
     else draft[input.key] = value
   }
@@ -237,7 +251,7 @@
 
   async function saveSection(event: SubmitEvent, section: Section) {
     event.preventDefault()
-    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, nzbking: nzbkingDraft, providers: providerDraft }[section]
+    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, nzbking: nzbkingDraft, prowlarr: prowlarrDraft, providers: providerDraft }[section]
     const providerName = provider || newName.trim()
     if (busy || !Object.keys(draft).length || (section === 'providers' && !providerName)) return
     if (section === 'providers' && !provider && providers.some((name) => name.toLowerCase() === providerName.toLowerCase())) {
@@ -254,6 +268,7 @@
       } else if (section === 'abook') abookDraft = {}
       else if (section === 'easynews') easynewsDraft = {}
       else if (section === 'nzbking') nzbkingDraft = {}
+      else if (section === 'prowlarr') prowlarrDraft = {}
       else {
         delete providerDrafts[providerPrefix]
         if (!provider) newName = ''
@@ -281,6 +296,15 @@
       const draft = sabChanged ? { url: sabDraft.url, apiKey: sabDraft.api_key } : undefined
       const result = await setupRequest<components['schemas']['EngineTest']>('/sab/test', 'POST', draft)
       notice = { text: result.ok ? `SABnzbd API key verified in ${result.latencyMs} ms.` : (result.error ?? 'SABnzbd connection failed.'), error: !result.ok, section: 'sabnzbd' }
+    })
+  }
+
+  async function testProwlarr() {
+    await run('prowlarr-test', async () => {
+      const draft = prowlarrChanged ? { url: prowlarrDraft.url, apiKey: prowlarrDraft.api_key } : undefined
+      const result = await setupRequest<components['schemas']['EngineTest'] & { indexers: number }>('/prowlarr/test', 'POST', draft)
+      const found = `${result.indexers} enabled Usenet ${result.indexers === 1 ? 'indexer' : 'indexers'}`
+      notice = { text: result.ok ? `Prowlarr connected: ${found}.` : (result.error ?? 'Prowlarr connection failed.'), error: !result.ok, section: 'prowlarr' }
     })
   }
 
@@ -447,6 +471,21 @@
         </fieldset>
         <button type="submit" class="button-action" disabled={!!busy || !Object.keys(nzbkingDraft).length}>Save NZBKing settings</button>
         {@render outcome('nzbking')}
+      </form>
+    </details>
+
+    <details id="prowlarr-setup" bind:this={prowlarrDetails}>
+      <summary>Prowlarr indexers</summary>
+      <form aria-label="Prowlarr indexers" onsubmit={(event) => saveSection(event, 'prowlarr')}>
+        <p class="muted">Each enabled Usenet indexer in Prowlarr becomes a search engine. Find the API key in Prowlarr under Settings → General. Changes apply after restart.</p>
+        <fieldset class="setup-fields" disabled={!!busy}>
+          {#each prowlarrInputs as input (input.key)}{@render setupField('prowlarr', input, prowlarrDraft)}{/each}
+        </fieldset>
+        <div class="setup-actions">
+          <button type="button" class="button-ghost" onclick={testProwlarr} disabled={!!busy || !prowlarrAddress}>{prowlarrChanged ? 'Test connection' : 'Test saved connection'}</button>
+          <button type="submit" class="button-action" disabled={!!busy || !prowlarrChanged}>Save Prowlarr settings</button>
+        </div>
+        {@render outcome('prowlarr')}
       </form>
     </details>
 
