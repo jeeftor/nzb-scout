@@ -504,6 +504,39 @@ paths:
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/setup/prowlarr/test:
+    post:
+      operationId: testSavedProwlarr
+      summary: Test saved or draft Prowlarr connection settings
+      security: [{SetupKey: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                url: {type: string}
+                apiKey: {type: string, writeOnly: true}
+      responses:
+        '200':
+          description: Connection result and latency.
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - {$ref: '#/components/schemas/EngineTest'}
+                  - type: object
+                    required: [indexers]
+                    properties:
+                      indexers: {type: integer, description: Enabled Usenet indexers found.}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/SetupUnauthorized'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/setup/sab/servers:
     get:
       operationId: discoverSABServers
@@ -517,6 +550,24 @@ paths:
               schema: {type: array, items: {$ref: '#/components/schemas/SABServerInfo'}}
         '400': {$ref: '#/components/responses/InvalidRequest'}
         '401': {$ref: '#/components/responses/SetupUnauthorized'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '502': {$ref: '#/components/responses/UpstreamError'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/prowlarr/sync:
+    post:
+      operationId: syncProwlarrIndexers
+      summary: Re-read the Prowlarr indexer list now
+      responses:
+        '200':
+          description: The number of indexers added as search engines.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [indexers]
+                properties:
+                  indexers: {type: integer}
         '403': {$ref: '#/components/responses/CrossOrigin'}
         '502': {$ref: '#/components/responses/UpstreamError'}
         '503': {$ref: '#/components/responses/Unavailable'}

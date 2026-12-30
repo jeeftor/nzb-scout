@@ -77,6 +77,12 @@ nzbking:                        # HTML indexer account
   username: ""
   password: ""                  # secret
 
+prowlarr:                       # see prowlarr.md
+  url: ""
+  api_key: ""                   # secret
+  stage: next
+  timeout: 30s
+  sync_interval: 1h
 abook:
   api_key: ""                   # read-only abook.link developer key
 

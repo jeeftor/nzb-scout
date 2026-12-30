@@ -56,6 +56,7 @@ type Config struct {
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
 	Easynews              Easynews   `yaml:"easynews"`
 	NZBKing               NZBKing    `yaml:"nzbking"`
+	Prowlarr              Prowlarr   `yaml:"prowlarr"`
 	Abook                 Abook      `yaml:"abook"`
 	Providers             []Provider `yaml:"providers"`
 	Engines               []Engine   `yaml:"engines"`
@@ -104,6 +105,18 @@ type NZBKing struct {
 	Username string `yaml:"username" secret:"true"`
 	Password string `yaml:"password" secret:"true"`
 }
+
+// Prowlarr adds every enabled Usenet indexer of a Prowlarr instance as a search engine.
+type Prowlarr struct {
+	URL          string        `yaml:"url"`
+	APIKey       string        `yaml:"api_key" secret:"true"`
+	Stage        string        `yaml:"stage"`
+	Timeout      time.Duration `yaml:"timeout"`
+	SyncInterval time.Duration `yaml:"sync_interval"`
+}
+
+// Enabled reports whether indexers should be synced.
+func (p Prowlarr) Enabled() bool { return p.URL != "" && p.APIKey != "" }
 
 // Abook configures the read-only abook.link catalogue.
 type Abook struct {

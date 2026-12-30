@@ -20,6 +20,7 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
+	"github.com/jeeftor/nzb-scout/internal/prowlarr"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
@@ -107,6 +108,18 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		Check: cfg.Check, CheckProviders: providers, DefaultGroups: directGroups,
 	})
 
+	syncer, err := newProwlarrSyncer(cfg, jobs, userAgent, logger)
+	if err != nil {
+		return err
+	}
+	var syncProwlarr func(context.Context) (int, error)
+	if syncer != nil {
+		// Sync before listening so that a search link can use the indexers at once.
+		_, _ = syncer.Sync(ctx)
+		go syncer.Run(ctx)
+		syncProwlarr = syncer.Sync
+	}
+
 	if _, err := jobs.MaintainHistory(ctx, cfg.History.Retention); err != nil {
 		logger.Warn("Could not maintain history and NZB cache", "error", err)
 	}
@@ -131,7 +144,8 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 	server := &http.Server{
 		Handler: api.NewHandler(database, api.Options{
 			Logger: logger, Version: buildInfo(), Abook: abook.New(cfg.Abook.APIKey),
-			Search: jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
+			ProwlarrSync: syncProwlarr,
+			Search:       jobs, BaseURL: cfg.Server.BaseURL, TrustedUserHeaders: cfg.Server.TrustedUserHeaders, FirstHit: cfg.Search.FirstHit,
 			Config: cfg, ConfigEditor: config.NewEditor(cfg, options), Providers: providers, HeaderArchive: archive, HeaderIndex: index,
 			Restart: func() {
 				select {
@@ -243,4 +257,18 @@ func logStartup(logger *slog.Logger, cfg *config.Config) {
 	for _, warning := range cfg.Warnings {
 		logger.Warn(warning)
 	}
+}
+
+func newProwlarrSyncer(cfg *config.Config, target prowlarr.Target, userAgent string, logger *slog.Logger) (*prowlarr.Syncer, error) {
+	if !cfg.Prowlarr.Enabled() {
+		return nil, nil
+	}
+	client, err := engines.NewProwlarr(cfg.Prowlarr.URL, cfg.Prowlarr.APIKey, userAgent)
+	if err != nil {
+		return nil, err
+	}
+	return &prowlarr.Syncer{
+		Client: client, Target: target, Stage: config.Engine{Stage: cfg.Prowlarr.Stage}.StageOrder(),
+		Timeout: cfg.Prowlarr.Timeout, Interval: cfg.Prowlarr.SyncInterval, Logger: logger,
+	}, nil
 }

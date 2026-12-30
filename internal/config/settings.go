@@ -127,6 +127,39 @@ func (editor *Editor) PreviewSABnzbd(address, apiKey *string) (SABnzbd, error) {
 	return connection, nil
 }
 
+// PreviewProwlarr overlays draft connection values without saving them.
+func (editor *Editor) PreviewProwlarr(address, apiKey *string) (Prowlarr, error) {
+	editor.mu.Lock()
+	defer editor.mu.Unlock()
+	_, saved, info, err := editor.readSaved()
+	if err != nil {
+		return Prowlarr{}, err
+	}
+	connection := saved.Prowlarr
+	changedAddress := address != nil && *address != connection.URL
+	if !changedAddress && apiKey == nil {
+		return connection, nil
+	}
+	inPlace := info.Mode().IsRegular() && isFileMount(editor.active.FilePath)
+	view := viewSettings(editor.active, saved, editor.readOnly(info, inPlace), true)
+	if (changedAddress && !view.Fields["prowlarr.url"].Editable) ||
+		(apiKey != nil && !view.Fields["prowlarr.api_key"].Editable) {
+		return Prowlarr{}, ErrLocked
+	}
+	if changedAddress {
+		if !isHTTPURL(*address) {
+			return Prowlarr{}, settingError("", "Enter a valid HTTP or HTTPS Prowlarr address.")
+		}
+		connection.URL = *address
+		// The saved key belongs to the saved endpoint.
+		connection.APIKey = ""
+	}
+	if apiKey != nil {
+		connection.APIKey = *apiKey
+	}
+	return connection, nil
+}
+
 // RememberAbookCategory updates one board mapping while preserving rules for other boards.
 func (editor *Editor) RememberAbookCategory(board, category string) error {
 	if !domain.ValidSourceBoard(board) || !validSABCategory(category) {
@@ -228,6 +261,12 @@ func (editor *Editor) edit(forSetup bool, change func(*Config) map[string]any) (
 			return SettingsView{}, settingError("", "Enter the API key for the new SABnzbd address or explicitly clear the saved key.")
 		}
 	}
+	if forSetup && saved.Prowlarr.APIKey != "" && candidate.Prowlarr.URL != saved.Prowlarr.URL {
+		change := mappingValue(changes.Content[0], "prowlarr")
+		if change == nil || mappingValue(change, "api_key") == nil {
+			return SettingsView{}, settingError("", "Enter the API key for the new Prowlarr address or explicitly clear the saved key.")
+		}
+	}
 	mode := info.Mode().Perm()
 	if forSetup && writesCredential(fields, candidate) {
 		mode &= 0o700
@@ -302,6 +341,7 @@ func settingFields(cfg *Config, forSetup bool) map[string]setting {
 	})
 	if forSetup {
 		lockDestination(fields, "sabnzbd", []string{"api_key"}, "url")
+		lockDestination(fields, "prowlarr", []string{"api_key"}, "url")
 		for _, provider := range cfg.Providers {
 			lockDestination(fields, fieldPath("providers", provider.Name), []string{"username", "password"}, "host", "port", "tls")
 		}
@@ -346,7 +386,7 @@ func lockReason(item field, source string, forSetup bool) string {
 		return "Manage credentials through the deployment environment or YAML."
 	case strings.HasSuffix(item.path, ".name"):
 		return "This name identifies the configuration entry."
-	case item.path == "data_dir" || item.path == "header_archive_dir" || item.path == "sabnzbd.url" || strings.HasPrefix(item.path, "server."):
+	case item.path == "data_dir" || item.path == "header_archive_dir" || item.path == "sabnzbd.url" || item.path == "prowlarr.url" || strings.HasPrefix(item.path, "server."):
 		return "Manage this setting through the deployment environment or YAML."
 	case strings.HasPrefix(item.path, "providers."):
 		_, key, _ := strings.Cut(strings.TrimPrefix(item.path, "providers."), ".")
@@ -360,7 +400,7 @@ func lockReason(item field, source string, forSetup bool) string {
 
 func setupEditable(path string) bool {
 	switch path {
-	case "sabnzbd.url", "sabnzbd.api_key", "easynews.username", "easynews.password", "nzbking.username", "nzbking.password", "abook.api_key":
+	case "sabnzbd.url", "sabnzbd.api_key", "prowlarr.url", "prowlarr.api_key", "easynews.username", "easynews.password", "nzbking.username", "nzbking.password", "abook.api_key":
 		return true
 	}
 	if fields, ok := strings.CutPrefix(path, "providers."); ok {

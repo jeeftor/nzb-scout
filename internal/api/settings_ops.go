@@ -24,6 +24,7 @@ func mountSettingsOperations(routes *http.ServeMux, handlers searchHandlers) {
 	routes.HandleFunc("GET /api/v1/header-archive/activity", handlers.headerActivity)
 	routes.HandleFunc("GET /api/v1/providers/{name}/groups/archive/dates", handlers.groupArchiveTimeline)
 	routes.HandleFunc("GET /api/v1/engines", handlers.listEngines)
+	routes.HandleFunc("POST /api/v1/prowlarr/sync", handlers.mutation(handlers.syncProwlarr))
 	routes.HandleFunc("POST /api/v1/engines/{name}/test", handlers.mutation(handlers.testEngine))
 	routes.HandleFunc("GET /api/v1/providers", handlers.listProviders)
 	routes.HandleFunc("POST /api/v1/providers/{name}/test", handlers.mutation(handlers.testProvider))
@@ -44,18 +45,32 @@ type engineMetadata struct {
 	search.EngineHealth
 }
 
+// configuredEngines lists the configured engines followed by the synced ones, in stage order.
+func (h searchHandlers) configuredEngines() []config.Engine {
+	if h.options.Config == nil {
+		return nil
+	}
+	list := slices.Clone(h.options.Config.Engines)
+	if h.service != nil {
+		stages := []string{"first", "next", "last"}
+		for _, registration := range h.service.SyncedEngines() {
+			list = append(list, config.Engine{
+				Name: registration.Engine.Name(), Enabled: true, Stage: stages[min(max(registration.Stage, 0), 2)],
+			})
+		}
+	}
+	slices.SortStableFunc(list, func(left, right config.Engine) int {
+		return cmp.Compare(left.StageOrder(), right.StageOrder())
+	})
+	return list
+}
+
 func (h searchHandlers) listEngines(w http.ResponseWriter, _ *http.Request) {
 	list := []engineMetadata{}
-	if h.options.Config != nil {
-		engines := slices.Clone(h.options.Config.Engines)
-		slices.SortStableFunc(engines, func(left, right config.Engine) int {
-			return cmp.Compare(left.StageOrder(), right.StageOrder())
-		})
-		for i, engine := range engines {
-			status := h.engineStatus(engine)
-			status.Order = i + 1
-			list = append(list, status)
-		}
+	for i, engine := range h.configuredEngines() {
+		status := h.engineStatus(engine)
+		status.Order = i + 1
+		list = append(list, status)
 	}
 	writeJSON(w, http.StatusOK, list)
 }
@@ -79,24 +94,22 @@ func (h searchHandlers) engineStatus(engine config.Engine) engineMetadata {
 
 func (h searchHandlers) testEngine(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
-	if h.options.Config != nil {
-		for _, engine := range h.options.Config.Engines {
-			if engine.Name != name {
-				continue
-			}
-			status := h.engineStatus(engine)
-			if !status.Enabled {
-				writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "engine_unavailable", Message: status.DisabledReason})
-				return
-			}
-			result, err := h.service.TestEngine(r.Context(), name)
-			if err != nil {
-				h.failure(w, err)
-				return
-			}
-			writeJSON(w, http.StatusOK, result)
+	for _, engine := range h.configuredEngines() {
+		if engine.Name != name {
+			continue
+		}
+		status := h.engineStatus(engine)
+		if !status.Enabled {
+			writeProblem(w, http.StatusServiceUnavailable, &domain.Problem{Code: "engine_unavailable", Message: status.DisabledReason})
 			return
 		}
+		result, err := h.service.TestEngine(r.Context(), name)
+		if err != nil {
+			h.failure(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, result)
+		return
 	}
 	writeProblem(w, http.StatusNotFound, &domain.Problem{Code: "not_found", Message: "The search engine was not found."})
 }

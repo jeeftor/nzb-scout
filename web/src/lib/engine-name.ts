@@ -7,5 +7,7 @@ const names: Record<string, string> = {
 }
 
 export function engineName(name: string): string {
-  return Object.hasOwn(names, name) ? names[name] : name
+  if (Object.hasOwn(names, name)) return names[name]
+  // Indexers synced from Prowlarr carry their own names.
+  return name.startsWith('prowlarr-') ? `${name.slice('prowlarr-'.length)} (Prowlarr)` : name
 }

@@ -183,4 +183,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M121 | **NZBKing account sign-in** (engines.md, config.md, security.md, ui.md, onboarding.md). Configure write-only NZBKing credentials, sign in through the site's CSRF form, reuse and recover the session cookie, and expose the connection in setup while keeping the engine disabled by default. | Verify fixture coverage for the login form contract, successful sign-in, rejected credentials, session reuse, one reauthentication after expiry, search and NZB fetch request shapes, redaction, deployment locks, missing-credential disablement, and setup editing. Verify a live credentialed search and NZB fetch on the deployed test host. |
 
+| M123 | **Prowlarr indexer sync** (prowlarr.md, engines.md, config.md, api.md). Add each enabled Prowlarr Usenet indexer as a search engine, keep the list in step without a restart, and configure the connection in setup. | Verify naming, filtering, sync failure and removal, key redaction, the download redirect, deployment locks, and a real Prowlarr sync, search and NZB fetch against a fixture indexer. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

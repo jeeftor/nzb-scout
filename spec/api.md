@@ -87,6 +87,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/setup/sab/probe` | `X-NZB-Scout-Setup-Key` and `{ url }` | Verify that the selected address serves a SABnzbd version response without sending an API key. |
 | POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` and optional `{ url?, apiKey? }` | Verify category access using saved settings or permitted draft values. Require a freshly entered key for a different destination. |
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
+| POST | `/setup/prowlarr/test` | `X-NZB-Scout-Setup-Key` and optional `{ url, apiKey }` | List indexers with saved or draft settings. A changed address never reuses the saved key. |
+| POST | `/prowlarr/sync` | | Re-read the Prowlarr indexer list and return `{ indexers }`. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
 | GET | `/providers` | | `[{ name, host, connections, overview? }]` (secrets never included; `overview` is the detected method once known) |

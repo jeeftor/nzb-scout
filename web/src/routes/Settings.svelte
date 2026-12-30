@@ -7,6 +7,7 @@
   import DirectGroups from '../components/DirectGroups.svelte'
   import { request } from '../lib/api'
   import { sabCategoryChoices } from '../lib/sabCategories'
+  import { engineName } from '../lib/engine-name'
   import type { components, paths } from '../lib/schema'
 
   type Value = string | number | boolean | string[] | null
@@ -25,7 +26,7 @@
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
   const buildDate = $derived(version?.buildDate === 'unknown' ? '' : version?.buildDate)
 
-  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nzbking-setup': 'nzbking', 'nntp-setup': 'providers' } as const
+  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nzbking-setup': 'nzbking', 'prowlarr-setup': 'prowlarr', 'nntp-setup': 'providers' } as const
   const sectionTargets = new Set(['abook-link', 'settings-providers', 'settings-engine-easynews', 'settings-engine-nzbking', 'settings-sabnzbd', 'settings-server-restart'])
 
   const sourceLabels: Record<string, string> = {
@@ -48,6 +49,7 @@
     { key: 'providers', label: 'Providers', section: 'connections' },
     { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
     { key: 'nzbking', label: 'NZBKing credentials', section: 'connections' },
+    { key: 'prowlarr', label: 'Prowlarr', section: 'connections' },
     { key: 'search', label: 'Search', section: 'search' },
     { key: 'engines', label: 'Engines', section: 'search' },
     { key: 'check', label: 'Completeness checks', section: 'search' },
@@ -110,6 +112,9 @@
     'sabnzbd.category': 'Default category for sends. Leave blank to use SABnzbd’s default. The Send drawer uses SABnzbd’s default when the visibility list hides this category.',
     'sabnzbd.priority': 'Queue priority used when you choose Default in Send to SABnzbd.',
     'sabnzbd.timeout': 'Time allowed for a SABnzbd request. Use a duration such as 15s.',
+    'prowlarr.stage': 'Choose when synced Prowlarr indexers search. Later stages spend fewer indexer API hits.',
+    'prowlarr.timeout': 'Time allowed for a Prowlarr request. Use a duration such as 30s.',
+    'prowlarr.sync_interval': 'How often to re-read the indexer list from Prowlarr. Use a duration such as 1h.',
     'history.retention': 'How long to keep finished searches and their cached NZBs. For example, 2160h is 90 days.',
     'log.level': 'Minimum severity to log. Debug includes more detail than Info.',
     'log.format': 'Write structured JSON logs or plain text for reading in a terminal.',
@@ -363,8 +368,8 @@
   }
 
   function displayName(path: string) {
-    if (path === 'sabnzbd.api_key') return 'API key'
-    if (path === 'sabnzbd.url') return 'URL'
+    if (path === 'sabnzbd.api_key' || path === 'prowlarr.api_key') return 'API key'
+    if (path === 'sabnzbd.url' || path === 'prowlarr.url') return 'URL'
     if (path === boardMappingsPath) return 'abook.link board mappings'
     if (path === 'search.first_hit') return 'Stop at first hit'
     if (path === 'data_dir') return 'Data directory'
@@ -535,6 +540,23 @@
       configError = error instanceof Error ? error.message : 'Could not save the configuration.'
     } finally {
       saving = false
+    }
+  }
+
+  let syncing = $state(false)
+  let syncStatus = $state('')
+
+  async function syncProwlarr() {
+    syncing = true
+    syncStatus = ''
+    try {
+      const reply = await request<{ indexers: number }>('/api/v1/prowlarr/sync', { method: 'POST' })
+      engines = [...await request<Engine[]>('/api/v1/engines')].sort((left, right) => left.order - right.order)
+      syncStatus = `Synced ${reply.indexers} Prowlarr ${reply.indexers === 1 ? 'indexer' : 'indexers'}.`
+    } catch (error) {
+      syncStatus = error instanceof Error ? error.message : 'Could not sync Prowlarr indexers.'
+    } finally {
+      syncing = false
     }
   }
 
@@ -817,6 +839,10 @@
           <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
             {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
           </select>
+        {:else if path === 'prowlarr.stage'}
+          <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            {#each ['first', 'next', 'last'] as option (option)}<option value={option}>{engineStageLabels[option]}</option>{/each}
+          </select>
         {:else if path === 'log.level' || path === 'log.format'}
           <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
             {#each path === 'log.level' ? ['debug', 'info', 'warn', 'error'] : ['json', 'text'] as option (option)}<option value={option}>{option}</option>{/each}
@@ -893,13 +919,13 @@
     {/if}
     <ul class="summary-list">
       {#each engines as engine (engine.name)}
-        {@const engineLabel = engineLabels[engine.name] ?? engine.name}
+        {@const engineLabel = engineName(engine.name)}
         {@const stagePath = `engines.${engine.name}.stage`}
         {@const stage = view?.fields[stagePath]}
         {@const stageId = `search-stage-${engine.name}`}
         <li id={`settings-engine-${engine.name}`} tabindex="-1" class="engine-row">
           <div>
-            <strong>{engineLabels[engine.name] ?? engine.name}</strong>
+            <strong>{engineLabel}</strong>
             <span class="status-pill" data-status={engine.enabled ? 'completed' : undefined}>{engine.enabled ? 'On' : 'Off'}</span>
             {#if engine.disabledReason}<p class="muted">{engine.disabledReason}</p>{/if}
             {#if engine.lastOk || engine.lastError || engine.p50Ms !== undefined}
@@ -924,10 +950,10 @@
               </div>
             {/if}
             {#if view?.fields[engineConfigPath(engine)]}
-              <a class="button-ghost" href={`/settings?section=${engineConfigSection(engine)}#setting-${engineConfigPath(engine)}`} onclick={(event) => openEngineConfig(event, engine)} aria-label={`Configure ${engineLabels[engine.name] ?? engine.name}`}>Configure</a>
+              <a class="button-ghost" href={`/settings?section=${engineConfigSection(engine)}#setting-${engineConfigPath(engine)}`} onclick={(event) => openEngineConfig(event, engine)} aria-label={`Configure ${engineLabel}`}>Configure</a>
             {/if}
             {#if engine.enabled && !engine.disabledReason}
-              <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabels[engine.name] ?? engine.name}`}>Test</button>
+              <button type="button" class="button-ghost" disabled={testState.engines[engine.name]?.running} onclick={() => testConnection('engines', engine.name)} aria-label={`Test ${engineLabel}`}>Test</button>
             {/if}
           </div>
           {#if testState.engines[engine.name]}
@@ -938,6 +964,12 @@
     </ul>
   {:else}
     <p class="muted">{engineError || (engines ? 'No search engines are available.' : 'Loading search engines…')}</p>
+  {/if}
+  {#if view?.fields['prowlarr.api_key']?.set}
+    <div class="prowlarr-sync">
+      <button type="button" class="button-ghost" disabled={syncing} onclick={syncProwlarr}>{syncing ? 'Syncing…' : 'Sync Prowlarr indexers'}</button>
+      {#if syncStatus}<p role="status">{syncStatus}</p>{/if}
+    </div>
   {/if}
 </section>
 {/if}
@@ -1132,6 +1164,8 @@
 </div>
 
 <style>
+  .prowlarr-sync { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .75rem; margin-block-start: .75rem; }
+  .prowlarr-sync p { margin: 0; }
   .settings-heading { display: grid; gap: .75rem 1.5rem; margin-block-end: 1rem; }
   .settings-heading h1 { margin: 0; }
   .setting-search { display: grid; gap: .375rem; }

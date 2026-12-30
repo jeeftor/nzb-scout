@@ -171,7 +171,7 @@ func (s *Service) fetchResult(ctx context.Context, result domain.Result) ([]byte
 }
 
 func (s *Service) registration(name string) (Registration, bool) {
-	for _, registration := range s.engines {
+	for _, registration := range s.registrations() {
 		if registration.Engine.Name() == name {
 			return registration, true
 		}

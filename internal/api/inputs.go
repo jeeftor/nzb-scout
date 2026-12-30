@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/engines"
 	"github.com/jeeftor/nzb-scout/internal/nzblnk"
 	"github.com/jeeftor/nzb-scout/internal/search"
 )
@@ -223,8 +224,9 @@ func (input queryInput) query(defaultFirstHit bool) (domain.Query, error) {
 	}
 	for i, name := range input.Engines {
 		name = strings.TrimSpace(name)
-		switch name {
-		case "nzbindex", "binsearch", "nzbking", "easynews", "directsearch":
+		switch {
+		case name == "nzbindex", name == "binsearch", name == "nzbking", name == "easynews", name == "directsearch",
+			syncedEngineName(name):
 			input.Engines[i] = name
 		default:
 			return domain.Query{}, invalidQuery("Select a known search engine.")
@@ -297,4 +299,11 @@ func validDate(value string) bool {
 
 func invalidQuery(message string) *domain.Problem {
 	return &domain.Problem{Code: "invalid_query", Message: message}
+}
+
+// syncedEngineName accepts the names of engines synced from Prowlarr. An indexer
+// that no longer exists is simply not searched.
+func syncedEngineName(name string) bool {
+	indexer, ok := strings.CutPrefix(name, engines.ProwlarrPrefix)
+	return ok && indexer != "" && validInput(name, 128) && !strings.ContainsAny(indexer, ", ")
 }
