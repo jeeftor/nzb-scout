@@ -41,6 +41,8 @@ func TestSetupRoutesRequireKeyAndSameOrigin(t *testing.T) {
 				{http.MethodPost, "/api/v1/setup/sab/probe"},
 				{http.MethodPost, "/api/v1/setup/sab/test"},
 				{http.MethodGet, "/api/v1/setup/sab/servers"},
+				{http.MethodPost, "/api/v1/setup/nzbget/probe"},
+				{http.MethodPost, "/api/v1/setup/nzbget/test"},
 			} {
 				response := setupRequest(handler, route.method, route.path, "", "", setupOrigin)
 				if response.Code != missingStatus {
@@ -307,6 +309,40 @@ func TestSetupSavesTestsAndDiscoversThroughSavedSABnzbd(t *testing.T) {
 			if strings.Contains(output, secret) {
 				t.Fatal("setup response or logs exposed a credential")
 			}
+		}
+	}
+}
+
+func TestSetupChecksNZBGetWithoutSendingSavedPasswordToNewAddress(t *testing.T) {
+	t.Setenv("NZBSCOUT_SERVER_SETUP_KEY", setupFixtureKey)
+	t.Setenv("NZBSCOUT_SERVER_BASE_URL", setupOrigin)
+	nzbgetServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		user, password, ok := r.BasicAuth()
+		if !ok {
+			w.Header().Set("WWW-Authenticate", `Basic realm="NZBGet"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if user != "fixture-draft-user" || password != "fixture-draft-password" {
+			t.Error("test did not use the draft credentials")
+		}
+		_, _ = io.WriteString(w, `{"result":[{"Name":"Category1.Name","Value":"books"}]}`)
+	}))
+	defer nzbgetServer.Close()
+	handler, _, _ := setupFixture(t, slog.New(slog.DiscardHandler))
+	save := setupRequest(handler, http.MethodPatch, "/api/v1/setup",
+		`{"nzbget":{"username":"fixture-saved-user","password":"fixture-saved-password"}}`, setupFixtureKey, setupOrigin)
+	if save.Code != http.StatusOK || strings.Contains(save.Body.String(), "fixture-saved") {
+		t.Fatalf("save = %d %s", save.Code, save.Body)
+	}
+	for _, request := range []struct{ route, body, want string }{
+		{"probe", `{"url":"` + nzbgetServer.URL + `"}`, `"ok":true`},
+		{"test", `{"url":"` + nzbgetServer.URL + `"}`, `"code":"sab_not_configured"`},
+		{"test", `{"url":"` + nzbgetServer.URL + `","username":"fixture-draft-user","password":"fixture-draft-password"}`, `"ok":true`},
+	} {
+		response := setupRequest(handler, http.MethodPost, "/api/v1/setup/nzbget/"+request.route, request.body, setupFixtureKey, setupOrigin)
+		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), request.want) {
+			t.Errorf("%s = %d %s, want %s", request.route, response.Code, response.Body, request.want)
 		}
 	}
 }

@@ -183,4 +183,6 @@ Build in order. Each milestone ends when its acceptance checks pass, and accepta
 
 | M121 | **NZBKing account sign-in** (engines.md, config.md, security.md, ui.md, onboarding.md). Configure write-only NZBKing credentials, sign in through the site's CSRF form, reuse and recover the session cookie, and expose the connection in setup while keeping the engine disabled by default. | Verify fixture coverage for the login form contract, successful sign-in, rejected credentials, session reuse, one reauthentication after expiry, search and NZB fetch request shapes, redaction, deployment locks, missing-credential disablement, and setup editing. Verify a live credentialed search and NZB fetch on the deployed test host. |
 
+| M122 | **NZBGet download client** (nzbget.md, config.md, api.md, ui.md). Select NZBGet as the download client, configure and test it with write-only credentials, choose a category, send results, and follow queue and completion status. SABnzbd stays the default. | Verify request shapes, rejection and unknown outcomes, redaction, priority and paused sends, status mapping, unchanged SABnzbd behavior, and a real NZBGet download of the synthetic fixture with matching bytes. |
+
 Deploy versioned images from GHCR for live milestone acceptance. Keep environment-specific deployment files and credentials in that environment's repository.

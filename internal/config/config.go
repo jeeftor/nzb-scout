@@ -13,6 +13,8 @@ import (
 	"time"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/jeeftor/nzb-scout/internal/download"
 )
 
 const defaultPath = "/config/config.yaml"
@@ -53,7 +55,9 @@ type Config struct {
 	HeaderArchiveWeekday  string     `yaml:"header_archive_schedule_weekday"`
 	HeaderIndexAutoImport bool       `yaml:"header_index_auto_import"`
 	Log                   Log        `yaml:"log"`
+	DownloadClient        string     `yaml:"download_client"`
 	SABnzbd               SABnzbd    `yaml:"sabnzbd"`
+	NZBGet                NZBGet     `yaml:"nzbget"`
 	Easynews              Easynews   `yaml:"easynews"`
 	NZBKing               NZBKing    `yaml:"nzbking"`
 	Abook                 Abook      `yaml:"abook"`
@@ -91,6 +95,37 @@ type SABnzbd struct {
 	AbookCategoryMappings []string      `yaml:"abook_category_mappings"`
 	Priority              int           `yaml:"priority"`
 	Timeout               time.Duration `yaml:"timeout"`
+}
+
+// NZBGet configures the alternative download client.
+type NZBGet struct {
+	URL                   string        `yaml:"url"`
+	Username              string        `yaml:"username" secret:"true"`
+	Password              string        `yaml:"password" secret:"true"`
+	Category              string        `yaml:"category"`
+	VisibleCategories     []string      `yaml:"visible_categories"`
+	AbookCategoryMappings []string      `yaml:"abook_category_mappings"`
+	Priority              int           `yaml:"priority"`
+	Timeout               time.Duration `yaml:"timeout"`
+}
+
+// Downloads holds the send defaults of the active download client.
+type Downloads struct {
+	Kind                  download.Kind
+	Category              string
+	VisibleCategories     []string
+	AbookCategoryMappings []string
+	Priority              int
+}
+
+// Downloads returns the send defaults for the selected download client.
+func (cfg *Config) Downloads() Downloads {
+	if download.Kind(cfg.DownloadClient) == download.NZBGet {
+		client := cfg.NZBGet
+		return Downloads{download.NZBGet, client.Category, client.VisibleCategories, client.AbookCategoryMappings, client.Priority}
+	}
+	client := cfg.SABnzbd
+	return Downloads{download.SABnzbd, client.Category, client.VisibleCategories, client.AbookCategoryMappings, client.Priority}
 }
 
 // Easynews configures the authenticated Easynews index.

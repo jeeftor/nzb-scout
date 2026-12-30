@@ -5,15 +5,12 @@ import (
 	"encoding/json"
 	"net/url"
 	"strconv"
+
+	"github.com/jeeftor/nzb-scout/internal/download"
 )
 
 // Status describes the state of a SABnzbd job.
-type Status struct {
-	Status   string  `json:"status"`
-	Percent  float64 `json:"percent"`
-	ETA      string  `json:"eta"`
-	SizeLeft string  `json:"sizeLeft"`
-}
+type Status = download.Status
 
 type listing struct {
 	Slots []slot `json:"slots"`

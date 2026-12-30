@@ -10,7 +10,7 @@
   type Send = components['schemas']['SendRecord']
 
   let {
-    result, initialName, initialPassword, initialCategory, board, mappedCategory = '', defaultCategory = '', visibleCategories = [], canRememberBoard = false, closable = false, refreshCapabilities, onRemember, onClose, onSent, download,
+    result, initialName, initialPassword, initialCategory, board, mappedCategory = '', defaultCategory = '', visibleCategories = [], canRememberBoard = false, closable = false, clientName = 'SABnzbd', refreshCapabilities, onRemember, onClose, onSent, download,
   }: {
     result: Result
     initialName: string
@@ -22,6 +22,7 @@
     visibleCategories?: string[]
     canRememberBoard?: boolean
     closable?: boolean
+    clientName?: string
     refreshCapabilities: (signal: AbortSignal) => Promise<unknown>
     onRemember: (board: string, category: string) => void
     onClose: () => void
@@ -54,8 +55,8 @@
     initialCategory !== '*' && !categoryChoices.includes(initialCategory))
   const bypassAppDefault = $derived(limited && defaultCategory !== '' && defaultCategory !== '*' && !categoryChoices.includes(defaultCategory))
   const defaultLabel = $derived.by(() => {
-    if (initialCategory === '*' || bypassAppDefault || defaultCategory === '*') return 'SABnzbd default'
-    return defaultCategory ? `Default (${defaultCategory})` : 'SABnzbd default'
+    if (initialCategory === '*' || bypassAppDefault || defaultCategory === '*') return `${clientName} default`
+    return defaultCategory ? `Default (${defaultCategory})` : `${clientName} default`
   })
 
   $effect(() => {
@@ -173,7 +174,7 @@
 >
   <div class="drawer-header">
     <div class="drawer-heading">
-      <h2 id="send-drawer-title">Send to SABnzbd</h2>
+      <h2 id="send-drawer-title">Send to {clientName}</h2>
       <button type="button" class="button-ghost" onclick={close} disabled={sending}>Close</button>
     </div>
     <p class="mono drawer-subject">{result.subject}</p>
@@ -211,7 +212,7 @@
         </label>
       </div>
       {#if checkingCategories}
-        <p class="muted" role="status">Loading SABnzbd categories…</p>
+        <p class="muted" role="status">Loading {clientName} categories…</p>
       {:else if waitingForBoard}
         <p class="muted" role="status">Loading the saved board category…</p>
       {:else if categoryState === 'unavailable'}
@@ -234,7 +235,7 @@
     <div class="drawer-footer">
       {#if error}<p class="search-error" role="alert"><EnvironmentText text={error} /></p>{/if}
       <div class="drawer-actions">
-        <button type="submit" class="button-primary" disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send to SABnzbd'}</button>
+        <button type="submit" class="button-primary" disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : `Send to ${clientName}`}</button>
         {#if closable && !embedded}
           <button type="button" onclick={() => performSend(true)} disabled={sending || checkingCategories || waitingForBoard}>{sending ? 'Sending…' : 'Send & Close'}</button>
         {/if}

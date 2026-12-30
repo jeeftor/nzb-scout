@@ -55,7 +55,7 @@ type abookCatalogue interface {
 }
 
 // newMCPServer registers the four read-only tools. No tool may start a
-// search, archive run, or SABnzbd send.
+// search, archive run, or download send.
 func newMCPServer(deps mcpDeps) *mcp.Server {
 	if deps.abook == nil && deps.options.Abook != nil {
 		deps.abook = deps.options.Abook

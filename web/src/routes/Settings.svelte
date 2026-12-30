@@ -7,6 +7,7 @@
   import DirectGroups from '../components/DirectGroups.svelte'
   import { request } from '../lib/api'
   import { sabCategoryChoices } from '../lib/sabCategories'
+  import { downloadClientName } from '../lib/download-client'
   import type { components, paths } from '../lib/schema'
 
   type Value = string | number | boolean | string[] | null
@@ -25,7 +26,7 @@
   const buildCommit = $derived(version?.commit === 'unknown' ? '' : version?.commit?.slice(0, 12))
   const buildDate = $derived(version?.buildDate === 'unknown' ? '' : version?.buildDate)
 
-  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nzbking-setup': 'nzbking', 'nntp-setup': 'providers' } as const
+  const setupDestinations = { 'sabnzbd-setup': 'sabnzbd', 'nzbget-setup': 'nzbget', 'abook-setup': 'abook', 'easynews-setup': 'easynews', 'nzbking-setup': 'nzbking', 'nntp-setup': 'providers' } as const
   const sectionTargets = new Set(['abook-link', 'settings-providers', 'settings-engine-easynews', 'settings-engine-nzbking', 'settings-sabnzbd', 'settings-server-restart'])
 
   const sourceLabels: Record<string, string> = {
@@ -44,7 +45,9 @@
     { key: 'shortcuts', label: 'Shortcuts' },
   ]
   const configGroups: { key: string; label: string; section: Section }[] = [
+    { key: 'download_client', label: 'Download client', section: 'downloads' },
     { key: 'sabnzbd', label: 'SABnzbd', section: 'downloads' },
+    { key: 'nzbget', label: 'NZBGet', section: 'downloads' },
     { key: 'providers', label: 'Providers', section: 'connections' },
     { key: 'easynews', label: 'Easynews credentials', section: 'connections' },
     { key: 'nzbking', label: 'NZBKing credentials', section: 'connections' },
@@ -61,8 +64,6 @@
   const directFields = new Set(['provider', 'hours_back', 'hours_forward', 'step', 'connections', 'first_group_only', 'groups'])
   const directGroupsPath = 'engines.directsearch.groups'
   const directProviderPath = 'engines.directsearch.provider'
-  const visibleCategoriesPath = 'sabnzbd.visible_categories'
-  const boardMappingsPath = 'sabnzbd.abook_category_mappings'
   const archiveSchedulePath = 'header_archive_schedule'
   const archiveTimePath = 'header_archive_schedule_time'
   const archiveTimezonePath = 'header_archive_schedule_timezone'
@@ -109,6 +110,10 @@
     'providers.connections': 'The connection limit shared by searches, article checks, and connection tests for this provider.',
     'sabnzbd.category': 'Default category for sends. Leave blank to use SABnzbd’s default. The Send drawer uses SABnzbd’s default when the visibility list hides this category.',
     'sabnzbd.priority': 'Queue priority used when you choose Default in Send to SABnzbd.',
+    'download_client': 'Where Send adds NZBs. Restart nzb-scout after changing it.',
+    'nzbget.category': 'Default category for sends. Leave blank to send without a category.',
+    'nzbget.priority': 'Queue priority used when you choose Default in Send to NZBGet.',
+    'nzbget.timeout': 'Time allowed for a NZBGet request. Use a duration such as 15s.',
     'sabnzbd.timeout': 'Time allowed for a SABnzbd request. Use a duration such as 15s.',
     'history.retention': 'How long to keep finished searches and their cached NZBs. For example, 2160h is 90 days.',
     'log.level': 'Minimum severity to log. Debug includes more detail than Info.',
@@ -123,6 +128,11 @@
   const priorityNames: Record<number, string> = { [-100]: 'Default', [-2]: 'Paused', [-1]: 'Low', 0: 'Normal', 1: 'High', 2: 'Force' }
 
   let view = $state<ConfigView | null>(null)
+  // Live categories come from the client that is running, not from an unsaved choice.
+  const activeClient = $derived(view?.fields.download_client?.value === 'nzbget' ? 'nzbget' : 'sabnzbd')
+  const clientName = $derived(downloadClientName(activeClient))
+  const visibleCategoriesPath = $derived(`${activeClient}.visible_categories`)
+  const boardMappingsPath = $derived(`${activeClient}.abook_category_mappings`)
   let section = $state<Section>(sectionFromURL())
   let connectionSetup = $state<ReturnType<typeof ConnectionSetup>>()
   let settingSearch = $state('')
@@ -184,7 +194,12 @@
       fields.push([path, field])
       grouped.set(group, fields)
     }
+    const clientField = view?.fields.download_client
+    const chosen = clientField ? editValue('download_client', clientField) : 'sabnzbd'
+    const hidden = chosen === 'nzbget' ? 'sabnzbd' : 'nzbget'
     return configGroups.flatMap((group) => {
+      // Show only the chosen client's settings, unless a search asks for the other.
+      if (group.key === hidden && !settingSearch.trim()) return []
       const fields = grouped.get(group.key)
       if (group.key === 'directsearch') {
         fields?.sort(([left], [right]) => directPrimary.indexOf(left) - directPrimary.indexOf(right))
@@ -322,7 +337,7 @@
       if (signal.aborted) return
       categoryError = sabConfigured && error instanceof Error
         ? error.message
-        : 'Could not check the SABnzbd connection.'
+        : `Could not check the ${clientName} connection.`
     }
   }
 
@@ -364,7 +379,8 @@
 
   function displayName(path: string) {
     if (path === 'sabnzbd.api_key') return 'API key'
-    if (path === 'sabnzbd.url') return 'URL'
+    if (path === 'sabnzbd.url' || path === 'nzbget.url') return 'URL'
+    if (path === 'download_client') return 'Download client'
     if (path === boardMappingsPath) return 'abook.link board mappings'
     if (path === 'search.first_hit') return 'Stop at first hit'
     if (path === 'data_dir') return 'Data directory'
@@ -454,7 +470,7 @@
   }
 
   async function openConnections() {
-    selectSection('connections', 'sabnzbd-setup')
+    selectSection('connections', activeClient === 'nzbget' ? 'nzbget-setup' : 'sabnzbd-setup')
     await focusURLTarget()
   }
 
@@ -742,12 +758,12 @@
                   <input type="checkbox" checked={selected.includes(choice)}
                     onchange={(event) => edit(path, field, event.currentTarget.checked
                       ? [...selected, choice] : selected.filter((item) => item !== choice))} />
-                  <span>{choice}{#if !liveCategories.includes(choice)} <small>{categories ? 'Not listed by SABnzbd' : 'Saved choice'}</small>{/if}</span>
+                  <span>{choice}{#if !liveCategories.includes(choice)} <small>{categories ? 'Not listed by {clientName}' : 'Saved choice'}</small>{/if}</span>
                 </label>
               {/each}
             </div>
           {:else}
-            <p class="field-note">{categories ? 'SABnzbd has no selectable categories.' : 'Category choices are unavailable.'}</p>
+            <p class="field-note">{categories ? `${clientName} has no selectable categories.` : 'Category choices are unavailable.'}</p>
           {/if}
         {:else if path === boardMappingsPath}
           {@const mappings = Array.isArray(value) ? value : []}
@@ -755,7 +771,7 @@
           <p class="field-note" id={`${fieldId}-instructions`}>Use the slug after <code>/t/</code> in the forum URL. The mapped category must be visible in the Send drawer.</p>
           <div class="board-mapping-fields" role="group" aria-labelledby={fieldId} aria-describedby={`${fieldId}-instructions`}>
             <label>Forum board slug <input type="text" placeholder="kids-children-12" maxlength="128" bind:value={boardInput} /></label>
-            <label>SABnzbd category
+            <label>{clientName} category
               <select bind:value={boardCategory}>
                 <option value="">{mappingCategories.length ? 'Choose a category' : 'No visible categories available'}</option>
                 {#each mappingCategories as choice (choice)}<option value={choice}>{choice}</option>{/each}
@@ -813,7 +829,12 @@
               <option value={option.name}>{option.name}{option.host ? ' · ' + option.host : ''}{option.disabledReason ? ' (unavailable)' : ''}</option>
             {/each}
           </select>
-        {:else if path === 'sabnzbd.priority'}
+        {:else if path === 'download_client'}
+          <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, event.currentTarget.value)}>
+            <option value="sabnzbd">SABnzbd</option>
+            <option value="nzbget">NZBGet</option>
+          </select>
+        {:else if path === 'sabnzbd.priority' || path === 'nzbget.priority'}
           <select id={fieldId} value={String(value ?? '')} aria-describedby={`${fieldId}-source`} onchange={(event) => edit(path, field, Number(event.currentTarget.value))}>
             {#each [-100, -2, -1, 0, 1, 2] as priority (priority)}<option value={String(priority)}>{priorityNames[priority]}</option>{/each}
           </select>
@@ -983,21 +1004,21 @@
 
 {#if !filtering && section === 'downloads'}
 <section class="settings-panel" aria-labelledby="settings-sabnzbd">
-  <h2 id="settings-sabnzbd" tabindex="-1">SABnzbd</h2>
+  <h2 id="settings-sabnzbd" tabindex="-1">{clientName}</h2>
   <dl class="connection-info">
     {#if sabConfigured}
-      <dt>URL</dt><dd class="mono">{formatValue(view?.fields['sabnzbd.url']?.value)}</dd>
+      <dt>URL</dt><dd class="mono">{formatValue(view?.fields[`${activeClient}.url`]?.value)}</dd>
     {/if}
     <dt>Connection</dt>
     <dd>
       {#if categories}
-        <span class="status-pill" data-status="completed">API key verified</span>
+        <span class="status-pill" data-status="completed">{activeClient === 'nzbget' ? 'Connected' : 'API key verified'}</span>
       {:else if sabConfigured === false}
         <span class="status-pill">Not configured</span>
       {:else if categoryError}
         <span class="status-pill" data-status="failed">Unavailable</span>
         <p class="failed"><EnvironmentText text={categoryError} /></p>
-        <button type="button" class="button-ghost" onclick={loadSAB}>Retry SABnzbd connection</button>
+        <button type="button" class="button-ghost" onclick={loadSAB}>Retry {clientName} connection</button>
       {:else}
         Checking…
       {/if}
@@ -1014,7 +1035,7 @@
     {/if}
   </dl>
   {#if sabConfigured === false}
-    <p class="muted">Connect SABnzbd to send NZBs from nzb-scout.</p>
+    <p class="muted">Connect {clientName} to send NZBs from nzb-scout.</p>
   {/if}
   <button type="button" class="button-ghost edit-connection" onclick={openConnections}>Edit connection in Connections</button>
 </section>
@@ -1076,7 +1097,7 @@
           <p class="muted">Add Direct search to your YAML configuration to edit it here.</p>
         {/if}
         {#each visibleGroups as group (group.key)}
-          {#if filtering || group.key === 'directsearch' || group.key === 'sabnzbd'}
+          {#if filtering || group.key === 'directsearch' || group.key === 'sabnzbd' || group.key === 'nzbget' || group.key === 'download_client'}
             <div class="matching-group">
               {#if filtering}<h3>{group.label}</h3>{/if}
               {#each group.fields as [path, field] (path)}

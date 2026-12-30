@@ -53,7 +53,7 @@ func newCommand(stdout io.Writer) *cobra.Command {
 	}
 	root := &cobra.Command{
 		Use:           "nzb-scout",
-		Short:         "Find Usenet posts and hand NZBs to SABnzbd",
+		Short:         "Find Usenet posts and hand NZBs to SABnzbd or NZBGet",
 		Args:          cobra.NoArgs,
 		RunE:          serve,
 		SilenceErrors: true,

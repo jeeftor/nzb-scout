@@ -10,6 +10,7 @@ These files are the source of truth for nzb-scout. Change the spec first, then t
 | [header-archive-pilot.md](header-archive-pilot.md) | Opt-in NNTP header downloads and NAS storage |
 | [engines.md](engines.md) | Search engines, NZBLNK, orchestration, NZB handling, completeness check |
 | [sabnzbd.md](sabnzbd.md) | Handoff to SABnzbd |
+| [nzbget.md](nzbget.md) | Handoff to NZBGet and the download client selection |
 | [api.md](api.md) | Query-string entry points, REST, SSE, auth |
 | [mcp.md](mcp.md) | Read-only MCP server at `/mcp` for chat clients and automation |
 | [abook-catalogue.md](abook-catalogue.md) | Optional abook.link catalogue search and browser handoff |

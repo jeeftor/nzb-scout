@@ -18,12 +18,16 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/download"
 )
 
 // ErrLocked means the deployment, environment, or command line controls a setting.
 var ErrLocked = errors.New("configuration is locked")
 
-const abookCategoryMappingsPath = "sabnzbd.abook_category_mappings"
+// abookMappingsPath is the board mapping setting of the active download client.
+func (editor *Editor) abookMappingsPath() string {
+	return string(editor.active.Downloads().Kind) + ".abook_category_mappings"
+}
 
 // SettingsField describes the active value and any saved replacement for a setting.
 type SettingsField struct {
@@ -127,13 +131,61 @@ func (editor *Editor) PreviewSABnzbd(address, apiKey *string) (SABnzbd, error) {
 	return connection, nil
 }
 
+// SavedNZBGet loads the validated NZBGet connection as it will be used after restart.
+func (editor *Editor) SavedNZBGet() (NZBGet, error) {
+	return editor.PreviewNZBGet(nil, nil, nil)
+}
+
+// PreviewNZBGet overlays draft connection values without saving them.
+func (editor *Editor) PreviewNZBGet(address, username, password *string) (NZBGet, error) {
+	editor.mu.Lock()
+	defer editor.mu.Unlock()
+	_, saved, info, err := editor.readSaved()
+	if err != nil {
+		return NZBGet{}, err
+	}
+	connection := saved.NZBGet
+	changedAddress := address != nil && *address != connection.URL
+	if !changedAddress && username == nil && password == nil {
+		return connection, nil
+	}
+	inPlace := info.Mode().IsRegular() && isFileMount(editor.active.FilePath)
+	view := viewSettings(editor.active, saved, editor.readOnly(info, inPlace), true)
+	if (changedAddress && !view.Fields["nzbget.url"].Editable) ||
+		(username != nil && !view.Fields["nzbget.username"].Editable) ||
+		(password != nil && !view.Fields["nzbget.password"].Editable) {
+		return NZBGet{}, ErrLocked
+	}
+	if changedAddress {
+		if !isHTTPURL(*address) {
+			return NZBGet{}, settingError("", "Enter a valid HTTP or HTTPS NZBGet address.")
+		}
+		connection.URL = *address
+		// The saved credentials belong to the saved endpoint.
+		connection.Username, connection.Password = "", ""
+	}
+	if username != nil {
+		connection.Username = *username
+	}
+	if password != nil {
+		connection.Password = *password
+	}
+	return connection, nil
+}
+
 // RememberAbookCategory updates one board mapping while preserving rules for other boards.
 func (editor *Editor) RememberAbookCategory(board, category string) error {
+	path := editor.abookMappingsPath()
 	if !domain.ValidSourceBoard(board) || !validSABCategory(category) {
-		return settingError(abookCategoryMappingsPath, "choose a valid board and category")
+		return settingError(path, "choose a valid board and category")
 	}
 	_, err := editor.edit(false, func(saved *Config) map[string]any {
-		mappings := slices.Clone(saved.SABnzbd.AbookCategoryMappings)
+		section := string(editor.active.Downloads().Kind)
+		current := saved.SABnzbd.AbookCategoryMappings
+		if editor.active.Downloads().Kind == download.NZBGet {
+			current = saved.NZBGet.AbookCategoryMappings
+		}
+		mappings := slices.Clone(current)
 		prefix := board + "="
 		rule := prefix + category
 		index := slices.IndexFunc(mappings, func(mapping string) bool {
@@ -144,7 +196,7 @@ func (editor *Editor) RememberAbookCategory(board, category string) error {
 		} else {
 			mappings[index] = rule
 		}
-		return map[string]any{"sabnzbd": map[string]any{"abook_category_mappings": mappings}}
+		return map[string]any{section: map[string]any{"abook_category_mappings": mappings}}
 	})
 	return err
 }
@@ -155,7 +207,7 @@ func (editor *Editor) AbookCategoryMappings() ([]string, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	field := view.Fields[abookCategoryMappingsPath]
+	field := view.Fields[editor.abookMappingsPath()]
 	mappings, _ := field.Value.([]string)
 	return mappings, field.Editable, nil
 }
@@ -226,6 +278,12 @@ func (editor *Editor) edit(forSetup bool, change func(*Config) map[string]any) (
 		sabChange := mappingValue(changes.Content[0], "sabnzbd")
 		if sabChange == nil || mappingValue(sabChange, "api_key") == nil {
 			return SettingsView{}, settingError("", "Enter the API key for the new SABnzbd address or explicitly clear the saved key.")
+		}
+	}
+	if forSetup && saved.NZBGet.Password != "" && candidate.NZBGet.URL != saved.NZBGet.URL {
+		change := mappingValue(changes.Content[0], "nzbget")
+		if change == nil || mappingValue(change, "password") == nil {
+			return SettingsView{}, settingError("", "Enter the password for the new NZBGet address or explicitly clear the saved password.")
 		}
 	}
 	mode := info.Mode().Perm()
@@ -302,6 +360,7 @@ func settingFields(cfg *Config, forSetup bool) map[string]setting {
 	})
 	if forSetup {
 		lockDestination(fields, "sabnzbd", []string{"api_key"}, "url")
+		lockDestination(fields, "nzbget", []string{"username", "password"}, "url")
 		for _, provider := range cfg.Providers {
 			lockDestination(fields, fieldPath("providers", provider.Name), []string{"username", "password"}, "host", "port", "tls")
 		}
@@ -346,7 +405,7 @@ func lockReason(item field, source string, forSetup bool) string {
 		return "Manage credentials through the deployment environment or YAML."
 	case strings.HasSuffix(item.path, ".name"):
 		return "This name identifies the configuration entry."
-	case item.path == "data_dir" || item.path == "header_archive_dir" || item.path == "sabnzbd.url" || strings.HasPrefix(item.path, "server."):
+	case item.path == "data_dir" || item.path == "header_archive_dir" || item.path == "sabnzbd.url" || item.path == "nzbget.url" || strings.HasPrefix(item.path, "server."):
 		return "Manage this setting through the deployment environment or YAML."
 	case strings.HasPrefix(item.path, "providers."):
 		_, key, _ := strings.Cut(strings.TrimPrefix(item.path, "providers."), ".")
@@ -360,7 +419,7 @@ func lockReason(item field, source string, forSetup bool) string {
 
 func setupEditable(path string) bool {
 	switch path {
-	case "sabnzbd.url", "sabnzbd.api_key", "easynews.username", "easynews.password", "nzbking.username", "nzbking.password", "abook.api_key":
+	case "sabnzbd.url", "sabnzbd.api_key", "nzbget.url", "nzbget.username", "nzbget.password", "easynews.username", "easynews.password", "nzbking.username", "nzbking.password", "abook.api_key":
 		return true
 	}
 	if fields, ok := strings.CutPrefix(path, "providers."); ok {
@@ -395,7 +454,7 @@ func viewSettings(active, saved *Config, readOnly, forSetup bool) SettingsView {
 	}
 	for path, current := range activeFields {
 		pending, exists := savedFields[path]
-		if path == abookCategoryMappingsPath && exists && current.reason == "" {
+		if path == string(active.Downloads().Kind)+".abook_category_mappings" && exists && current.reason == "" {
 			current = pending
 		}
 		field := describeSetting(current)

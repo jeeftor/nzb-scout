@@ -314,6 +314,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/setup/nzbget/probe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Check a selected NZBGet address without credentials */
+        post: operations["probeNZBGetAddress"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/setup/nzbget/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Test saved or draft NZBGet connection settings */
+        post: operations["testSavedNZBGet"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup/sab/servers": {
         parameters: {
             query?: never;
@@ -984,6 +1018,12 @@ export interface components {
             reason?: string;
         };
         Capabilities: {
+            /**
+             * @description The active download client. The sab-prefixed fields and /api/v1/sab routes describe this client.
+             * @enum {string}
+             */
+            downloadClient?: "sabnzbd" | "nzbget";
+            /** @description The active download client has its credentials. */
             sabConfigured: boolean;
             checksAvailable: boolean;
             /** @description Default category configured in nzb-scout. */
@@ -2153,6 +2193,74 @@ export interface operations {
                 "application/json": {
                     url?: string;
                     apiKey?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Connection result and latency. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineTest"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["BodyTooLarge"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    probeNZBGetAddress: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    url: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Address check result and latency. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EngineTest"];
+                };
+            };
+            400: components["responses"]["InvalidRequest"];
+            401: components["responses"]["SetupUnauthorized"];
+            403: components["responses"]["CrossOrigin"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["BodyTooLarge"];
+            503: components["responses"]["Unavailable"];
+            default: components["responses"]["UnexpectedError"];
+        };
+    };
+    testSavedNZBGet: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": {
+                    url?: string;
+                    username?: string;
+                    password?: string;
                 };
             };
         };

@@ -26,7 +26,7 @@ Posts on Usenet are often shared as a **header** (the subject token), a **title*
 ## Non-goals (v1)
 - User accounts or roles. The initial trusted-LAN API requires no credentials. Optional API authentication can be added later, and a reverse proxy can handle login.
 - Acting as a Newznab indexer for Sonarr/Radarr. This may come later.
-- Downloaders other than SABnzbd.
+- Downloaders other than SABnzbd and NZBGet.
 - Downloading, repairing or unpacking articles.
 
 ## Glossary

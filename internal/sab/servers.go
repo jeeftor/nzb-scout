@@ -25,7 +25,7 @@ func (c *Client) Servers(ctx context.Context) ([]ServerInfo, error) {
 		// An upstream config error can echo values besides the API key.
 		var failure *Error
 		if errors.As(err, &failure) && failure.Code == CodeRejected {
-			return nil, &Error{CodeRejected, "SABnzbd refused to share server settings. Check that its API access allows configuration reads."}
+			return nil, &Error{Code: CodeRejected, Message: "SABnzbd refused to share server settings. Check that its API access allows configuration reads."}
 		}
 		return nil, err
 	}

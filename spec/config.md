@@ -60,6 +60,16 @@ log:
   level: info                   # debug|info|warn|error
   format: json                  # json|text
 
+download_client: sabnzbd        # sabnzbd|nzbget
+nzbget:                         # see nzbget.md
+  url: http://nzbget:6789
+  username: ""                  # secret
+  password: ""                  # secret
+  category: ""
+  visible_categories: []
+  abook_category_mappings: []
+  priority: -100
+  timeout: 15s
 sabnzbd:
   url: http://sabnzbd:8080
   api_key: ""                   # secret
@@ -129,7 +139,7 @@ The Direct search engine timeout applies to dated live scans. Undated local inde
   - Setting `NZBSCOUT_PROVIDERS_<NAME>_HOST` for a name not in the file creates that provider. Unset fields take the provider defaults (port 563, TLS on, 20 connections).
 - **String lists:** comma-separated, e.g. `NZBSCOUT_CHECK_PROVIDERS=primary,backup`.
 - **Direct search groups:** edit the Direct search engine's `groups` list or set `NZBSCOUT_ENGINES_DIRECTSEARCH_GROUPS` to a comma-separated list. Use up to 32 group names in priority order. The sole default is `alt.binaries.mp3.abooks`. An empty list means each direct search must specify its own groups.
-- **Secret files:** add `_FILE` to a secret variable, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`.
+- **Secret files:** add `_FILE` to a secret variable, e.g. `NZBSCOUT_SABNZBD_API_KEY_FILE=/run/secrets/sab_api_key`, `NZBSCOUT_NZBGET_PASSWORD_FILE=/run/secrets/nzbget_password`.
 - **Unknown variables:** an `NZBSCOUT_*` variable that matches no field is a validation error, which catches typos.
 
 ## Settings API
@@ -139,7 +149,7 @@ The Direct search engine timeout applies to dated live scans. Undated local inde
 - `PATCH /api/v1/config` accepts a partial YAML-shaped JSON object. Named list items are addressed by name, and only fields supplied in the patch change. Reject unknown, locked or secret fields and validate the merged configuration before writing. A rejected edit leaves the file untouched.
 - Save changes atomically in the config directory. A directly mounted file keeps its inode and is written in place after validating the complete candidate and rechecking the current file under an advisory file lock. Attempt to restore the original content after a failed in-place write. External tools must cooperate with the advisory lock to serialize writes. Use a directory mount when external readers need to see only complete writes. The response includes the active values and saved values awaiting restart. A read-only file keeps all fields locked.
 - Secret fields report their source and whether they are set. Edit credentials through the deployment environment or the managed config file. The API accepts edits to non-secret fields.
-- Manage outbound destinations (`sabnzbd.url` and provider hosts, ports, and TLS), `server.listen`, `server.base_url`, trusted user headers, and `data_dir` through YAML or the deployment environment. Lock these fields in the Settings API because they control credential destinations, the HTTP trust boundary, and filesystem access.
+- Manage outbound destinations (`sabnzbd.url`, `nzbget.url` and provider hosts, ports, and TLS), `server.listen`, `server.base_url`, trusted user headers, and `data_dir` through YAML or the deployment environment. Lock these fields in the Settings API because they control credential destinations, the HTTP trust boundary, and filesystem access.
 
 ## Secrets and redaction
 - Secret fields carry a `secret:"true"` struct tag.

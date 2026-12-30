@@ -18,18 +18,16 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 )
 
+// The error codes are shared by every download client.
 const (
-	// CodeRejected identifies a definite rejection by SABnzbd.
-	CodeRejected = "sab_rejected"
-	// CodeUnreachable identifies a failed status request or an upload that could not connect.
-	CodeUnreachable = "sab_unreachable"
-	// CodeSendUnknown identifies an upload that may have been accepted by SABnzbd.
-	CodeSendUnknown = "sab_send_unknown"
-	// CodeNotConfigured identifies unavailable connection settings or credentials.
-	CodeNotConfigured = "sab_not_configured"
+	CodeRejected      = download.CodeRejected
+	CodeUnreachable   = download.CodeUnreachable
+	CodeSendUnknown   = download.CodeSendUnknown
+	CodeNotConfigured = download.CodeNotConfigured
 )
 
 const (
@@ -38,12 +36,9 @@ const (
 )
 
 // Error describes a SABnzbd failure in a form safe for clients and logs.
-type Error struct {
-	Code    string
-	Message string
-}
+type Error = download.Error
 
-func (e *Error) Error() string { return e.Message }
+var _ download.Client = (*Client)(nil)
 
 // Client uses a single configured SABnzbd instance.
 type Client struct {
@@ -62,7 +57,7 @@ func New(baseURL, apiKey string, timeout time.Duration) (*Client, error) {
 	endpoint, err := url.Parse(baseURL)
 	if err != nil || endpoint.Hostname() == "" || (endpoint.Scheme != "http" && endpoint.Scheme != "https") ||
 		endpoint.User != nil || endpoint.RawQuery != "" || endpoint.ForceQuery || endpoint.Fragment != "" || timeout <= 0 {
-		return nil, &Error{CodeNotConfigured, "Configure a valid SABnzbd HTTP URL and a positive timeout."}
+		return nil, &Error{Code: CodeNotConfigured, Message: "Configure a valid SABnzbd HTTP URL and a positive timeout."}
 	}
 	return &Client{
 		endpoint: *endpoint.JoinPath("api"),
@@ -83,12 +78,10 @@ func (c *Client) Configured() bool {
 
 // SendOptions sets the SABnzbd job title, optional credentials and category, and priority.
 // Use priority -2 to add the job in a paused state.
-type SendOptions struct {
-	Name     string
-	Password string
-	Category string
-	Priority int
-}
+type SendOptions = download.SendOptions
+
+// Kind identifies this client as SABnzbd.
+func (c *Client) Kind() download.Kind { return download.SABnzbd }
 
 // Send uploads one NZB and returns its first confirmed SABnzbd job ID.
 func (c *Client) Send(ctx context.Context, contents []byte, options SendOptions) (string, error) {
@@ -269,23 +262,23 @@ func decodeResponse(reader io.Reader) (response, error) {
 }
 
 func keyMissing() *Error {
-	return &Error{CodeNotConfigured, "Configure the SABnzbd API key."}
+	return &Error{Code: CodeNotConfigured, Message: "Configure the SABnzbd API key."}
 }
 
 func unreachable() *Error {
-	return &Error{CodeUnreachable, "Could not reach the SABnzbd API."}
+	return &Error{Code: CodeUnreachable, Message: "Could not reach the SABnzbd API."}
 }
 
 func invalidResponse() *Error {
-	return &Error{CodeUnreachable, "SABnzbd returned an unreadable response."}
+	return &Error{Code: CodeUnreachable, Message: "SABnzbd returned an unreadable response."}
 }
 
 func invalidUpload() *Error {
-	return &Error{CodeRejected, "Could not prepare the NZB upload."}
+	return &Error{Code: CodeRejected, Message: "Could not prepare the NZB upload."}
 }
 
 func sendUnknown() *Error {
-	return &Error{CodeSendUnknown, "SABnzbd may have accepted the upload. Check its queue before sending again."}
+	return &Error{Code: CodeSendUnknown, Message: "SABnzbd may have accepted the upload. Check its queue before sending again."}
 }
 
 func (c *Client) rejected(status int, detail string, secrets ...string) *Error {
@@ -296,7 +289,7 @@ func (c *Client) rejected(status int, detail string, secrets ...string) *Error {
 	} else if status >= 400 {
 		message = fmt.Sprintf("SABnzbd rejected the request (HTTP %d).", status)
 	}
-	return &Error{CodeRejected, message}
+	return &Error{Code: CodeRejected, Message: message}
 }
 
 func redact(detail string, secrets ...string) string {

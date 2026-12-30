@@ -504,6 +504,62 @@ paths:
         '413': {$ref: '#/components/responses/BodyTooLarge'}
         '503': {$ref: '#/components/responses/Unavailable'}
         default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/setup/nzbget/probe:
+    post:
+      operationId: probeNZBGetAddress
+      summary: Check a selected NZBGet address without credentials
+      security: [{SetupKey: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [url]
+              properties:
+                url: {type: string}
+      responses:
+        '200':
+          description: Address check result and latency.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineTest'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/SetupUnauthorized'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
+  /api/v1/setup/nzbget/test:
+    post:
+      operationId: testSavedNZBGet
+      summary: Test saved or draft NZBGet connection settings
+      security: [{SetupKey: []}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                url: {type: string}
+                username: {type: string, writeOnly: true}
+                password: {type: string, writeOnly: true}
+      responses:
+        '200':
+          description: Connection result and latency.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/EngineTest'}
+        '400': {$ref: '#/components/responses/InvalidRequest'}
+        '401': {$ref: '#/components/responses/SetupUnauthorized'}
+        '403': {$ref: '#/components/responses/CrossOrigin'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '413': {$ref: '#/components/responses/BodyTooLarge'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+        default: {$ref: '#/components/responses/UnexpectedError'}
   /api/v1/setup/sab/servers:
     get:
       operationId: discoverSABServers
@@ -1452,7 +1508,11 @@ components:
       type: object
       required: [sabConfigured, checksAvailable]
       properties:
-        sabConfigured: {type: boolean}
+        downloadClient:
+          type: string
+          enum: [sabnzbd, nzbget]
+          description: The active download client. The sab-prefixed fields and /api/v1/sab routes describe this client.
+        sabConfigured: {type: boolean, description: The active download client has its credentials.}
         checksAvailable: {type: boolean}
         sabDefaultCategory: {type: string, description: Default category configured in nzb-scout.}
         sabVisibleCategories:

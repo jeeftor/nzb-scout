@@ -8,8 +8,8 @@
   type Draft = Record<string, string | number | boolean>
   type Input = { key: string; label: string; type: 'url' | 'text' | 'password' | 'number' | 'checkbox'; max?: number }
   type Server = components['schemas']['SABServerInfo']
-  type Section = 'sabnzbd' | 'abook' | 'easynews' | 'nzbking' | 'providers'
-  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover'
+  type Section = 'sabnzbd' | 'nzbget' | 'abook' | 'easynews' | 'nzbking' | 'providers'
+  type Action = Section | 'unlock' | 'probe' | 'test' | 'discover' | 'nzbget-probe' | 'nzbget-test'
   type Notice = { text: string; error: boolean; section: Section | 'unlock' | 'discover' }
 
   const { enabled, onSaved }: { enabled: boolean; onSaved: (restart: boolean) => void } = $props()
@@ -22,6 +22,11 @@
   const sabInputs: Input[] = [
     sabURLInput,
     { key: 'api_key', label: 'SABnzbd API key', type: 'password' },
+  ]
+  const nzbgetInputs: Input[] = [
+    { key: 'url', label: 'NZBGet URL', type: 'url' },
+    { key: 'username', label: 'NZBGet username', type: 'text' },
+    { key: 'password', label: 'NZBGet password', type: 'password' },
   ]
   const abookKeyInput: Input = { key: 'api_key', label: 'abook.link API key', type: 'password' }
   const easynewsInputs: Input[] = [
@@ -54,6 +59,7 @@
   let sabForm = $state<HTMLFormElement>()
   let sabHeading = $state<HTMLHeadingElement>()
   let setupHeading = $state<HTMLHeadingElement>()
+  let nzbgetDetails = $state<HTMLDetailsElement>()
   let abookDetails = $state<HTMLDetailsElement>()
   let easynewsDetails = $state<HTMLDetailsElement>()
   let nzbkingDetails = $state<HTMLDetailsElement>()
@@ -61,6 +67,7 @@
   let focusAfterUnlock: Section | undefined
   let view = $state<View | null>(null)
   let sabDraft = $state<Draft>({})
+  let nzbgetDraft = $state<Draft>({})
   let abookDraft = $state<Draft>({})
   let easynewsDraft = $state<Draft>({})
   let nzbkingDraft = $state<Draft>({})
@@ -77,7 +84,9 @@
   const providerDraft = $derived(providerDrafts[providerPrefix] ?? {})
   const sabAddress = $derived(String(sabDraft.url ?? savedValue('sabnzbd', sabURLInput)).trim())
   const sabChanged = $derived(Object.keys(sabDraft).length > 0)
-  const hasDrafts = $derived(sabChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 || Object.keys(nzbkingDraft).length > 0 ||
+  const nzbgetAddress = $derived(String(nzbgetDraft.url ?? savedValue('nzbget', nzbgetInputs[0])).trim())
+  const nzbgetChanged = $derived(Object.keys(nzbgetDraft).length > 0)
+  const hasDrafts = $derived(sabChanged || nzbgetChanged || Object.keys(abookDraft).length > 0 || Object.keys(easynewsDraft).length > 0 || Object.keys(nzbkingDraft).length > 0 ||
     newName.trim() !== '' || Object.values(providerDrafts).some((draft) => Object.keys(draft).length > 0))
   const suggestedAddress = $derived(sabAddresses.some(({ url }) => url === sabAddress) ? sabAddress : '')
 
@@ -106,7 +115,7 @@
       const target = field ?? sabHeading
       target?.focus()
     } else {
-      const details = destination === 'abook' ? abookDetails : destination === 'easynews' ? easynewsDetails
+      const details = destination === 'nzbget' ? nzbgetDetails : destination === 'abook' ? abookDetails : destination === 'easynews' ? easynewsDetails
         : destination === 'nzbking' ? nzbkingDetails : destination === 'providers' ? providerDetails : undefined
       if (!details) {
         setupHeading?.focus()
@@ -151,7 +160,8 @@
         const text = message === "Use this app's origin to change application state."
           ? 'Set NZBSCOUT_SERVER_BASE_URL (YAML server.base_url) to the URL you open in your browser, then restart nzb-scout.'
           : message
-        const section = action === 'test' || action === 'probe' ? 'sabnzbd' : action
+        const section = action === 'test' || action === 'probe' ? 'sabnzbd'
+          : action === 'nzbget-test' || action === 'nzbget-probe' ? 'nzbget' : action
         notice = { text, error: true, section }
       }
     } finally {
@@ -188,6 +198,7 @@
     setupKey = ''
     view = null
     sabDraft = {}
+    nzbgetDraft = {}
     abookDraft = {}
     easynewsDraft = {}
     nzbkingDraft = {}
@@ -226,6 +237,14 @@
       if (input.key === 'url' && value !== (draft.url ?? saved)) delete draft.api_key
       if (notice?.section === 'sabnzbd') notice = null
     }
+    if (prefix === 'nzbget') {
+      // Credentials belong to one address.
+      if (input.key === 'url' && value !== (draft.url ?? saved)) {
+        delete draft.username
+        delete draft.password
+      }
+      if (notice?.section === 'nzbget') notice = null
+    }
     if (value === saved) delete draft[input.key]
     else draft[input.key] = value
   }
@@ -237,7 +256,7 @@
 
   async function saveSection(event: SubmitEvent, section: Section) {
     event.preventDefault()
-    const draft = { sabnzbd: sabDraft, abook: abookDraft, easynews: easynewsDraft, nzbking: nzbkingDraft, providers: providerDraft }[section]
+    const draft = { sabnzbd: sabDraft, nzbget: nzbgetDraft, abook: abookDraft, easynews: easynewsDraft, nzbking: nzbkingDraft, providers: providerDraft }[section]
     const providerName = provider || newName.trim()
     if (busy || !Object.keys(draft).length || (section === 'providers' && !providerName)) return
     if (section === 'providers' && !provider && providers.some((name) => name.toLowerCase() === providerName.toLowerCase())) {
@@ -251,7 +270,8 @@
         sabDraft = {}
         discovered = null
         selectedServer = ''
-      } else if (section === 'abook') abookDraft = {}
+      } else if (section === 'nzbget') nzbgetDraft = {}
+      else if (section === 'abook') abookDraft = {}
       else if (section === 'easynews') easynewsDraft = {}
       else if (section === 'nzbking') nzbkingDraft = {}
       else {
@@ -281,6 +301,26 @@
       const draft = sabChanged ? { url: sabDraft.url, apiKey: sabDraft.api_key } : undefined
       const result = await setupRequest<components['schemas']['EngineTest']>('/sab/test', 'POST', draft)
       notice = { text: result.ok ? `SABnzbd API key verified in ${result.latencyMs} ms.` : (result.error ?? 'SABnzbd connection failed.'), error: !result.ok, section: 'sabnzbd' }
+    })
+  }
+
+  async function probeNZBGet() {
+    if (!nzbgetAddress) return
+    await run('nzbget-probe', async () => {
+      const result = await setupRequest<components['schemas']['EngineTest']>('/nzbget/probe', 'POST', { url: nzbgetAddress })
+      notice = {
+        text: result.ok ? 'NZBGet answered at this address. You can now test the username and password.' : result.error ?? 'Could not find NZBGet at this address.',
+        error: !result.ok,
+        section: 'nzbget',
+      }
+    })
+  }
+
+  async function testNZBGet() {
+    await run('nzbget-test', async () => {
+      const draft = nzbgetChanged ? { url: nzbgetDraft.url, username: nzbgetDraft.username, password: nzbgetDraft.password } : undefined
+      const result = await setupRequest<components['schemas']['EngineTest']>('/nzbget/test', 'POST', draft)
+      notice = { text: result.ok ? `NZBGet login verified in ${result.latencyMs} ms.` : (result.error ?? 'NZBGet connection failed.'), error: !result.ok, section: 'nzbget' }
     })
   }
 
@@ -414,6 +454,22 @@
       </div>
       {@render outcome('sabnzbd')}
     </form>
+
+    <details id="nzbget-setup" bind:this={nzbgetDetails}>
+      <summary>NZBGet download client</summary>
+      <form aria-label="Connect NZBGet" onsubmit={(event) => saveSection(event, 'nzbget')}>
+        <p class="muted">To send to NZBGet, also set Download client to NZBGet under Downloads. Changes apply after restart.</p>
+        <fieldset class="setup-fields" disabled={!!busy}>
+          {#each nzbgetInputs as input (input.key)}{@render setupField('nzbget', input, nzbgetDraft)}{/each}
+        </fieldset>
+        <div class="setup-actions">
+          <button type="button" class="button-ghost" onclick={probeNZBGet} disabled={!!busy || !nzbgetAddress}>Check address</button>
+          <button type="button" class="button-ghost" onclick={testNZBGet} disabled={!!busy || !nzbgetAddress}>{nzbgetChanged ? 'Test connection' : 'Test saved connection'}</button>
+          <button type="submit" class="button-action" disabled={!!busy || !nzbgetChanged}>Save NZBGet settings</button>
+        </div>
+        {@render outcome('nzbget')}
+      </form>
+    </details>
 
     <details id="abook-setup" bind:this={abookDetails}>
       <summary>abook.link catalogue</summary>

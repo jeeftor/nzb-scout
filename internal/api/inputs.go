@@ -157,7 +157,7 @@ func parseOneShot(raw string, defaultFirstHit bool) (domain.Query, *search.SendO
 	if values.Has("priority") {
 		priority, err := strconv.Atoi(values.Get("priority"))
 		if err != nil {
-			return domain.Query{}, nil, false, 0, invalidQuery("Choose a valid SABnzbd priority.")
+			return domain.Query{}, nil, false, 0, invalidQuery("Choose a valid download priority.")
 		}
 		transfer.Priority = &priority
 	}
@@ -267,7 +267,7 @@ func (input sendInput) options() (search.SendOptions, error) {
 		switch *input.Priority {
 		case -100, -2, -1, 0, 1, 2:
 		default:
-			return search.SendOptions{}, invalidQuery("Choose a valid SABnzbd priority.")
+			return search.SendOptions{}, invalidQuery("Choose a valid download priority.")
 		}
 	}
 	return search.SendOptions{

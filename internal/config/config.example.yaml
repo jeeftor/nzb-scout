@@ -15,11 +15,23 @@ log:
   level: info                   # debug|info|warn|error
   format: json                  # json|text
 
+download_client: sabnzbd        # sabnzbd|nzbget
+
 sabnzbd:
   url: http://sabnzbd:8080
   api_key: ""                   # secret
   category: ""                  # "" = SAB default
   visible_categories: []       # empty = show every live category in the Send drawer
+  abook_category_mappings: [] # optional list of board-slug=category mappings
+  priority: -100
+  timeout: 15s
+
+nzbget:                         # used when download_client is nzbget
+  url: http://nzbget:6789
+  username: ""                  # secret, NZBGet ControlUsername
+  password: ""                  # secret, NZBGet ControlPassword
+  category: ""                  # "" = no category
+  visible_categories: []       # empty = show every category in the Send drawer
   abook_category_mappings: [] # optional list of board-slug=category mappings
   priority: -100
   timeout: 15s

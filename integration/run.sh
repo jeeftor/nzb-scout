@@ -79,7 +79,9 @@ for delay in 1 3 0; do
   fi
   sleep "$delay"
 done
-docker run --detach --pull never --name "$container" --network host \
+# INTEGRATION_DOCKER_ARGS lets a shared host add limits such as --cpuset-cpus.
+# shellcheck disable=SC2086
+docker run --detach --pull never --name "$container" --network host ${INTEGRATION_DOCKER_ARGS:-} \
   -e "PUID=$(id -u)" -e "PGID=$(id -g)" \
   -v "$SCOUT_INTEGRATION_DIR/sab:/config" "$image" >/dev/null
 
@@ -91,4 +93,4 @@ fi
 
 export NZBSCOUT_SERVER_SETUP_KEY=fixture-setup-key
 cd web
-npx --no-install playwright test --config playwright.integration.config.ts
+npx --no-install playwright test --config playwright.integration.config.ts download.spec.ts

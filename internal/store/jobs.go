@@ -181,7 +181,7 @@ func (s *Store) FailJob(ctx context.Context, job *domain.Job) error {
 // RecoverJobs marks unfinished jobs after a restart, preserving any confirmed send.
 func (s *Store) RecoverJobs(ctx context.Context) error {
 	const interrupted = `{"code":"interrupted_by_restart","message":"interrupted by restart"}`
-	const unknownSend = `{"status":"unknown","error":{"code":"sab_send_unknown","message":"SABnzbd may have accepted the interrupted upload. Check its queue before sending again."}}`
+	const unknownSend = `{"status":"unknown","error":{"code":"sab_send_unknown","message":"The download client may have accepted the interrupted upload. Check its queue before sending again."}}`
 	_, err := s.db.ExecContext(ctx, `UPDATE jobs
 		SET status = 'failed', finished_at = ?1,
 		outcome_json = CASE json_extract(outcome_json, '$.send.status')
