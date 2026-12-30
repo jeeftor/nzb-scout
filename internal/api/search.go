@@ -15,7 +15,7 @@ import (
 
 	apispec "github.com/jeeftor/nzb-scout/api"
 	"github.com/jeeftor/nzb-scout/internal/domain"
-	"github.com/jeeftor/nzb-scout/internal/sab"
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
 	"github.com/oklog/ulid/v2"
@@ -314,7 +314,7 @@ func (h searchHandlers) rememberBoardCategory(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !validInput(input.Category, 128) || strings.TrimSpace(input.Category) == "" || input.Category == "*" {
-		h.failure(w, invalidQuery("Choose a SABnzbd category to remember."))
+		h.failure(w, invalidQuery("Choose a category to remember."))
 		return
 	}
 	result, err := h.database.GetResult(r.Context(), r.PathValue("id"))
@@ -333,9 +333,9 @@ func (h searchHandlers) rememberBoardCategory(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if h.options.Config != nil {
-		visible := h.options.Config.SABnzbd.VisibleCategories
+		visible := h.options.Config.Downloads().VisibleCategories
 		if len(visible) > 0 && !slices.Contains(visible, input.Category) {
-			h.failure(w, invalidQuery("Choose a visible SABnzbd category."))
+			h.failure(w, invalidQuery("Choose a visible category."))
 			return
 		}
 	}
@@ -345,7 +345,7 @@ func (h searchHandlers) rememberBoardCategory(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if !slices.Contains(categories, input.Category) {
-		h.failure(w, invalidQuery("This category is no longer available in SABnzbd."))
+		h.failure(w, invalidQuery("This category is no longer available in "+h.service.Downloader().Label()+"."))
 		return
 	}
 	if err := h.options.ConfigEditor.RememberAbookCategory(board, input.Category); err != nil {
@@ -369,6 +369,7 @@ func (h searchHandlers) categories(w http.ResponseWriter, r *http.Request) {
 
 func (h searchHandlers) capabilities(w http.ResponseWriter, r *http.Request) {
 	result := struct {
+		DownloadClient           string   `json:"downloadClient"`
 		SABConfigured            bool     `json:"sabConfigured"`
 		ChecksAvailable          bool     `json:"checksAvailable"`
 		SABDefaultCategory       string   `json:"sabDefaultCategory,omitempty"`
@@ -377,13 +378,15 @@ func (h searchHandlers) capabilities(w http.ResponseWriter, r *http.Request) {
 		SABCanRememberBoard      bool     `json:"sabCanRememberBoard,omitempty"`
 		DirectArchiveGroups      []string `json:"directArchiveGroups,omitempty"`
 	}{
-		SABConfigured:   h.service.SABConfigured(),
+		DownloadClient:  string(h.service.Downloader()),
+		SABConfigured:   h.service.DownloaderConfigured(),
 		ChecksAvailable: h.service.ValidateCheckProviders(nil) == nil,
 	}
 	if h.options.Config != nil {
-		result.SABDefaultCategory = h.options.Config.SABnzbd.Category
-		result.SABVisibleCategories = h.options.Config.SABnzbd.VisibleCategories
-		result.SABAbookCategoryMappings = h.options.Config.SABnzbd.AbookCategoryMappings
+		downloads := h.options.Config.Downloads()
+		result.SABDefaultCategory = downloads.Category
+		result.SABVisibleCategories = downloads.VisibleCategories
+		result.SABAbookCategoryMappings = downloads.AbookCategoryMappings
 		result.DirectArchiveGroups = h.searchableHeaderGroups(r.Context())
 	}
 	if editor := h.options.ConfigEditor; editor != nil {
@@ -400,16 +403,20 @@ func (h searchHandlers) sabHealth(w http.ResponseWriter, r *http.Request) {
 		Status  string `json:"status"`
 		Message string `json:"message,omitempty"`
 	}{Status: "available"}
-	if err := h.service.TestSABnzbd(r.Context()); err != nil {
+	if err := h.service.TestDownloader(r.Context()); err != nil {
 		result.Status = "unavailable"
+		client := h.service.Downloader()
 		switch search.SendProblem(err).Code {
-		case sab.CodeNotConfigured:
+		case download.CodeNotConfigured:
 			result.Status = "not_configured"
-			result.Message = "Connect SABnzbd to send NZBs."
-		case sab.CodeRejected:
+			result.Message = "Connect " + client.Label() + " to send NZBs."
+		case download.CodeRejected:
 			result.Message = "SABnzbd refused the request. Check the full API key and API permissions."
+			if client == download.NZBGet {
+				result.Message = "NZBGet refused the request. Check the username, password and their permissions."
+			}
 		default:
-			result.Message = "Could not verify the SABnzbd connection. Check the address and that the instance is running."
+			result.Message = "Could not verify the " + client.Label() + " connection. Check the address and that the instance is running."
 		}
 	}
 	writeJSON(w, http.StatusOK, result)
@@ -418,7 +425,7 @@ func (h searchHandlers) sabHealth(w http.ResponseWriter, r *http.Request) {
 func (h searchHandlers) sabStatus(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("nzoId")
 	if !validInput(id, 256) {
-		h.failure(w, invalidQuery("The SABnzbd job ID is invalid."))
+		h.failure(w, invalidQuery("The download job ID is invalid."))
 		return
 	}
 	status, err := h.service.Status(r.Context(), id)
@@ -508,13 +515,13 @@ func (h searchHandlers) failure(w http.ResponseWriter, err error) {
 	if errors.As(err, &problem) {
 		status := http.StatusBadRequest
 		switch problem.Code {
-		case "busy", "engine_unavailable", "check_unavailable", sab.CodeNotConfigured:
+		case "busy", "engine_unavailable", "check_unavailable", download.CodeNotConfigured:
 			status = http.StatusServiceUnavailable
 		case "body_too_large":
 			status = http.StatusRequestEntityTooLarge
 		case "archive_password_unavailable", "send_in_progress", "check_in_progress", "history_busy":
 			status = http.StatusConflict
-		case "nzb_unavailable", sab.CodeRejected, sab.CodeUnreachable, sab.CodeSendUnknown:
+		case "nzb_unavailable", download.CodeRejected, download.CodeUnreachable, download.CodeSendUnknown:
 			status = http.StatusBadGateway
 		case "internal_error":
 			status = http.StatusInternalServerError

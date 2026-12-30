@@ -16,10 +16,12 @@ import (
 	"github.com/jeeftor/nzb-scout/internal/abook"
 	"github.com/jeeftor/nzb-scout/internal/api"
 	"github.com/jeeftor/nzb-scout/internal/config"
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/engines"
 	"github.com/jeeftor/nzb-scout/internal/headerarchive"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
+	"github.com/jeeftor/nzb-scout/internal/nzbget"
 	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/jeeftor/nzb-scout/internal/search"
 	"github.com/jeeftor/nzb-scout/internal/store"
@@ -52,7 +54,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		return fmt.Errorf("recover interrupted completeness checks: %w", err)
 	}
 	cache := nzb.OpenCache(cfg.DataDir)
-	downloader, err := sab.New(cfg.SABnzbd.URL, cfg.SABnzbd.APIKey, cfg.SABnzbd.Timeout)
+	downloader, err := newDownloader(cfg)
 	if err != nil {
 		return err
 	}
@@ -102,7 +104,7 @@ func runServer(ctx context.Context, options config.Options, stdout io.Writer) er
 		adapters = append(adapters, registration)
 	}
 	jobs := search.New(database, adapters, downloader, search.Options{
-		DataDir: cfg.DataDir, Category: cfg.SABnzbd.Category, Priority: cfg.SABnzbd.Priority,
+		DataDir: cfg.DataDir, Category: cfg.Downloads().Category, Priority: cfg.Downloads().Priority,
 		Limit: cfg.Search.Concurrency, Logger: logger,
 		Check: cfg.Check, CheckProviders: providers, DefaultGroups: directGroups,
 	})
@@ -234,13 +236,25 @@ func logStartup(logger *slog.Logger, cfg *config.Config) {
 		}
 	}
 	logger.Info("Configuration loaded", "config", cfg.FilePath,
-		"search_engines", engines, "sabnzbd_key_set", cfg.SABnzbd.APIKey != "", "setup_enabled", cfg.Server.SetupKey != "",
+		"search_engines", engines, "download_client", cfg.DownloadClient, "sabnzbd_key_set", cfg.SABnzbd.APIKey != "", "setup_enabled", cfg.Server.SetupKey != "",
 		"browser_origin_configured", cfg.Server.BaseURL != "")
-	if cfg.SABnzbd.APIKey == "" {
+	switch {
+	case cfg.Downloads().Kind == download.NZBGet && cfg.NZBGet.Password == "":
+		logger.Warn("NZBGet downloads are disabled until you set its password",
+			"env", "NZBSCOUT_NZBGET_PASSWORD", "secret_file_env", "NZBSCOUT_NZBGET_PASSWORD_FILE", "yaml", "nzbget.password")
+	case cfg.Downloads().Kind == download.SABnzbd && cfg.SABnzbd.APIKey == "":
 		logger.Warn("SABnzbd downloads are disabled until you set the full API key",
 			"env", "NZBSCOUT_SABNZBD_API_KEY", "secret_file_env", "NZBSCOUT_SABNZBD_API_KEY_FILE", "yaml", "sabnzbd.api_key")
 	}
 	for _, warning := range cfg.Warnings {
 		logger.Warn(warning)
 	}
+}
+
+func newDownloader(cfg *config.Config) (download.Client, error) {
+	if cfg.Downloads().Kind == download.NZBGet {
+		client := cfg.NZBGet
+		return nzbget.New(client.URL, client.Username, client.Password, client.Timeout)
+	}
+	return sab.New(cfg.SABnzbd.URL, cfg.SABnzbd.APIKey, cfg.SABnzbd.Timeout)
 }

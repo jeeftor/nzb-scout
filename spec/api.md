@@ -87,6 +87,8 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 | POST | `/setup/sab/probe` | `X-NZB-Scout-Setup-Key` and `{ url }` | Verify that the selected address serves a SABnzbd version response without sending an API key. |
 | POST | `/setup/sab/test` | `X-NZB-Scout-Setup-Key` and optional `{ url?, apiKey? }` | Verify category access using saved settings or permitted draft values. Require a freshly entered key for a different destination. |
 | GET | `/setup/sab/servers` | `X-NZB-Scout-Setup-Key` | Discover SABnzbd NNTP server names, hosts, ports, TLS and connection counts using saved settings. |
+| POST | `/setup/nzbget/probe` | `X-NZB-Scout-Setup-Key` and `{ url }` | Verify that the selected address answers like NZBGet without sending credentials. |
+| POST | `/setup/nzbget/test` | `X-NZB-Scout-Setup-Key` and optional `{ url, username, password }` | Verify category access with saved or draft settings. A changed address never reuses saved credentials. |
 | GET | `/engines` | | `[{ name, enabled, disabledReason, order, healthy, lastOk, lastError, p50Ms }]` |
 | POST | `/engines/{name}/test` | | `{ ok, latencyMs, error?, code?, httpStatus? }`. Failures include a safe reason, with a status for an upstream HTTP failure. |
 | GET | `/providers` | | `[{ name, host, connections, overview? }]` (secrets never included; `overview` is the detected method once known) |
@@ -98,6 +100,7 @@ Defined in `api/openapi.yaml`, which is authoritative. The UI's TypeScript types
 - **Errors:** `{ "error": { "code": "snake_case", "message": "Sentence explaining what happened and what to do." } }`. Codes include `invalid_query`, `not_found`, `engine_unavailable`, `sab_rejected` and `sab_unreachable`.
 - **Archive failures:** failure ranges preserve numeric `first`/`last` for existing clients and provide exact decimal `firstPosition`/`lastPosition` for browser clients. When failed marks cannot be read, archive status includes `failedRangesError`.
 - **Limits:** request bodies are capped at 1 MiB.
+- **Download client:** `sab`-named routes, fields and error codes describe the active client ([nzbget.md](nzbget.md#shared-behavior)).
 - **SABnzbd setup:** changing a saved address with an existing key requires an explicit replacement or empty key in the same PATCH.
 - **NZB export:** use the saved search password first, then the source NZB password. All NZB download responses use `Cache-Control: no-store`. The password-bearing filename is generated on request.
 - **Completeness:** `POST` defaults to the configured providers, with optional `providers` and `full` overrides. `GET` returns `404` until a check has been requested and then reports `id`, `resultId`, `full`, `status`, and `providers`. Each provider row reports `provider`, `checked`, `present`, `total`, `done`, and either `percent` on successful completion or an `error` on failure. A repeated request while a check is running returns the active check ID if its options match, or `409` otherwise.

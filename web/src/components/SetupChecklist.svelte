@@ -2,6 +2,7 @@
   import { onMount } from 'svelte'
   import EnvironmentText from './EnvironmentText.svelte'
   import { request } from '../lib/api'
+  import { downloadClientName } from '../lib/download-client'
   import type { components } from '../lib/schema'
 
   type Config = components['schemas']['ConfigView']
@@ -37,7 +38,6 @@
   let archive = $state<Archive['state'] | null>()
 
   const fields = $derived(config?.fields ?? {})
-  const sabFields = ['sabnzbd.url', 'sabnzbd.api_key']
   const easynewsFields = ['easynews.username', 'easynews.password']
   const easynewsEnabled = 'engines.easynews.enabled'
   const nzbkingFields = ['nzbking.username', 'nzbking.password']
@@ -98,12 +98,15 @@
   }
 
   const sab = $derived.by((): Task => {
-    const name = 'Send to SABnzbd'
+    const nzbget = capabilities?.downloadClient === 'nzbget'
+    const client = downloadClientName(capabilities?.downloadClient)
+    const sabFields = nzbget ? ['nzbget.url', 'nzbget.username', 'nzbget.password'] : ['sabnzbd.url', 'sabnzbd.api_key']
+    const name = `Send to ${client}`
     const link = '/settings?section=downloads#settings-sabnzbd'
-    if (hasPending(sabFields)) return { name, ...restart('Saved SABnzbd changes take effect after restart.') }
+    if (hasPending(['download_client', ...sabFields])) return { name, ...restart(`Saved ${client} changes take effect after restart.`) }
     if (!capabilities) return { name, ...readStatus(capabilities, link, 'Open Downloads') }
     if (capabilities.sabConfigured) return { name, state: 'Configured', link, action: 'Verify in Downloads' }
-    return { name, ...connectionSetup('sabnzbd-setup', sabFields, 'Connect SABnzbd to queue NZBs. You can also download an NZB from Search.') }
+    return { name, ...connectionSetup(nzbget ? 'nzbget-setup' : 'sabnzbd-setup', sabFields, `Connect ${client} to queue NZBs. You can also download an NZB from Search.`) }
   })
 
   const easynews = $derived.by((): Task => {

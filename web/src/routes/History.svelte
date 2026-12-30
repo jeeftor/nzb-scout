@@ -5,6 +5,7 @@
   import { request } from '../lib/api'
   import { parsePostDate, postDateFormat, postTimestampFormat } from '../lib/post-date'
   import { createSABStatusPoller, sabStatusLabel } from '../lib/sab-status'
+  import { downloadClientName } from '../lib/download-client'
   import type { components } from '../lib/schema'
 
   type Send = components['schemas']['SendRecord']
@@ -25,6 +26,7 @@
   let failure = $state('')
   let retryCursor = $state('')
   let statuses = $state<Record<string, Download>>({})
+  let clientName = $state(downloadClientName(undefined))
   const sabStatusPoller = createSABStatusPoller((id, status) => { statuses[id] = status })
   let clearDialog: HTMLDialogElement
   let clearing = $state(false)
@@ -38,6 +40,10 @@
 
   onMount(() => {
     void loadPage()
+    // The name is cosmetic, so a failed read keeps the default.
+    void request<components['schemas']['Capabilities']>('/api/v1/capabilities', { signal: lifetime.signal })
+      .then((capabilities) => { clientName = downloadClientName(capabilities?.downloadClient) })
+      .catch(() => {})
     const interval = setInterval(pollStatuses, 3000)
     return () => {
       clearTimeout(filterTimer)
@@ -212,7 +218,7 @@
   oncancel={(event) => { if (clearing) event.preventDefault() }}
 >
   <h2 id="clear-history-heading">Clear history</h2>
-  <p id="clear-history-description">This permanently deletes all finished searches across all filters. Old job links will stop working. Downloads already queued in SABnzbd will stay there.</p>
+  <p id="clear-history-description">This permanently deletes all finished searches across all filters. Old job links will stop working. Downloads already queued in {clientName} will stay there.</p>
   <form onsubmit={clearHistory}>
     {#if clearError}<p class="clear-history-error" role="alert"><EnvironmentText text={clearError} /></p>{/if}
     <div class="clear-history-actions">
@@ -233,7 +239,7 @@
   <div class="history-surface">
     <!-- svelte-ignore a11y_no_redundant_roles (Mobile display overrides can remove native table semantics.) -->
     <table class="history-table" aria-label="Search history" role="table">
-      <thead><tr><th scope="col">Search</th><th scope="col">Searched</th><th scope="col">Outcome</th><th scope="col">SABnzbd</th><th scope="col">Actions</th></tr></thead>
+      <thead><tr><th scope="col">Search</th><th scope="col">Searched</th><th scope="col">Outcome</th><th scope="col">{clientName}</th><th scope="col">Actions</th></tr></thead>
       <!-- svelte-ignore a11y_no_redundant_roles (Keep rowgroup semantics with block layout.) -->
       <tbody role="rowgroup">
         {#each items as { job, sends } (job.id)}
@@ -274,7 +280,7 @@
             </td>
             <td class="history-sends" role="cell">
               {#if sends.length}
-                <ul role="list" aria-label="SABnzbd sends">
+                <ul role="list" aria-label={`${clientName} sends`}>
                   {#each sends as send (send.id)}
                     <li><span>{send.name}</span>{#if send.password} <code class="send-password" title="Archive password">{send.password}</code>{/if} <span class="status-pill" data-status={statuses[send.nzoId]?.status ?? send.status}>{sendStatus(send)}</span></li>
                   {/each}

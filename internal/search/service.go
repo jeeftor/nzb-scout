@@ -13,6 +13,7 @@ import (
 
 	"github.com/jeeftor/nzb-scout/internal/config"
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/nntp"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
 	"github.com/jeeftor/nzb-scout/internal/sab"
@@ -58,7 +59,7 @@ type SendOptions struct {
 type Service struct {
 	database   *store.Store
 	engines    []Registration
-	sab        *sab.Client
+	downloader download.Client
 	cache      nzb.Cache
 	options    Options
 	changes    sync.Mutex   // orders durable writes and their events
@@ -82,16 +83,20 @@ type run struct {
 }
 
 // New constructs a search service. Registrations in the same stage keep their supplied order.
-func New(database *store.Store, registrations []Registration, downloader *sab.Client, options Options) *Service {
+func New(database *store.Store, registrations []Registration, downloader download.Client, options Options) *Service {
 	engines := make([]Registration, 0, len(registrations))
 	for _, registration := range registrations {
 		if registration.Engine != nil {
 			engines = append(engines, registration)
 		}
 	}
+	if downloader == nil {
+		// An unconfigured SABnzbd client is the default.
+		downloader = (*sab.Client)(nil)
+	}
 	slices.SortStableFunc(engines, func(a, b Registration) int { return cmp.Compare(a.Stage, b.Stage) })
 	return &Service{
-		database: database, engines: engines, sab: downloader,
+		database: database, engines: engines, downloader: downloader,
 		cache: nzb.OpenCache(options.DataDir), options: options, active: make(map[string]*run),
 		checks: make(map[string]*checkRun), providers: checkTargets(options.CheckProviders),
 		events: eventHub{jobs: make(map[string]map[chan Event]struct{})},
@@ -99,14 +104,19 @@ func New(database *store.Store, registrations []Registration, downloader *sab.Cl
 	}
 }
 
-// SABConfigured reports whether the active configuration specifies a SABnzbd connection with a key.
-func (s *Service) SABConfigured() bool {
-	return s.sab.Configured()
+// Downloader identifies the active download client.
+func (s *Service) Downloader() download.Kind {
+	return s.downloader.Kind()
 }
 
-// TestSABnzbd verifies that the active connection can read SABnzbd categories.
-func (s *Service) TestSABnzbd(ctx context.Context) error {
-	return s.sab.TestConnection(ctx)
+// DownloaderConfigured reports whether the active download client has its credentials.
+func (s *Service) DownloaderConfigured() bool {
+	return s.downloader.Configured()
+}
+
+// TestDownloader verifies authenticated access to the active download client.
+func (s *Service) TestDownloader(ctx context.Context) error {
+	return s.downloader.TestConnection(ctx)
 }
 
 // Start persists the job and runs it independently of the HTTP request.
@@ -329,7 +339,7 @@ func (s *Service) tryEngineSend(current *run, fetchCtx context.Context, job *dom
 		if err != nil {
 			job.Send.Status = "failed"
 			job.Send.Error = SendProblem(err)
-			if job.Send.Error.Code == sab.CodeSendUnknown {
+			if job.Send.Error.Code == download.CodeSendUnknown {
 				job.Send.Status = "unknown"
 			}
 		}
@@ -403,7 +413,7 @@ func (s *Service) Cancel(ctx context.Context, id string) error {
 	defer s.mu.Unlock()
 	if current := s.active[id]; current != nil {
 		if current.sending {
-			return &domain.Problem{Code: "send_in_progress", Message: "The SABnzbd upload has already started."}
+			return &domain.Problem{Code: "send_in_progress", Message: "The " + s.downloader.Kind().Label() + " upload has already started."}
 		}
 		current.cancel()
 	}
@@ -444,7 +454,7 @@ func (s *Service) Shutdown(ctx context.Context) error {
 
 // SendProblem converts a downloader error into a safe public error.
 func SendProblem(err error) *domain.Problem {
-	var problem *sab.Error
+	var problem *download.Error
 	if errors.As(err, &problem) {
 		return &domain.Problem{Code: problem.Code, Message: problem.Message}
 	}

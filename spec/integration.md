@@ -16,3 +16,7 @@ The GitHub Actions workflow **Integration screenshots** runs on pull requests. T
 ## Run locally
 
 On Linux with Docker, Python 3.11 or newer, Go and Node, run `make build`, install the Playwright Chromium shell from `web` with `npx --no-install playwright install --with-deps --only-shell chromium`, then run `sh integration/run.sh` from the repository root. The runner retries the pull of the pinned SABnzbd image to tolerate brief registry failures. The test uses loopback ports 11119, 18080 and 18081 and writes screenshots to `web/integration-results/`.
+
+## NZBGet
+
+`integration/nzbget.sh` runs the same synthetic article through a real NZBGet container: check and save the connection in setup, archive the header, send it paused with a category and archive password, resume it, and compare the downloaded bytes. CI runs it after the SABnzbd flow.

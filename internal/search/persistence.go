@@ -6,13 +6,13 @@ import (
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
-	"github.com/jeeftor/nzb-scout/internal/sab"
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/store"
 )
 
 const stateFailureMessage = "The last state update could not be saved."
 
-// Retry only local, idempotent writes. In particular, this never calls SABnzbd.
+// Retry only local, idempotent writes. In particular, this never calls the download client.
 func retryStateWrite(write func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -61,12 +61,12 @@ func (s *Service) resolveJob(ctx context.Context, job *domain.Job) (*domain.Job,
 		return nil, err
 	}
 	if job.Status == "running" {
-		failJob(job, job.Send != nil && job.Send.Status == "sending")
+		s.failJob(job, job.Send != nil && job.Send.Status == "sending")
 	}
 	return job, nil
 }
 
-func failJob(job *domain.Job, uploadAttempted bool) {
+func (s *Service) failJob(job *domain.Job, uploadAttempted bool) {
 	finished := time.Now().UTC()
 	job.Status = "failed"
 	job.FinishedAt = &finished
@@ -77,25 +77,29 @@ func failJob(job *domain.Job, uploadAttempted bool) {
 	}
 	if uploadAttempted {
 		job.Send = &domain.SendOutcome{Status: "unknown", Error: &domain.Problem{
-			Code: sab.CodeSendUnknown, Message: "The upload record could not be saved. Check the SABnzbd queue before sending again.",
+			Code: download.CodeSendUnknown, Message: s.unsavedSendMessage(),
 		}}
 	}
 }
 
 func (s *Service) recoverJob(job *domain.Job) {
 	// A failed pre-upload save prevents the upload. A failed post-upload save
-	// may leave SABnzbd with a job that we cannot confirm from the local store.
+	// may leave the download client with a job that we cannot confirm from the local store.
 	uploadAttempted := job.Status == "done" && job.Send != nil
-	failJob(job, uploadAttempted)
+	s.failJob(job, uploadAttempted)
 	err := retryStateWrite(func(ctx context.Context) error {
 		saved, err := s.database.GetJob(ctx, job.ID)
 		if err != nil || saved.Status != "running" {
 			return err
 		}
-		failJob(saved, uploadAttempted)
+		s.failJob(saved, uploadAttempted)
 		return s.database.FailJob(ctx, saved)
 	})
 	if err != nil {
 		s.options.Logger.Error("Could not close search after a storage failure", "jobId", job.ID, "error", err)
 	}
+}
+
+func (s *Service) unsavedSendMessage() string {
+	return "The upload record could not be saved. Check the " + s.downloader.Kind().Label() + " queue before sending again."
 }

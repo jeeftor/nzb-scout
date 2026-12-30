@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/download"
 	"github.com/jeeftor/nzb-scout/internal/nzb"
-	"github.com/jeeftor/nzb-scout/internal/sab"
 	"github.com/oklog/ulid/v2"
 )
 
@@ -31,7 +31,7 @@ func (s *Service) NZB(ctx context.Context, id string, includePassword bool) ([]b
 	return normalized.Bytes, filename, nil
 }
 
-// Send submits a result explicitly and saves its confirmed SABnzbd record.
+// Send submits a result explicitly and saves its confirmed record.
 func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*domain.SendRecord, error) {
 	release := s.HoldHistory()
 	defer release()
@@ -56,8 +56,8 @@ func (s *Service) Send(ctx context.Context, id string, options SendOptions) (*do
 	}
 	s.changes.Unlock()
 	if err != nil {
-		s.options.Logger.Error("Could not save SABnzbd send", "resultId", result.ID, "nzoId", record.NzoID, "error", err)
-		return nil, &domain.Problem{Code: sab.CodeSendUnknown, Message: "The upload record could not be saved. Check the SABnzbd queue before sending again."}
+		s.options.Logger.Error("Could not save send", "client", s.downloader.Kind(), "resultId", result.ID, "nzoId", record.NzoID, "error", err)
+		return nil, &domain.Problem{Code: download.CodeSendUnknown, Message: s.unsavedSendMessage()}
 	}
 	return record, nil
 }
@@ -192,7 +192,7 @@ func (s *Service) upload(ctx context.Context, id string, query domain.Query, nor
 	if options.Paused {
 		priority = -2
 	}
-	nzoID, err := s.sab.Send(ctx, normalized.Bytes, sab.SendOptions{
+	nzoID, err := s.downloader.Send(ctx, normalized.Bytes, download.SendOptions{
 		Name: name, Password: password, Category: category, Priority: priority,
 	})
 	if err != nil {
@@ -206,7 +206,7 @@ func (s *Service) upload(ctx context.Context, id string, query domain.Query, nor
 		ID: ulid.Make().String(), ResultID: id, NzoID: nzoID, Category: category, Name: name, User: options.User,
 		Password: password, Priority: priority, Paused: priority == -2, SentAt: time.Now().UTC(), Status: status,
 	}
-	s.options.Logger.Info("NZB sent to SABnzbd", "resultId", id, "nzoId", record.NzoID)
+	s.options.Logger.Info("NZB sent to "+s.downloader.Kind().Label(), "resultId", id, "nzoId", record.NzoID)
 	return record, nil
 }
 
@@ -219,12 +219,12 @@ func firstValue(values ...string) string {
 	return ""
 }
 
-// Categories returns the categories available for SABnzbd sends.
+// Categories returns the categories available for sends.
 func (s *Service) Categories(ctx context.Context) ([]string, error) {
-	return s.sab.Categories(ctx)
+	return s.downloader.Categories(ctx)
 }
 
-// Status returns the download state of a SABnzbd queue or history record.
-func (s *Service) Status(ctx context.Context, id string) (sab.Status, error) {
-	return s.sab.Status(ctx, id)
+// Status returns the download state of a queue or history record.
+func (s *Service) Status(ctx context.Context, id string) (download.Status, error) {
+	return s.downloader.Status(ctx, id)
 }

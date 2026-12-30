@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/jeeftor/nzb-scout/internal/domain"
+	"github.com/jeeftor/nzb-scout/internal/download"
 )
 
 func validSABCategory(category string) bool {
@@ -70,25 +72,36 @@ func (cfg *Config) validate() error {
 		check(false, "log.level must be debug, info, warn or error")
 	}
 	check(cfg.Log.Format == "json" || cfg.Log.Format == "text", "log.format must be json or text")
-	check(isHTTPURL(cfg.SABnzbd.URL), "sabnzbd.url must be an HTTP or HTTPS URL")
-	check(cfg.SABnzbd.Timeout > 0, "sabnzbd.timeout must be positive")
-	for i, category := range cfg.SABnzbd.VisibleCategories {
-		check(validSABCategory(category),
-			"sabnzbd.visible_categories[%d] must be a category name of up to 128 bytes, excluding the default wildcard", i)
-	}
-	boardSlugs := make(map[string]bool)
-	for i, mapping := range cfg.SABnzbd.AbookCategoryMappings {
-		slug, category, found := strings.Cut(mapping, "=")
-		check(found && domain.ValidSourceBoard(slug) && validSABCategory(category),
-			"sabnzbd.abook_category_mappings[%d] must be a forum board slug and a category joined by '='", i)
-		check(!boardSlugs[slug], "sabnzbd.abook_category_mappings[%d] repeats a board slug", i)
-		boardSlugs[slug] = true
-	}
-	switch cfg.SABnzbd.Priority {
-	case -100, -2, -1, 0, 1, 2:
+	switch download.Kind(cfg.DownloadClient) {
+	case download.SABnzbd, download.NZBGet:
 	default:
-		check(false, "sabnzbd.priority must be -100, -2, -1, 0, 1 or 2")
+		check(false, "download_client must be sabnzbd or nzbget")
 	}
+	downloader := func(name, address string, timeout time.Duration, visible, mappings []string, priority int) {
+		check(isHTTPURL(address), "%s.url must be an HTTP or HTTPS URL", name)
+		check(timeout > 0, "%s.timeout must be positive", name)
+		for i, category := range visible {
+			check(validSABCategory(category),
+				"%s.visible_categories[%d] must be a category name of up to 128 bytes, excluding the default wildcard", name, i)
+		}
+		boardSlugs := make(map[string]bool)
+		for i, mapping := range mappings {
+			slug, category, found := strings.Cut(mapping, "=")
+			check(found && domain.ValidSourceBoard(slug) && validSABCategory(category),
+				"%s.abook_category_mappings[%d] must be a forum board slug and a category joined by '='", name, i)
+			check(!boardSlugs[slug], "%s.abook_category_mappings[%d] repeats a board slug", name, i)
+			boardSlugs[slug] = true
+		}
+		switch priority {
+		case -100, -2, -1, 0, 1, 2:
+		default:
+			check(false, "%s.priority must be -100, -2, -1, 0, 1 or 2", name)
+		}
+	}
+	downloader("sabnzbd", cfg.SABnzbd.URL, cfg.SABnzbd.Timeout, cfg.SABnzbd.VisibleCategories,
+		cfg.SABnzbd.AbookCategoryMappings, cfg.SABnzbd.Priority)
+	downloader("nzbget", cfg.NZBGet.URL, cfg.NZBGet.Timeout, cfg.NZBGet.VisibleCategories,
+		cfg.NZBGet.AbookCategoryMappings, cfg.NZBGet.Priority)
 	check(cfg.Search.Concurrency > 0, "search.concurrency must be positive")
 	check(!math.IsNaN(cfg.Check.SamplePct) && cfg.Check.SamplePct >= 0 && cfg.Check.SamplePct <= 100, "check.sample_pct must be between 0 and 100")
 	check(cfg.Check.SampleMin >= 0, "check.sample_min must be zero or greater")

@@ -9,6 +9,7 @@
   import { post, request } from '../lib/api'
   import { engineName } from '../lib/engine-name'
   import { createSABStatusPoller, sabStatusLabel } from '../lib/sab-status'
+  import { downloadClientName } from '../lib/download-client'
   import type { components } from '../lib/schema'
 
   type Job = components['schemas']['Job']
@@ -100,6 +101,7 @@
   const searchError = $derived(error || (directFailureShown ? '' : job?.error?.message) || job?.send?.error?.message)
 
   const sabConfigured = $derived(capabilities?.sabConfigured === true)
+  const clientName = $derived(downloadClientName(capabilities?.downloadClient))
   const checksAvailable = $derived(capabilities?.checksAvailable === true)
   const hasIndexedGroup = $derived((groups.length ? groups : configuredGroups ?? [])
     .some((group) => capabilities?.directArchiveGroups?.includes(group)))
@@ -714,7 +716,7 @@
 
   function showSend(record: Send) {
     rememberSend(record)
-    flash(`Sent to SABnzbd as “${record.name}”`)
+    flash(`Sent to ${clientName} as “${record.name}”`)
   }
 
   function displayDate(value: string) {
@@ -1020,20 +1022,20 @@
       {#if confirmSend && job.status !== 'running' && job.results.length > 0}
         {#if sabConfigured}
           <div class="search-notice">
-            <p>Review the result before sending it to SABnzbd.</p>
+            <p>Review the result before sending it to {clientName}.</p>
             <button type="button" onclick={() => {
               const result = job?.results.find(({ id }) => id === job?.hit?.resultId) ?? job?.results[0]
               if (result) openSend(result)
             }}>Review send</button>
           </div>
         {:else if capabilities === null}
-          <p class="search-notice">Could not check the SABnzbd connection. You can download the NZB.</p>
+          <p class="search-notice">Could not check the {clientName} connection. You can download the NZB.</p>
         {/if}
       {/if}
       {#if job.results.length}
         {#if capabilities?.sabConfigured === false}
           <div class="search-notice">
-            <p>Download the NZB for manual import, or <a href="/settings">connect SABnzbd</a> to send it from nzb-scout.</p>
+            <p>Download the NZB for manual import, or <a href="/settings">connect {clientName}</a> to send it from nzb-scout.</p>
           </div>
         {/if}
         {#if job.resultsTruncated}
@@ -1090,7 +1092,7 @@
                   </td>
                   <td class="result-actions">
                     {#if sabConfigured}
-                      <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to SABnzbd</button>
+                      <button type="button" class="button-primary" onclick={() => openSend(result)}>Send to {clientName}</button>
                       <button type="button" class="button-ghost" onclick={() => saveResult(result.id)}>Download NZB</button>
                     {:else}
                       <button type="button" class="button-primary" onclick={() => saveResult(result.id)}>Download NZB</button>
@@ -1197,6 +1199,7 @@
         ? capabilities?.sabAbookCategoryMappings?.find((rule) => rule.startsWith(board + '='))?.slice(board.length + 1)
         : undefined}
       canRememberBoard={capabilities?.sabCanRememberBoard}
+      {clientName}
       closable={!!job?.query.sourceUrl}
       {refreshCapabilities}
       onRemember={rememberBoardCategory}

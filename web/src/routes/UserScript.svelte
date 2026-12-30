@@ -147,7 +147,7 @@
         {@render screenshot(unlockedImage, 'Search in nzb-scout')}
       </li>
       <li>
-        Choose <strong>Send to SABnzbd</strong> on a search result.
+        Choose <strong>Send to SABnzbd</strong> (or <strong>Send to NZBGet</strong>) on a search result.
         {@render screenshot(resultsImage, 'Search results')}
       </li>
       <li>

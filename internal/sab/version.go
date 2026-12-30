@@ -29,16 +29,16 @@ func (c *Client) CheckVersion(ctx context.Context) error {
 	switch response.StatusCode {
 	case http.StatusOK:
 	case http.StatusBadRequest, http.StatusUnauthorized, http.StatusForbidden:
-		return &Error{CodeRejected, "SABnzbd refused the version request. Check the address and SABnzbd's host whitelist."}
+		return &Error{Code: CodeRejected, Message: "SABnzbd refused the version request. Check the address and SABnzbd's host whitelist."}
 	default:
-		return &Error{CodeUnreachable, "The address did not return the SABnzbd version. Check the address and any reverse proxy."}
+		return &Error{Code: CodeUnreachable, Message: "The address did not return the SABnzbd version. Check the address and any reverse proxy."}
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxVersionResponse+1))
 	var version struct {
 		Version string `json:"version"`
 	}
 	if err != nil || len(body) > maxVersionResponse || json.Unmarshal(body, &version) != nil || strings.TrimSpace(version.Version) == "" {
-		return &Error{CodeUnreachable, "The address did not return a valid SABnzbd version response."}
+		return &Error{Code: CodeUnreachable, Message: "The address did not return a valid SABnzbd version response."}
 	}
 	return nil
 }

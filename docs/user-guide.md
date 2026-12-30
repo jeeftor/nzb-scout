@@ -69,6 +69,16 @@ Redact query strings from proxy access logs. Search URLs can carry the header an
 
 If you use explicit `-f` arguments, include `-f compose.override.yaml` to apply the proxy settings.
 
+### Use NZBGet instead of SABnzbd
+
+nzb-scout sends to one download client at a time. SABnzbd is the default. For NZBGet:
+
+1. Under **Settings → Connections → Connection setup**, open **NZBGet download client**. Enter the address, then the `ControlUsername` and `ControlPassword` (or the restricted user), test, and save.
+2. Under **Settings → Downloads**, set **Download client** to **NZBGet** and save.
+3. Restart nzb-scout.
+
+To configure it in the deployment instead, set `NZBSCOUT_DOWNLOAD_CLIENT=nzbget`, `NZBSCOUT_NZBGET_URL`, `NZBSCOUT_NZBGET_USERNAME`, and `NZBSCOUT_NZBGET_PASSWORD` (or the `_FILE` forms).
+
 ## Search and send
 
 The first time you open Search, **Get started** explains how to search and links to optional connections. Select **Start searching** to focus the header field, or reopen the guide later from **Settings → Getting started** or go directly to `/getting-started`.
